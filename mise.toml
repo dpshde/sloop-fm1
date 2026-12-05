@@ -1,0 +1,166 @@
+# SLOOP + Canon CHORD track (Track 1): full SLOOP firmware with Canon-native chord track.
+# Streamlined for macOS (Apple Silicon via OrbStack amd64 VM, zero Docker Hub/Keychain issues)
+# and Linux x86-64. Every hardware install runs through build/installer/ (WebMIDI) or fm1_install.py.
+
+[tools]
+python = "3.12"
+node = "22"
+bun = "1.4.4"
+uv = "0.13.10"
+
+# ---- build -----------------------------------------------------------------
+
+[tasks."build:emu"]
+description = "Compile full SLOOP + Canon CHORD track to wasm32 for the browser /try simulator"
+run = "python3 tools/build_emu.py"
+
+[tasks."build:preview"]
+description = "Build generated tables (build/gen) and editor preview wasm"
+run = "python3 tools/build_preview.py"
+
+[tasks."toolchain:get"]
+description = "Idempotently install JieLi pi32v2 toolchain, AC79NN SDK, and OrbStack amd64 build VM (macOS)"
+run = """
+if [ ! -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ]; then
+  sh tools/get_toolchain.sh
+fi
+if [ ! -d "$HOME/fw-AC79_AIoT_SDK" ]; then
+  git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+    https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+fi
+if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
+  orb start >/dev/null 2>&1 || true
+  if ! orb list 2>/dev/null | grep -q '^jieli '; then
+    orb create --arch amd64 debian:bookworm jieli
+  fi
+  orb -m jieli bash -lc "python3 -c 'import PIL' 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)"
+fi
+"""
+
+[tasks."build:fw"]
+description = "Build FM-1 hardware image (build/felucca.fwsc) + self-contained WebMIDI installer (build/installer/)"
+run = """
+set -e
+if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
+  orb start >/dev/null 2>&1 || true
+  if ! orb list 2>/dev/null | grep -q '^jieli '; then
+    echo "Missing OrbStack 'jieli' amd64 VM — run: mise run toolchain:get" >&2
+    exit 1
+  fi
+  orb -m jieli bash -lc "cd '$PWD' && JIELI_TOOLCHAIN='$HOME/.jieli/toolchain' AC79_SDK='$HOME/fw-AC79_AIoT_SDK' python3 tools/build.py"
+else
+  JIELI_TOOLCHAIN="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}" AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}" python3 tools/build.py
+fi
+python3 - <<'PY'
+import hashlib, json, re, shutil
+from pathlib import Path
+root = Path(".")
+out = root / "build/installer"
+out.mkdir(parents=True, exist_ok=True)
+fwsc = root / "build/felucca.fwsc"
+shutil.copy2(fwsc, out / "felucca.fwsc")
+sha = hashlib.sha256(fwsc.read_bytes()).hexdigest()
+html = (root / "docs/webapp/installer/index.html").read_text()
+meta = json.dumps({"version": "2.8.5-canon", "product": "FM-1_900", "pkg": "./felucca.fwsc", "sha256": sha})
+html = re.sub(r"const meta = \\{.*?\\};", f"const meta = {meta};", html, count=1)
+(out / "index.html").write_text(html)
+print(f"installer ready: {out}/index.html (sha256 {sha[:16]}...)")
+PY
+"""
+
+# ---- tests & diagnostics ---------------------------------------------------
+
+[tasks."test:canon"]
+description = "Canon 996 B ChordMixer (256 parity decks) under ASan + UBSan"
+run = """
+mkdir -p build/host
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Ifirmware/src -Itests \
+  -o build/host/canon_m2_1k_test tests/canon_m2_1k_test.c
+./build/host/canon_m2_1k_test
+"""
+
+[tasks."test:emu"]
+description = "Build and test the browser FM-1 wasm emulator in Node"
+run = "python3 tools/build_emu.py && bash tests/run_emu_tests.sh"
+
+[tasks."test:all"]
+description = "Run the full SLOOP + Canon host test suite"
+run = "bash tests/run_tests.sh"
+
+[tasks.doctor]
+description = "Check toolchain, AC79NN SDK, OrbStack jieli VM, flash budget, and port 8765/8766 availability"
+run = """
+echo "== Toolchain =="
+[ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] && echo "  OK  $HOME/.jieli/toolchain" || echo "  MISS  run: mise run toolchain:get"
+echo "== AC79NN SDK =="
+[ -d "$HOME/fw-AC79_AIoT_SDK" ] && echo "  OK  $HOME/fw-AC79_AIoT_SDK" || echo "  MISS  run: mise run toolchain:get"
+if [ "$(uname -s)" = "Darwin" ]; then
+  echo "== OrbStack amd64 VM =="
+  orb list 2>/dev/null | grep '^jieli ' || echo "  MISS  run: mise run toolchain:get"
+fi
+echo "== Built firmware =="
+if [ -f build/felucca.bin ]; then
+  sz=$(stat -f%z build/felucca.bin 2>/dev/null || stat -c%s build/felucca.bin)
+  echo "  felucca.bin: ${sz} B / 581564 B ($((581564 - sz)) B free)"
+else
+  echo "  not built yet (run: mise run build:fw)"
+fi
+echo "== Ports 8765 (/try) & 8766 (installer) =="
+lsof -i :8765 -i :8766 -P -n 2>/dev/null | grep LISTEN || echo "  both ports free"
+"""
+
+# ---- model pipeline --------------------------------------------------------
+
+[tasks."model:train"]
+description = "Regenerate M2 labels in ../canon and retrain the 996 B ChordMixer header"
+run = """
+(cd ../canon && bun ml/sloop_labels.ts)
+(cd ../canon && ml/train/.venv/bin/python ml/train_sloop_deck.py build \
+  ../sloop-fm1/firmware/src/canon_m2_1k.h ../sloop-fm1/tests/canon_m2_1k_vec.h)
+"""
+
+[tasks."model:verify"]
+description = "Verify the committed 996 B ChordMixer header matches all 256 parity decks"
+run = """
+mkdir -p build/host
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Ifirmware/src -Itests \
+  -o build/host/canon_m2_1k_test tests/canon_m2_1k_test.c
+./build/host/canon_m2_1k_test
+"""
+
+# ---- demo, install, release ------------------------------------------------
+
+[tasks.try]
+description = "Serve SLOOP + Canon CHORD track browser FM-1 on http://localhost:8765"
+depends = ["build:emu"]
+run = """
+if lsof -i :8765 -P -n 2>/dev/null | grep -q LISTEN; then
+  echo "Port 8765 is already in use (maybe canon-fm1?):" >&2
+  lsof -i :8765 -P -n | grep LISTEN >&2
+  exit 1
+fi
+python3 -m http.server 8765 --directory build/emu
+"""
+
+[tasks."install:web"]
+description = "Build firmware + serve custom 2.8.5-canon WebMIDI installer directly on http://localhost:8766"
+depends = ["test:canon", "build:fw"]
+run = """
+if lsof -i :8766 -P -n 2>/dev/null | grep -q LISTEN; then
+  echo "Port 8766 is already in use:" >&2
+  lsof -i :8766 -P -n | grep LISTEN >&2
+  exit 1
+fi
+echo "Open http://localhost:8766 (or Rex forwarded port) in Chrome to flash 2.8.5-canon via WebMIDI"
+python3 -m http.server 8766 --bind 0.0.0.0 --directory build/installer
+"""
+
+[tasks.flash]
+description = "Gate-checked USB-MIDI CLI install (runs tests + builds .fwsc + flashes local FM-1)"
+depends = ["test:all", "test:canon", "build:fw"]
+run = "python3 tools/fm1_install.py build/felucca.fwsc"
+
+[tasks.release]
+description = "Run full host + Canon + emulator + hardware firmware gates"
+depends = ["test:all", "test:canon", "test:emu", "build:fw"]
+run = "echo 'release gates green: build/emu and build/installer are ready'"

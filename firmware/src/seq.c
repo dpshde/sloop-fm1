@@ -1600,6 +1600,17 @@ static uint32_t arp_list(const track_t *t, uint32_t *list, uint32_t *cnt)
         if (j == n)
             list[n++] = x;
     }
+    if (!n && t == &trk[0] && song.playing && t->seq_n > 0u) {
+        /* Canon CHORD track: feed active bar's chord tones into the arpeggiator */
+        for (i = 0; i < t->seq_n && i < 4u; i++) {
+            uint32_t x = t->seq_notes[i];
+            last = x;
+            for (j = 0; j < n && list[j] != x; j++)
+                ;
+            if (j == n)
+                list[n++] = x;
+        }
+    }
     *cnt = n;
     if (!n)
         return 0;                                   /* (every key silent now: a black key under WHITE since) */
@@ -1728,11 +1739,14 @@ static void arp_tick(track_t *t, uint32_t adv)
             t->arp_off -= adv;
         }
     }
-    if (!t->p[P_AMODE] || !t->nheld) {
-        if (!t->nheld && t->arp_note)
-            arp_end(t);
-        t->arp_new = 0;
-        return;
+    {
+        uint32_t seq_arp = (t == &trk[0] && song.playing && t->seq_n > 0u);
+        if (!t->p[P_AMODE] || (!t->nheld && !seq_arp)) {
+            if (!t->nheld && !seq_arp && t->arp_note)
+                arp_end(t);
+            t->arp_new = 0;
+            return;
+        }
     }
     if (song.playing) {
         abs = grid_at(div, swings(div) ? swing_units(t->p[P_ASWING], u) : 0u, &into, &slen);
@@ -2753,15 +2767,19 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
     for (i = 0; i < s->n; i++)
         if (roll_has(t, s->note[i]))
             skip |= 1u << i;                        /* (a roll plays it) */
-    for (i = 0; i < s->n; i++)
-        if (!((skip >> i) & 1u)) {
-            if (slide_in)
-                trk_note_on(t, s->note[i], step_vel(s, i));
-            else                                    /* (STRUM: a chord's notes one after the other) */
-                trk_note_chord(t, s->note, s->n, i, step_vel(s, i));
-            if (!slide_in || !(mo_set[trk_index(t) % NTRK][s->note[i] >> 5] & (1u << (s->note[i] & 31u))))
-                seq_out_on(t, s->note[i], step_vel(s, i));   /* (a slide into the same note: one MIDI note) */
-        }
+    if (!(t == &trk[0] && t->p[P_AMODE])) {
+        for (i = 0; i < s->n; i++)
+            if (!((skip >> i) & 1u)) {
+                if (slide_in)
+                    trk_note_on(t, s->note[i], step_vel(s, i));
+                else                                    /* (STRUM: a chord's notes one after the other) */
+                    trk_note_chord(t, s->note, s->n, i, step_vel(s, i));
+                if (!slide_in || !(mo_set[trk_index(t) % NTRK][s->note[i] >> 5] & (1u << (s->note[i] & 31u))))
+                    seq_out_on(t, s->note[i], step_vel(s, i));   /* (a slide into the same note: one MIDI note) */
+            }
+    } else if (!t->arp_note) {
+        t->arp_new = 1;
+    }
     if (slide_in)                                   /* release what is not held over */
         for (i = 0; i < t->seq_n; i++) {
             for (j = 0; j < s->n && s->note[j] != t->seq_notes[i]; j++)

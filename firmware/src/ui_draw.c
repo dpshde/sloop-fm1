@@ -1066,6 +1066,11 @@ UI_SMALL static void ui_timers(void)
 
 static void vis_draw(void);                     /* ui_vis.c */
 static int vis_shown(void);
+static int canon_trk_active(void);              /* canon_track.c */
+static void canon_trk_draw(void);
+static void canon_trk_tick(void);
+static int canon_trk_was_drawn(void);
+static void canon_trk_clear_drawn(void);
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
 UI_SMALL static void ui_draw(void)
 {
@@ -1141,6 +1146,18 @@ UI_SMALL static void ui_draw(void)
     if (vis_shown_last) {                               /* back from it */
         vis_shown_last = 0;
         vis_on = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.force = 1;
+    }
+    canon_trk_tick();
+    if (canon_trk_active()) {
+        canon_trk_draw();
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+    if (canon_trk_was_drawn()) {
+        canon_trk_clear_drawn();
         lcd_fill(0, 0, 240, 240, C_BLACK);
         ui.force = 1;
     }

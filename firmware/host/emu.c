@@ -162,6 +162,7 @@ static void settings_save(void) {}
 #include "../src/ui_draw.c"
 #include "../src/ui_vis.c"
 #include "../src/ui_layers.c"
+#include "../src/canon_track.c"
 #include "../src/ui_menu.c"
 #include "../src/ui_input.c"
 #include "../src/splash.c"

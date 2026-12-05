@@ -99,9 +99,9 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
   <div class="start" id="start"><button id="go" type="button">Switch on</button><p id="status" hidden></p></div>
 </div>
 
-<p class="tip">Tap <b>SEL</b> for its page (KNOB 4: <b>CHORD</b>, CANON / CN TOP). To hold a button while you turn a knob or
-  play, <b>shift-click</b> or right-click it (again to let go): hold <b>SEL</b> to see each key's chord and the model's
-  suggestions. Keys: <kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd>, buttons <kbd>1</kbd>–<kbd>=</kbd>.</p>
+<p class="tip"><b>Track 1 (CANON CHORD):</b> <b>SELECT</b> bar · <b>KNOB 1</b> adjacent root · <b>KNOB 2</b> shuffle chord · <b>KNOB 3</b> shuffle extensions (same base) ·
+  <b>KNOB 4</b> scale · <b>EDIT</b> chord sculptor · <b>PRESETS</b> synth sound · <b>ALGORITHM</b> switch to Tracks 2–4 (full SLOOP).
+  Keys: <kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd>, buttons <kbd>1</kbd>–<kbd>=</kbd>.</p>
 <p class="keys">
   <span id="midiknobs" hidden><label><input type="checkbox" id="knobson"> MIDI CC 20–27 turn the panel's knobs</label>
   <select id="knobmode" aria-label="How the controller sends CC 20–26" hidden>
@@ -530,28 +530,71 @@ async function switchOn() {
   go.textContent = "Starting…";
   try {
     const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
-    const [wasm] = await Promise.all([
-      fetch("sloop-emu.wasm").then((r) => { if (!r.ok) throw new Error(`sloop-emu.wasm: ${r.status}`); return r.arrayBuffer(); }),
-      ac.audioWorklet.addModule("worklet.js")]);
-    node = new AudioWorkletNode(ac, "sloop-emu", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-    node.connect(ac.destination);
-    let warned = false;
-    await new Promise((res, rej) => {
-      node.port.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === "ready") res();
-        else if (m.type === "error") rej(new Error(m.message));
-        else if (m.type === "frame") {
-          if (m.fb) drawScreen(m.fb);
-          if (m.leds) drawLights(lastLeds = m.leds, m.anim);
-          if (m.sectors && !saveFlash(m.sectors) && !warned) {
-            warned = true;
-            console.warn("SLOOP: this browser does not keep the saves; they last until the page closes.");
+    const wasm = await fetch("sloop-emu.wasm").then((r) => {
+      if (!r.ok) throw new Error(`sloop-emu.wasm: ${r.status}`);
+      return r.arrayBuffer();
+    });
+    if (ac.audioWorklet) {
+      await ac.audioWorklet.addModule("worklet.js");
+      node = new AudioWorkletNode(ac, "sloop-emu", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      node.connect(ac.destination);
+      let warned = false;
+      await new Promise((res, rej) => {
+        node.port.onmessage = (e) => {
+          const m = e.data;
+          if (m.type === "ready") res();
+          else if (m.type === "error") rej(new Error(m.message));
+          else if (m.type === "frame") {
+            if (m.fb) drawScreen(m.fb);
+            if (m.leds) drawLights(lastLeds = m.leds, m.anim);
+            if (m.sectors && !saveFlash(m.sectors) && !warned) {
+              warned = true;
+              console.warn("SLOOP: this browser does not keep the saves; they last until the page closes.");
+            }
           }
+        };
+        node.port.postMessage({ type: "load", wasm, sectors: loadFlash(), master: masterValue }, [wasm]);
+      });
+    } else {
+      const { instance } = await WebAssembly.instantiate(wasm, {});
+      const ex = instance.exports;
+      ex._initialize?.();
+      ex.web_master(masterValue);
+      ex.web_boot();
+      let sentDraws = -1, sentLeds = "";
+      const publish = () => {
+        const leds = [ex.web_lit_buttons(), ex.web_lit_keys(), ex.web_dim_buttons(), ex.web_dim_keys()];
+        const k = leds.join(",");
+        if (k !== sentLeds) { sentLeds = k; drawLights(lastLeds = leds); }
+        const d = ex.web_screen_draws();
+        if (d !== sentDraws) {
+          sentDraws = d;
+          drawScreen(new Uint16Array(ex.memory.buffer, ex.web_screen(), 240 * 240).slice());
         }
       };
-      node.port.postMessage({ type: "load", wasm, sectors: loadFlash(), master: masterValue }, [wasm]);
-    });
+      const sp = ac.createScriptProcessor(1024, 0, 2);
+      sp.onaudioprocess = (ev) => {
+        const n = ev.outputBuffer.length;
+        ex.web_render(n);
+        ev.outputBuffer.getChannelData(0).set(new Float32Array(ex.memory.buffer, ex.web_out_l(), n));
+        ev.outputBuffer.getChannelData(1).set(new Float32Array(ex.memory.buffer, ex.web_out_r(), n));
+        publish();
+      };
+      sp.connect(ac.destination);
+      node = {
+        port: {
+          postMessage(m) {
+            if (m.type === "buttons") ex.web_buttons(m.mask >>> 0);
+            else if (m.type === "keys") ex.web_keys(m.mask >>> 0);
+            else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
+            else if (m.type === "master") ex.web_master(m.value | 0);
+            else if (m.type === "midi") ex.web_midi(m.data[0] | 0, m.data[1] | 0, m.data[2] | 0);
+            publish();
+          },
+        },
+      };
+      publish();
+    }
     await ac.resume();
     document.getElementById("start").hidden = true;
     go.textContent = "On";
