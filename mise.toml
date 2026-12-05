@@ -59,8 +59,15 @@ if [ ! -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ]; then
   sh tools/get_toolchain.sh
 fi
 if [ ! -d "$HOME/fw-AC79_AIoT_SDK" ]; then
-  git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
-    https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+  # gitee drops long transfers now and then (curl 18 / early EOF): retry, never keep a partial clone
+  for try in 1 2 3; do
+    git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+      https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK.part" &&
+      mv "$HOME/fw-AC79_AIoT_SDK.part" "$HOME/fw-AC79_AIoT_SDK" && break
+    rm -rf "$HOME/fw-AC79_AIoT_SDK.part"
+    echo "toolchain:get: SDK clone failed (try $try of 3)" >&2
+    [ "$try" = 3 ] && exit 1
+  done
 fi
 if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
   orb start >/dev/null 2>&1 || true

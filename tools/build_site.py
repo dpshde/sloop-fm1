@@ -30,10 +30,12 @@ import fm1_install as I  # noqa: E402
 
 SRC_HTML = ROOT / "build/installer/index.html"
 FWSC = ROOT / "build/felucca.fwsc"
-ICON = ROOT / "docs/webapp/icon-192.png"
+THEME = ROOT / "docs/webapp/canon-site"           # canon.css, wordmark, icon, fonts (Canon's theme)
+ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
-FILES = {"index.html", "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers"}
+FILES = {"index.html", "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css",
+         "canon-wordmark.png", "fonts"}
 
 
 def die(msg):
@@ -64,6 +66,49 @@ def csp_hashes(html, tag):
     return out
 
 
+CANON_TITLE = "Canon SLOOP installer"
+CANON_HEAD = """  <h1>Canon SLOOP for the M-VAVE FM-1</h1>
+  <p class="lead">SLOOP, the live groovebox firmware, with a harmony co-pilot on Track 1. The CHORD track holds a
+    16-bar chord spine: play a chord and Canon's on-device model suggests what comes next — Safe, Color or Bold —
+    in under 1 KB of integer math, no phone, no cloud. Sculpt each chord's quality, extension and inversion from the
+    knobs, let the arpeggiator follow the progression in sync, and keep everything SLOOP already does: two more synth
+    tracks, a drum machine, every SLOOP engine and kit, punch-in effects, song mode.</p>
+  <div class="tiles">
+    <div class="tile" style="--c: var(--gold)"><b>T1</b><span>CHORD track: a 16-bar chord spine</span></div>
+    <div class="tile" style="--c: var(--safe)"><b>1 KB</b><span>chord model, on the device</span></div>
+    <div class="tile" style="--c: var(--color)"><b>3</b><span>suggestion decks: Safe, Color, Bold</span></div>
+    <div class="tile" style="--c: var(--bold)"><b>arp</b><span>follows the chords, in sync</span></div>
+  </div>
+  <p class="small">Canon SLOOP is an unofficial fork of SLOOP. Report problems at
+    <a href="https://github.com/dpshde/sloop-fm1/issues" target="_blank" rel="noopener">github.com/dpshde/sloop-fm1</a>,
+    not to the SLOOP or Felucca authors.</p>
+"""
+
+
+def canon_brand(html):
+    """the stock SLOOP header (title, h1, lead, tiles) -> Canon SLOOP's; fails if the stock page changed"""
+    html, n = re.subn(r"<title>[^<]*</title>", f"<title>{CANON_TITLE}</title>", html, count=1)
+    if n != 1:
+        die("no <title> in the installer page")
+    html = html.replace('<meta name="viewport"', '<meta name="description" content="Install Canon SLOOP — SLOOP '
+                        'with an on-device chord co-pilot — on the M-VAVE FM-1 from Chrome or Edge, over USB.">\n'
+                        '<meta name="viewport"', 1)
+    # Canon's theme: its stylesheet for SLOOP's, its wordmark for SLOOP's SVG logo
+    html, n = re.subn(r"<style>.*?</style>", '<link rel="stylesheet" href="./canon.css">', html, count=1, flags=re.S)
+    if n != 1:
+        die("no <style> block in the installer page")
+    html, n = re.subn(r'<div class="logo"><svg .*?</svg>\n</div>',
+                      '<div class="logo"><img src="./canon-wordmark.png" width="168" height="40" alt="Canon">'
+                      '<span>SLOOP</span></div>', html, count=1, flags=re.S)
+    if n != 1:
+        die("SLOOP logo SVG not found in the installer page")
+    html, n = re.subn(r'  <h1>Firmware for the M-VAVE FM-1</h1>\n  <p class="lead">.*?</p>\n  <div class="tiles">\n'
+                      r'(?:    <div class="tile".*?</div>\n){4}  </div>\n', lambda _: CANON_HEAD, html, count=1, flags=re.S)
+    if n != 1:
+        die("installer page header changed (h1 / lead / 4 tiles): update canon_brand in build_site.py")
+    return html
+
+
 def stage(allow_dirty):
     for f in (SRC_HTML, FWSC, ICON):
         if not f.exists():
@@ -89,6 +134,7 @@ def stage(allow_dirty):
 
     commit, dirty = source_commit(allow_dirty)
     ref = commit + ("-dirty" if dirty else "")
+    html = canon_brand(html)
     # the PWA block points at the full site's manifest (../); this site is the installer alone
     html, n = re.subn(r"<!--PWA-->.*?<!--/PWA-->", '<link rel="icon" href="./icon-192.png">', html, flags=re.S)
     if n != 1:
@@ -118,6 +164,9 @@ def stage(allow_dirty):
     (SITE / "index.html").write_text(html)
     shutil.copy2(FWSC, SITE / "felucca.fwsc")
     shutil.copy2(ICON, SITE / "icon-192.png")
+    shutil.copy2(THEME / "canon.css", SITE / "canon.css")
+    shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
+    shutil.copytree(THEME / "fonts", SITE / "fonts")
     (SITE / "404.html").write_text('<!DOCTYPE html><meta charset="utf-8"><title>Not found</title>'
                                    '<p>Not found. <a href="/">SLOOP installer</a></p>\n')
     version = {"version": meta["version"], "product": product, "sha256": sha, "bytes": len(raw), "commit": ref,
@@ -128,6 +177,7 @@ def stage(allow_dirty):
         "script-src " + " ".join(csp_hashes(html, "script")),
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
+        "font-src 'self'",
         "connect-src 'self'",
         "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
     ])
@@ -143,6 +193,8 @@ def stage(allow_dirty):
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
+/fonts/*
+  Cache-Control: public, max-age=604800
 /felucca.fwsc
   Cache-Control: no-cache
   Content-Type: application/octet-stream
