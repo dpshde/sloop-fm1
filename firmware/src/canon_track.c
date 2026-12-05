@@ -886,12 +886,7 @@ UI_SMALL static int canon_trk_edit_tap(void)
     prev_bar = ct.bar[ct.focus];
     ct.edit_mode = (uint8_t)!ct.edit_mode;
     ct.list_mode = 0;
-    if (ct.edit_mode && ct.bar[ct.focus].root == CT_NO_CHORD) {
-        ct.bar[ct.focus].root = ct.key_root;
-        ct.bar[ct.focus].quality = CT_Q_MAJ;
-        ct_sync_anchor();
-        ct_sync_to_seq();
-    }
+    /* (an empty bar opens empty: ROOT "-"; K1, a key or another knob gives it a chord) */
     ui.force = 1;
     return 1;
 }
@@ -980,9 +975,24 @@ UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io)
         if ((s = panel_enc(EN_K1 + k)) == 0) continue;
         if (ct.edit_mode) {
             ct_bar_t *b = &ct.bar[ct.focus];
-            if (b->root == CT_NO_CHORD) { b->root = ct.key_root; b->quality = CT_Q_MAJ; }
-            if (k == 0u) { b->root = (uint8_t)ct_wrap((int)b->root, s, 12); ct_sync_anchor(); }
-            else if (k == 1u) { b->quality = (uint8_t)ct_wrap((int)b->quality, s, CT_Q_COUNT); ct_sync_anchor(); }
+            if (k == 0u) {
+                /* ROOT: C..B, then "-" (no chord: the bar is empty, a rest); the bar keeps its quality,
+                 * extension and inversion, so turning back onto a root brings the chord back */
+                int r = b->root == CT_NO_CHORD ? 12 : (int)b->root;
+                r = ct_wrap(r, s, 13);
+                b->root = r == 12 ? CT_NO_CHORD : (uint8_t)r;
+                if (b->quality >= CT_Q_COUNT) b->quality = CT_Q_MAJ;
+                ct_sync_anchor();
+                ct_sync_to_seq();
+                ct_preview_focus();
+                ui.force = 1;
+                continue;
+            }
+            if (b->root == CT_NO_CHORD) {             /* (another knob on an empty bar: a chord on the key) */
+                b->root = ct.key_root;
+                if (b->quality >= CT_Q_COUNT) b->quality = CT_Q_MAJ;
+            }
+            if (k == 1u) { b->quality = (uint8_t)ct_wrap((int)b->quality, s, CT_Q_COUNT); ct_sync_anchor(); }
             else if (k == 2u) { b->ext = (uint8_t)ct_wrap((int)b->ext, s, CT_EXT_COUNT); }
             else { b->inv = (uint8_t)ct_wrap((int)b->inv, s, CT_INV_COUNT); }
             ct_sync_to_seq();
@@ -1383,18 +1393,18 @@ UI_SMALL static void canon_trk_draw(void)
         cv_rect(124, 6, 108, 50, RGB(34, 36, 42));
         cv_text(130, 10, &FONT_S, "2 QUAL", C_GRAY);
         ct_card_val(130, 28, b->quality < CT_Q_COUNT ? (CT_QUAL[b->quality].sym[0] ? CT_QUAL[b->quality].sym : "MAJ") : "-",
-                    CT_FAM_RGB(ct_qfam(b->quality)));
+                    b->root < 12u ? CT_FAM_RGB(ct_qfam(b->quality)) : C_GRAY);   /* (gray: kept for an empty bar) */
 
         cv_rect(8, 64, 108, 50, RGB(34, 36, 42));
         cv_text(14, 68, &FONT_S, "3 EXT", C_GRAY);
-        ct_card_val(14, 86, CT_EXT[b->ext % CT_EXT_COUNT].name, b->ext ? TE_COL[1] : C_WHITE);
+        ct_card_val(14, 86, CT_EXT[b->ext % CT_EXT_COUNT].name, b->root > 11u ? C_GRAY : b->ext ? TE_COL[1] : C_WHITE);
 
         buf[0] = 0;
         ct_cat(buf, CT_INV_NAME[b->inv % CT_INV_COUNT], sizeof buf);
-        if (b->inv > CT_INV_ROOT) { ct_cat(buf, "/", sizeof buf); ct_cat(buf, CT_PCNAME[bp % 12u], sizeof buf); }
+        if (b->inv > CT_INV_ROOT && b->root < 12u) { ct_cat(buf, "/", sizeof buf); ct_cat(buf, CT_PCNAME[bp % 12u], sizeof buf); }
         cv_rect(124, 64, 108, 50, RGB(34, 36, 42));
         cv_text(130, 68, &FONT_S, "4 INV", C_GRAY);
-        ct_card_val(130, 86, buf, b->inv ? TE_COL[2] : C_WHITE);
+        ct_card_val(130, 86, buf, b->root > 11u ? C_GRAY : b->inv ? TE_COL[2] : C_WHITE);
         cv_blit(0, 48);
 
         /* Band 3: 1-octave mini piano keyboard + footer (y = 168..240, h = 72) */
@@ -1423,7 +1433,7 @@ UI_SMALL static void canon_trk_draw(void)
                 cv_rect(x, 4, 18, 20, c);
             }
         }
-        cv_text(10, 52, &FONT_S, "KEYS:ROOT TURN:BAR EDIT:EXIT", C_GRAY);
+        cv_text(10, 52, &FONT_S, b->root > 11u ? "EMPTY  K1:ROOT  EDIT:EXIT" : "KEYS:ROOT TURN:BAR EDIT:EXIT", C_GRAY);
         cv_blit(0, 168);
         return;
     }
