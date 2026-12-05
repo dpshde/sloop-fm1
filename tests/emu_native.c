@@ -51,7 +51,10 @@ int main(int argc, char **argv)
     /* the script's meaning, checked inside (stderr: the parity output stays pure) */
     assert(song.sel == 1 && trk[1].p[P_CHORD] == CANON_ROOT && trk[1].p[P_SCALE] == 1);
     assert(ch_last_tag(tag, sizeof tag) && !strcmp(tag, "A-7 VI-7"));   /* C, D, A in C major: the model's A-7 */
-    assert(trk[1].p[P_VOICE] == V_POLY);
+    /* 0091513: Track 1 is the dedicated CHORD track (always POLY, canon_track.c); Track 2 powers on as the 808 BOOM
+     * bass, a mono preset, so its voice is LEGATO (ui.c) even with CANON chords on it */
+    assert(trk[0].p[P_VOICE] == V_POLY);
+    assert(trk[1].p[P_VOICE] == V_LEGATO);
     fprintf(stderr, "emu native: CANON on track 2, the last chord kept (\"%s\")\n", tag);
     return 0;
 }

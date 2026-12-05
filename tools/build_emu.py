@@ -23,6 +23,11 @@ EXPORTS = ['boot', 'render', 'out_l', 'out_r', 'buttons', 'keys', 'enc', 'master
 def main():
     if not (GEN / 'felucca_tables.h').exists():
         sys.exit('Run python3 tools/build_preview.py once first (build/gen).')
+    # The emulator draws the screen, so it also needs the UI headers that only tools/build.py made (Pillow).
+    for script, header in [('gen_font.py', 'felucca_font.h'), ('gen_icons.py', 'felucca_icons.h'),
+                           ('gen_logo.py', 'sloop_logo.h')]:
+        if not (GEN / header).exists():
+            subprocess.run([sys.executable, str(ROOT / 'tools' / script), str(GEN / header)], cwd=ROOT, check=True)
     emcc = shutil.which('emcc')
     if not emcc and not (shutil.which('clang') and shutil.which('wasm-ld')):
         sys.exit('Install Emscripten (macOS: brew install emscripten), or clang and lld (wasm-ld).')
