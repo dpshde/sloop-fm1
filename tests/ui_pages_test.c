@@ -85,6 +85,7 @@ static void settings_save(void) {}
 #include "../firmware/src/ui_draw.c"
 #include "../firmware/src/ui_vis.c"
 #include "../firmware/src/ui_layers.c"
+#include "../firmware/src/canon_track.c"   /* (as felucca.c: the Track 1 Canon CHORD track, before ui_input.c) */
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/splash.c"
@@ -148,6 +149,7 @@ int main(int argc, char **argv)
 {
     uint32_t i;
     outdir = argc > 1 ? argv[1] : "build/host";
+    ct_off = 1;                                       /* (SLOOP's own Track 1; the Canon track's check turns it on) */
     {   /* the preset list by kind (ui.c BANK): every factory preset of every engine once, every name found */
         uint32_t e, k, n, hits;
         bank_resolve();
@@ -259,6 +261,8 @@ int main(int argc, char **argv)
          * 1.3 s: a look at the layer, back where it was */
         static const uint32_t LB[7] = {B_FX, B_EDIT, B_ARP, B_SEQ, B_SCL, B_GLO, B_SAVE};
         uint32_t q, ok = 1;
+        uint8_t was_sel = song.sel;
+        song.sel = 1;                                 /* (Track 2: on Track 1 the Canon CHORD track takes EDIT and SEL, below) */
         for (q = 0; q < 7u; q++) {
             uint32_t h_home, h_page, t_home, t_page;
             go_home(); frames(2);
@@ -274,7 +278,33 @@ int main(int argc, char **argv)
             ok &= ui.home == h_home && ui.page == h_page && ui.layer == LY_PLAY;
         }
         go_home(); frames(2);
+        song.sel = was_sel;
         check(ok, "FX, EDIT, ARP, SEQ, SEL, GLO, SAVE pressed 0.6 s untouched: what a tap opens; held 1.3 s: no page");
+    }
+    {   /* the Canon CHORD track (Track 1 on HOME): EDIT tapped opens the Chord Sculptor, tapped again closes it; a
+         * double tap is SLOOP's EDIT (its pages); SEL tapped lists the suggestions, tapped again closes them */
+        uint8_t was_sel = song.sel;
+        uint32_t ok = 1;
+        static track_t keep0;
+        keep0 = trk[0];                               /* (the Spine writes Track 1's sequence: put back after) */
+        ct_off = 0;
+        song.sel = 0;
+        go_home(); frames(30);
+        {
+            uint32_t f0 = cur_fam();                  /* (HOME or TRACKS: the Canon screen either way) */
+            ok &= canon_trk_active();
+            tap(B_EDIT); frames(30); ok &= ct.edit_mode == 1u && cur_fam() == f0;
+            tap(B_EDIT); frames(30); ok &= ct.edit_mode == 0u && cur_fam() == f0;
+            tap(B_EDIT); frames(2); tap(B_EDIT); frames(30); ok &= ct.edit_mode == 0u && cur_fam() == FAM_EDIT;
+            go_home(); frames(30);
+            tap(B_SCL); frames(30); ok &= ct.list_mode == 1u && ct.list_n > 0u && cur_fam() == f0;
+            tap(B_SCL); frames(30); ok &= ct.list_mode == 0u && cur_fam() == f0;
+        }
+        go_home(); frames(2);
+        song.sel = was_sel;
+        ct.edit_mode = 0; ct.list_mode = 0; ct_off = 1;
+        trk[0] = keep0;
+        check(ok, "Canon CHORD track: EDIT the Sculptor, double EDIT SLOOP's EDIT pages, SEL the suggestions list");
     }
     go_home(); frame();
     press(B_FX); frames(24); check(ui.layer == LY_FX && punch.hold, "FX held: the punch layer shows");   /* (2.8.3: after 0.35 s) */
@@ -457,6 +487,7 @@ int main(int argc, char **argv)
     check(fill_held == 0u, "key 9 without GLO: no fill");
     fm1_in.notes = 0; frame();
     trk[0].p[P_CHORD] = 0;
+    pen_n = 0;                                        /* (the chord the key above played is not the SEQ pen below) */
 
     /* ---- SEQ layer (2.4): a step held + KNOB 4 nudges it, PRESETS locks the lock parameter (ALGORITHM picks it),
      * KNOB 1 still edits the note, OCT- clears nudge and locks; PRESETS / ALGORITHM browse nothing meanwhile */
@@ -765,7 +796,7 @@ int main(int argc, char **argv)
         {   /* the SEL page in the two CANON modes: every key labelled from the model (canon_harm.c),
              * the deck's suggestions striped; the draw itself must stay in bounds (ASan / UBSan) */
             track_t *t = &trk[0];
-            int16_t ch = t->p[P_CHORD], sc = t->p[P_SCALE];
+            int16_t ch = t->p[P_CHORD], sc = t->p[P_SCALE], rt = t->p[P_ROOT], qu = t->p[P_QUANT];
             uint32_t k;
             song.sel = 0;
             t->p[P_SCALE] = 1; t->p[P_ROOT] = 0; t->p[P_QUANT] = 0;
@@ -795,7 +826,8 @@ int main(int argc, char **argv)
                 t->p[P_CHORD] = 0;
                 check(ch_last_tag(b, sizeof b) == 0u, "no chord mode: no tag");
             }
-            t->p[P_CHORD] = ch; t->p[P_SCALE] = sc;
+            t->p[P_CHORD] = ch; t->p[P_SCALE] = sc; t->p[P_ROOT] = rt; t->p[P_QUANT] = qu;
+            pen_n = 0;                                          /* (the chords played here are not the SEQ pen later) */
         }
         ui.menu = 1; ui.menu_sel = MI_USB; ui.force = 1; frame(); ppm("menu-usb");
         usb_full = 0;
@@ -1716,6 +1748,8 @@ int main(int argc, char **argv)
         go_home(); frames(16);
 
         song.sel = 0; set_engine_of(&trk[0], 0); trk[0].engine = trk[0].eng_req; go_home(); frame();
+        set_engine_of(&trk[1], 1); trk[1].engine = trk[1].eng_req;   /* (track 2 not ANALOG: since the Canon track
+                                                                       * its default is the 808, ui.c TRK_DEF) */
         WALK(FAM_EDIT, "FILTER", flt_a);
         open_family(FAM_EDIT); frame();
         for (j = 0; j < 30u && strcmp(PAGES[ui.page].title, "FILTER"); j++) { encs[panel.enc[EN_SELECT]] = 1; frame(); }

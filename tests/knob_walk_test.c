@@ -69,18 +69,22 @@ static void turn(uint32_t kn, int32_t d, const char *where)
 {
     char what[256];
     uint32_t e = enc_of(kn), c, i;
+    int canon;
     for (i = 0; i < 7u; i++)
         encs[i] = enc_late[i] = 0;
     ui.hot_t = 0, ui.bpm_t = 0, ui.msg_t = 0, ui.arm = 0;
     frame();                                      /* (what the last turn left settles: GLO > MIDI's channels, ui.c
                                                    * midi_chan_fix, a frame later) */
+    canon = canon_trk_active();
     snap(&s0);
     encs[e] = d, enc_late[e] = d;
     frame();
     frame();                                      /* (a detent left for the next pass: read there) */
     snap(&s1);
     c = changed(what, sizeof what);
-    if (c > 1u) {
+    if (c > 1u && !canon) {                       /* (the Canon CHORD track's screen, Track 1 on HOME / TRACKS: a knob
+                                                   * edits the chord and rewrites its copy in the sequencer, length,
+                                                   * division, gate and steps, by design: canon_track.c ct_sync_to_seq) */
         bad++;
         if (bad <= 60u)
             printf("knob_walk: %-26s encoder role %u %+d changed %u values:%s\n", where, kn, d, c, what);

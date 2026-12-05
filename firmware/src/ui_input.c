@@ -817,10 +817,8 @@ UI_SMALL static void layer_tap(uint32_t layer)
                                                            * opened the synths' STEP page, not the drum grid) */
             break;
         }
-        if (layer == LY_ERASE && canon_trk_active()) {
-            canon_trk_toggle_edit();
-            break;
-        }
+        if (layer == LY_ERASE && canon_trk_active() && canon_trk_edit_tap())
+            break;                                        /* (a double tap falls through: SLOOP's EDIT pages) */
         if (layer == LY_ERASE && on_notes_page()) {     /* NOTES (2.7.2): EDIT deletes the note (a chord's others stay) */
             undo_mark(TSEL, (undo_sess += 4u) | 3u);
             if (!step_on(&TSEL->step[ui.cursor]))
@@ -838,6 +836,10 @@ UI_SMALL static void layer_tap(uint32_t layer)
         open_family(FAM_ARP);
         break;
     case LY_SCALE:
+        if (canon_trk_active()) {                         /* the Canon CHORD track: SEL lists every suggestion */
+            canon_trk_toggle_list();
+            break;
+        }
         open_family(FAM_SCL);
         break;
     case LY_MIX:

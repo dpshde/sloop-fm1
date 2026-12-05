@@ -7,5 +7,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/host
 # clang (as emcc, the WASM side): the GCC build of this adapter does not finish on Linux
 CC="${CC:-$(command -v clang || echo cc)}"
-"$CC" -O2 -fwrapv -fno-strict-aliasing -w -Ibuild/gen -Ifirmware/src tests/preview_native.c -o build/host/preview_native
+if [ ! -x build/host/preview_native ] || [ tests/preview_native.c -nt build/host/preview_native ]; then
+    "$CC" -O2 -fwrapv -fno-strict-aliasing -w -Ibuild/gen -Ifirmware/src tests/preview_native.c -o build/host/preview_native
+fi
 node tests/preview_test.mjs

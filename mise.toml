@@ -8,14 +8,48 @@ node = "22"
 bun = "1.4.4"
 uv = "0.13.10"
 
+# Homebrew llvm@21 + lld@21 are keg-only; Apple clang has no wasm32 target.
+# Putting them first lets build_preview/build_emu use clang --target=wasm32 + wasm-ld.
+[env]
+_.path = ["/opt/homebrew/opt/llvm@21/bin", "/opt/homebrew/opt/lld@21/bin"]
+
+# ---- setup -----------------------------------------------------------------
+# `mise run setup` once on a new machine; every build task also pulls in the setup it needs (idempotent, fast
+# when already done), so `mise try` / `mise run build:fw` work from a fresh clone.
+
+[tasks.setup]
+description = "Install everything: wasm toolchain (llvm/lld), JieLi toolchain, AC79NN SDK, OrbStack VM; then doctor"
+depends = ["setup:wasm", "toolchain:get"]
+run = "mise run doctor"
+
+[tasks."setup:wasm"]
+description = "Idempotently install a clang with the wasm32 target + wasm-ld (Homebrew llvm@21 + lld@21 on macOS)"
+quiet = true
+run = """
+ok() { command -v wasm-ld >/dev/null 2>&1 && clang --print-targets 2>/dev/null | grep -q wasm32; }
+ok && exit 0
+command -v emcc >/dev/null 2>&1 && exit 0
+if [ "$(uname -s)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
+  echo "setup:wasm: installing Homebrew llvm@21 + lld@21 (keg-only; mise.toml puts them on PATH)"
+  brew install llvm@21 lld@21
+  hash -r
+  ok && exit 0
+fi
+echo "setup:wasm: need clang with the wasm32 target and wasm-ld (or Emscripten)." >&2
+echo "  macOS: brew install llvm@21 lld@21    Debian/Ubuntu: sudo apt install clang lld" >&2
+exit 1
+"""
+
 # ---- build -----------------------------------------------------------------
 
 [tasks."build:emu"]
 description = "Compile full SLOOP + Canon CHORD track to wasm32 for the browser /try simulator"
-run = "python3 tools/build_emu.py"
+depends = ["build:preview"]
+run = "uv run --no-project --with pillow python tools/build_emu.py"
 
 [tasks."build:preview"]
 description = "Build generated tables (build/gen) and editor preview wasm"
+depends = ["setup:wasm"]
 run = "python3 tools/build_preview.py"
 
 [tasks."toolchain:get"]
@@ -25,8 +59,15 @@ if [ ! -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ]; then
   sh tools/get_toolchain.sh
 fi
 if [ ! -d "$HOME/fw-AC79_AIoT_SDK" ]; then
-  git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
-    https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+  # gitee drops long transfers now and then (curl 18 / early EOF): retry, never keep a partial clone
+  for try in 1 2 3; do
+    git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+      https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK.part" &&
+      mv "$HOME/fw-AC79_AIoT_SDK.part" "$HOME/fw-AC79_AIoT_SDK" && break
+    rm -rf "$HOME/fw-AC79_AIoT_SDK.part"
+    echo "toolchain:get: SDK clone failed (try $try of 3)" >&2
+    [ "$try" = 3 ] && exit 1
+  done
 fi
 if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
   orb start >/dev/null 2>&1 || true
@@ -39,12 +80,13 @@ fi
 
 [tasks."build:fw"]
 description = "Build FM-1 hardware image (build/felucca.fwsc) + self-contained WebMIDI installer (build/installer/)"
+depends = ["toolchain:get"]
 run = """
 set -e
 if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
   orb start >/dev/null 2>&1 || true
   if ! orb list 2>/dev/null | grep -q '^jieli '; then
-    echo "Missing OrbStack 'jieli' amd64 VM — run: mise run toolchain:get" >&2
+    echo "Missing OrbStack 'jieli' amd64 VM (toolchain:get could not create it; is OrbStack installed?)" >&2
     exit 1
   fi
   orb -m jieli bash -lc "cd '$PWD' && JIELI_TOOLCHAIN='$HOME/.jieli/toolchain' AC79_SDK='$HOME/fw-AC79_AIoT_SDK' python3 tools/build.py"
@@ -81,10 +123,12 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Ifirmware/
 
 [tasks."test:emu"]
 description = "Build and test the browser FM-1 wasm emulator in Node"
-run = "python3 tools/build_emu.py && bash tests/run_emu_tests.sh"
+depends = ["build:emu"]
+run = "bash tests/run_emu_tests.sh"
 
 [tasks."test:all"]
-description = "Run the full SLOOP + Canon host test suite"
+description = "Run the full SLOOP + Canon host test suite (sanitizers, fuzzers, installer, recovery, OTA)"
+depends = ["build:fw", "build:preview"]
 run = "bash tests/run_tests.sh"
 
 [tasks.doctor]
@@ -98,6 +142,16 @@ if [ "$(uname -s)" = "Darwin" ]; then
   echo "== OrbStack amd64 VM =="
   orb list 2>/dev/null | grep '^jieli ' || echo "  MISS  run: mise run toolchain:get"
 fi
+echo "== wasm toolchain (/try, editor preview) =="
+if command -v wasm-ld >/dev/null 2>&1 && clang --print-targets 2>/dev/null | grep -q wasm32; then
+  echo "  OK  $(command -v clang) + wasm-ld"
+else
+  echo "  MISS  run: mise run setup:wasm"
+fi
+echo "== Pillow via uv (UI headers) =="
+uv run --no-project --with pillow python -c "import PIL; print('  OK  Pillow', PIL.__version__)" 2>/dev/null || echo "  MISS  uv could not provide Pillow"
+echo "== Cloudflare (site:deploy) =="
+cf auth whoami 2>/dev/null | grep -q '"authenticated": true' && echo "  OK  cf authenticated" || echo "  MISS  run: cf auth login"
 echo "== Built firmware =="
 if [ -f build/felucca.bin ]; then
   sz=$(stat -f%z build/felucca.bin 2>/dev/null || stat -c%s build/felucca.bin)
@@ -131,15 +185,17 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Ifirmware/
 # ---- demo, install, release ------------------------------------------------
 
 [tasks.try]
-description = "Serve SLOOP + Canon CHORD track browser FM-1 on http://localhost:8765"
+description = "Serve SLOOP + Canon CHORD track browser FM-1 on http://localhost:8765 (TRY_PORT=... to change)"
 depends = ["build:emu"]
 run = """
-if lsof -i :8765 -P -n 2>/dev/null | grep -q LISTEN; then
-  echo "Port 8765 is already in use (maybe canon-fm1?):" >&2
-  lsof -i :8765 -P -n | grep LISTEN >&2
+port="${TRY_PORT:-8765}"
+if lsof -i :"$port" -P -n 2>/dev/null | grep -q LISTEN; then
+  echo "Port $port is already in use; try: TRY_PORT=8775 mise try" >&2
+  lsof -i :"$port" -P -n | grep LISTEN >&2
   exit 1
 fi
-python3 -m http.server 8765 --directory build/emu
+echo "SLOOP /try on http://localhost:$port"
+python3 -m http.server "$port" --directory build/emu
 """
 
 [tasks."install:web"]
@@ -160,7 +216,36 @@ description = "Gate-checked USB-MIDI CLI install (runs tests + builds .fwsc + fl
 depends = ["test:all", "test:canon", "build:fw"]
 run = "python3 tools/fm1_install.py build/felucca.fwsc"
 
+# ---- public installer: https://sloop.dpslabs.dev (cloudflare.config.ts) ------
+# Nothing reaches production unless every gate passes, in order (sequential: the suites share build/).
+
+[tasks."site:gate"]
+description = "Every test and safety gate, then stage build/site (clean pushed tree, package CRCs, sha256, CSP)"
+run = [
+  "mise run test:canon",
+  "mise run test:emu",
+  "mise run test:all",
+  "python3 tools/build_site.py stage",
+]
+
+[tasks."site:dry"]
+description = "Stage build/site from the current build (dirty tree allowed) and cf deploy --dry-run; publishes nothing"
+depends = ["build:fw"]
+run = ["python3 tools/build_site.py stage --allow-dirty", "cf deploy --dry-run build/site"]
+
+[tasks."site:deploy"]
+description = "PRODUCTION: run site:gate, publish build/site to https://sloop.dpslabs.dev, verify the live site"
+confirm = "Publish the SLOOP installer to https://sloop.dpslabs.dev (production) after all gates pass?"
+run = [
+  "mise run site:gate",
+  "cf deploy build/site --tag \"$(git rev-parse --short HEAD)\" --message \"sloop installer $(git rev-parse --short HEAD)\"",
+  "python3 tools/build_site.py check-live https://sloop.dpslabs.dev",
+]
+
+[tasks."site:check"]
+description = "Verify https://sloop.dpslabs.dev serves exactly build/site (package sha256, page, security headers)"
+run = "python3 tools/build_site.py check-live https://sloop.dpslabs.dev"
+
 [tasks.release]
 description = "Run full host + Canon + emulator + hardware firmware gates"
-depends = ["test:all", "test:canon", "test:emu", "build:fw"]
-run = "echo 'release gates green: build/emu and build/installer are ready'"
+run = ["mise run site:gate", "echo 'release gates green: build/emu and build/site are ready (publish: mise run site:deploy)'"]

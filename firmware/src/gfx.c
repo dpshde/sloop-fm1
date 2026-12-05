@@ -257,7 +257,8 @@ static uint32_t glyph(const felucca_font_t *f, uint32_t ch)
 {
     if ((ch >= 'a' && ch <= 'z') || (ch >= 0xE0u && ch <= 0xFEu && ch != 0xF7u))
         ch -= 32u;
-    if (ch < f->first || ch > f->last || (ch > 127u && ch < 160u))   /* (127: the flat sign, gen_font.py) */
+    if (ch < f->first || ch > f->last || (ch > 0x83u && ch < 160u))  /* (127: the flat sign; 0x80..0x83: a lower-case
+                                                                     * b, m, i, v, the Canon track's chord names; gen_font.py) */
         ch = '?';
     return ch - f->first;
 }

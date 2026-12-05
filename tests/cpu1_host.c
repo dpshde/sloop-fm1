@@ -14,6 +14,7 @@
  * cpu1_ticks() is 0 here: the load figures (fx.c cpu1_load_half) are the device's.
  * cpu1_host_jobs() and cpu1_host_timeouts() tell a test what happened. Nothing of the firmware changes. */
 #include <pthread.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -23,35 +24,38 @@ static struct {
     cpu1_job_t fn;
     uint32_t arg;
     pthread_t th;
-    pthread_mutex_t mu;
-    pthread_cond_t cv;
-    int th_started, go, done;
+    int th_started;
+    int state;                                           /* 0 = idle, 1 = run, 2 = done (atomic release/acquire) */
 } c1h;
 
 static uint32_t c1h_rand(void) { c1h.seed = c1h.seed * 1664525u + 1013904223u; return c1h.seed >> 8; }
+
+static void c1h_chaos_delay(void)
+{
+    uint32_t r = c1h_rand();
+    uint32_t n = r % (16u * (uint32_t)c1h.chaos + 1u);
+    volatile uint32_t sink = 0;
+    while (n--)
+        sink += n;
+    if ((r & 31u) == 0u)
+        sched_yield();
+}
 
 static void *cpu1_host_thread(void *p)
 {
     (void)p;
     for (;;) {
-        cpu1_job_t fn;
-        uint32_t arg;
-        pthread_mutex_lock(&c1h.mu);
-        while (!c1h.go)
-            pthread_cond_wait(&c1h.cv, &c1h.mu);
-        c1h.go = 0;
-        fn = c1h.fn;
-        arg = c1h.arg;
-        pthread_mutex_unlock(&c1h.mu);
+        uint32_t spins = 0;
+        while (__atomic_load_n(&c1h.state, __ATOMIC_ACQUIRE) != 1) {
+            if (++spins > 32u)
+                sched_yield();
+        }
         if (c1h.chaos)
-            usleep(c1h_rand() % (10u * (uint32_t)c1h.chaos + 1u));
-        fn(arg);
+            c1h_chaos_delay();
+        c1h.fn(c1h.arg);
         if (c1h.chaos)
-            usleep(c1h_rand() % (10u * (uint32_t)c1h.chaos + 1u));
-        pthread_mutex_lock(&c1h.mu);
-        c1h.done = 1;
-        pthread_cond_signal(&c1h.cv);
-        pthread_mutex_unlock(&c1h.mu);
+            c1h_chaos_delay();
+        __atomic_store_n(&c1h.state, 2, __ATOMIC_RELEASE);
     }
     return 0;
 }
@@ -73,8 +77,7 @@ static void cpu1_host_init(void)
     if (e)
         cpu1_units = atoi(e);
     c1h.on = 1;
-    pthread_mutex_init(&c1h.mu, 0);
-    pthread_cond_init(&c1h.cv, 0);
+    c1h.state = 0;
 }
 
 static int cpu1_on(void) { cpu1_host_init(); return c1h.on; }
@@ -97,15 +100,11 @@ static int cpu1_run(cpu1_job_t fn, uint32_t arg)
     if (c1h.timeout_at && c1h.jobs == c1h.timeout_at)
         return 1;                                        /* lost: cpu1_wait says so */
     if (c1h.mode == 2) {
-        pthread_mutex_lock(&c1h.mu);
         if (!c1h.th_started) {
             pthread_create(&c1h.th, 0, cpu1_host_thread, 0);
             c1h.th_started = 1;
         }
-        c1h.go = 1;
-        c1h.done = 0;
-        pthread_cond_signal(&c1h.cv);
-        pthread_mutex_unlock(&c1h.mu);
+        __atomic_store_n(&c1h.state, 1, __ATOMIC_RELEASE);
     }
     return 1;
 }
@@ -121,10 +120,12 @@ static int cpu1_wait(void)
         return -1;
     }
     if (c1h.mode == 2) {
-        pthread_mutex_lock(&c1h.mu);
-        while (!c1h.done)
-            pthread_cond_wait(&c1h.cv, &c1h.mu);
-        pthread_mutex_unlock(&c1h.mu);
+        uint32_t spins = 0;
+        while (__atomic_load_n(&c1h.state, __ATOMIC_ACQUIRE) != 2) {
+            if (++spins > 32u)
+                sched_yield();
+        }
+        __atomic_store_n(&c1h.state, 0, __ATOMIC_RELAXED);
     } else {
         c1h.fn(c1h.arg);                                 /* inline, deferred to here: as late as the device's */
     }

@@ -6,7 +6,8 @@
  * 4-bit format (anti-aliased fonts); the advance and bitmap widths (text_w: the layout of 2.5, unchanged); the data
  * size. Exit status: the number of failed checks. */
 #include <stdint.h>
-#define FONT_S_HASH 0x1c34aa9cu         /* Terminus Bold, capitals (2.6) */
+#define FONT_S_HASH 0x349d32cfu         /* Terminus Bold, capitals (2.6); + the flat sign (127) and the Canon
+                                         * track's lower-case b, m, i, v (0x80..0x83, gen_font.py) */
 #define FONT_L_HASH 0x730ceccbu
 #define FONT_W_HASH 0x6840d800u         /* the widths of 2.5 (the regular font's): the same */
 #include <stdio.h>
