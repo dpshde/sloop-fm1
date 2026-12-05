@@ -322,6 +322,23 @@ static void ct_fit(char *s, const felucca_font_t *f, int32_t maxw)
     }
 }
 
+/* A cell's short forms for a name that does not fit (standard ones): MAJ7 -> M7 ("mM7", "+M7"; the
+   lower-case m keeps minor apart), 7SUS4 -> 7SUS. */
+static void ct_short(char *s)
+{
+    static const char *const LONG[2] = {"MAJ7", "7SUS4"}, *const SHORT[2] = {"M7", "7SUS"};
+    uint32_t k, i, j, n;
+    for (k = 0; k < 2u; k++) {
+        for (i = 0; s[i]; i++) {
+            for (n = 0; LONG[k][n] && s[i + n] == LONG[k][n]; n++) {}
+            if (LONG[k][n]) continue;
+            for (j = 0; SHORT[k][j]; j++) s[i + j] = SHORT[k][j];
+            for (n = i + n, i += j; (s[i] = s[n]) != 0; i++, n++) {}
+            return;
+        }
+    }
+}
+
 /* the roman numeral in the key: the degree (flats a lower-case b), lower case for a minor 3rd,
    then the quality's suffix: "I", "vi", "ii7", "bVII", "vii\xb0", "V7SUS4" */
 static void ct_bar_roman(const ct_bar_t *b, char *out, uint32_t cap)
@@ -1453,8 +1470,37 @@ UI_SMALL static void canon_trk_draw(void)
         cv_rect(x, y, 54, 34, bg);
         if (filled) cv_rect(x, y + 31, 54, 3, CT_FAM_RGB(ct_qfam(ct.bar[i].quality)));   /* (the quality's family) */
         ct_bar_name(&ct.bar[i], nm, sizeof nm);
-        ct_fit(nm, &FONT_S, 54 - 4 - 2);                  /* keep the name inside its cell */
-        cv_text(x + 4, y + 8, &FONT_S, nm, fg);
+        if (text_w(&FONT_S, nm) <= 40) {                  /* up to 5 characters: one line, roomy */
+            cv_text(x + 4, y + 8, &FONT_S, nm, fg);
+        } else {                                          /* else two lines of 6 (3 px each side): the
+                                                           * chord ("Em7", "Gbm7b5", "Gb7/B"), then the
+                                                           * extension ("#11"), and the bass there if it
+                                                           * did not fit above ("9,13/B"); never a cut
+                                                           * "Em7(#1" */
+            const ct_bar_t *b = &ct.bar[i];
+            ct_bar_t base = *b;
+            char l2[16];
+            l2[0] = 0;
+            base.ext = CT_EXT_NONE;
+            ct_bar_name(&base, nm, sizeof nm);
+            if (b->ext > CT_EXT_NONE && b->ext < CT_EXT_COUNT) ct_cat(l2, CT_EXT[b->ext].name, sizeof l2);
+            if (text_w(&FONT_S, nm) > 48) ct_short(nm);   /* "DbmM7", "Db7SUS" */
+            if (text_w(&FONT_S, nm) > 48) {               /* the bass moves down if it fits there; else the
+                                                           * cell drops it (the header has the full name) */
+                uint32_t j, n2 = 0;
+                for (j = 0; nm[j] && nm[j] != '/'; j++) {}
+                while (l2[n2]) n2++;
+                if (nm[j]) {
+                    ct_cat(l2, nm + j, sizeof l2);
+                    if (text_w(&FONT_S, l2) > 48) l2[n2] = 0;
+                    nm[j] = 0;
+                }
+            }
+            ct_fit(nm, &FONT_S, 48);                      /* (a safety net: nothing reaches it) */
+            ct_fit(l2, &FONT_S, 48);
+            cv_text(x + 3, y + 1, &FONT_S, nm, fg);
+            cv_text(x + 3, y + 15, &FONT_S, l2, fg);
+        }
     }
     /* Footer (band 3 local y; absolute y = 216 as before) */
     cv_text(6, 92, &FONT_S, "1:RT 2:REC 3:EXT", C_GRAY);
