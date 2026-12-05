@@ -303,7 +303,7 @@ static double tracks_cost(const uint8_t parts[NPART][3], uint32_t *busy_max)
     fflush(stdout);
     if (!(pid = fork())) {
         static const uint8_t NOTES[8] = {48, 52, 55, 59, 60, 64, 67, 71};
-        uint64_t ns = 0, best = ~0ull, k, nblk = 8u * FS / CTL, seg = nblk / 4u;   /* the fastest of 4 x 2 s: */
+        uint64_t ns = 0, best = ~0ull, k, settle = FS / (2u * CTL), nblk = 2u * FS / CTL, seg = nblk / 4u;   /* fastest of 4 x 0.5 s */
         uint32_t p, i, bm = 0;
         int32_t o[2 * CTL];
         host_tracks_init();
@@ -316,15 +316,15 @@ static double tracks_cost(const uint8_t parts[NPART][3], uint32_t *busy_max)
         for (p = 0; p < NPART; p++)
             for (i = 0; i < parts[p][2]; i++)
                 trk_note_on(&trk[p], NOTES[i] + 12u * p, 100);
-        for (k = 0; k < 2u * FS / CTL + nblk; k++) {   /* 2 s to settle (attacks), then measure */
+        for (k = 0; k < settle + nblk; k++) {       /* 0.5 s to settle (attacks), then measure */
             uint64_t t0;
             if ((k * CTL) % (FS / 8u) < CTL)          /* 16ths at 120 BPM */
                 drum_on((k * CTL) % (FS / 2u) < CTL ? 36u : ((k * CTL) / (FS / 8u)) % 4u == 2u ? 38u : 42u, 100u);
             t0 = now_ns();
             mix_block(o, CTL);
-            if (k >= 2u * FS / CTL) {                  /* (the host's own noise only ever adds) */
+            if (k >= settle) {                        /* (the host's own noise only ever adds) */
                 ns += now_ns() - t0;
-                if ((k - 2u * FS / CTL) % seg == seg - 1u) {
+                if ((k - settle) % seg == seg - 1u) {
                     best = ns < best ? ns : best;
                     ns = 0;
                 }

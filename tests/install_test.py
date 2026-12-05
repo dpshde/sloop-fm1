@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import fm1_install as I  # noqa: E402
 
-I.DELAY.update(open=0, start=0.01, reply=0, loader=0.01, reboot=0.01, retry=0.02, poll=0.05, hs=0.1,
-               idle_check=0.4, idle_write=0.4, wait_loader=2, wait_reboot=2)
+I.DELAY.update(open=0, start=0.002, reply=0, loader=0.002, reboot=0.002, retry=0.005, poll=0.01, hs=0.02,
+               idle_check=0.08, idle_write=0.08, wait_loader=0.2, wait_reboot=0.2)
 failed = 0
 
 

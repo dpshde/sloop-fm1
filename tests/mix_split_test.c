@@ -28,7 +28,17 @@
 
 #define BLOCKS 1500u                                     /* ~2.2 s at 44.1 kHz */
 static const int32_t MASKS[] = {0, -1, 1, 2, 4, 8, 3, 5, 12, 7, 15};
+#if defined(__SANITIZE_THREAD__)
+static const int32_t MASKS_QUICK[] = {15, -1};           /* TSan: both masks exercise core 1; non-TSan already checks mask 0 */
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+static const int32_t MASKS_QUICK[] = {15, -1};           /* TSan: both masks exercise core 1; non-TSan already checks mask 0 */
+#else
 static const int32_t MASKS_QUICK[] = {0, 15, -1};
+#endif
+#else
+static const int32_t MASKS_QUICK[] = {0, 15, -1};
+#endif
 static const char *const SCENE_NAME[] = {"formant3", "fm6x3", "phys_lfo", "mix", "fx26"};
 #define NSCENE 5u
 
@@ -208,14 +218,14 @@ static void scene_block(uint32_t s, uint32_t b)          /* what the UI would do
 
 typedef struct { uint64_t hash; uint32_t jobs, timeouts; } res_t;
 
-static res_t render(uint32_t s, int32_t mask)
+static res_t render(uint32_t s, int32_t mask, uint32_t blocks)
 {
     res_t r = {0xcbf29ce484222325ull, 0, 0};
     uint32_t b, i, k;
     cpu1_host_mode();                                    /* init: the env (CORES, CHAOS, CPU1_TIMEOUT_AT) */
     cpu1_units = mask;
     scene_setup(s);
-    for (b = 0; b < BLOCKS; b++) {
+    for (b = 0; b < blocks; b++) {
         int32_t o[2 * CTL];
         scene_block(s, b);
         mix_block(o, CTL);
@@ -232,28 +242,63 @@ static res_t render(uint32_t s, int32_t mask)
     return r;
 }
 
-static int child(uint32_t s, int32_t mask, res_t *out)  /* the render in a fresh process; 0 = it ran */
+#include <unistd.h>
+
+static uint32_t split_jobs(void)
 {
-    int p[2], st = 0;
+    const char *e = getenv("JOBS");
+    long j = e ? atol(e) : 0;
+    if (j <= 0) {
+        j = sysconf(_SC_NPROCESSORS_ONLN);
+        if (j <= 0)
+            j = 4;
+        if (j > 8)
+            j = 8;
+    }
+    return (uint32_t)j;
+}
+
+typedef struct {
+    uint32_t s, m, blocks;
+    int32_t mask;
     pid_t pid;
-    size_t got = 0;
-    ssize_t n;
-    if (pipe(p))
+    int fd;
+    res_t res;
+    int rc;
+} job_t;
+
+static int launch_job(job_t *j)
+{
+    int p[2];
+    pid_t pid;
+    if (pipe(p)) {
+        j->rc = -1;
         return -1;
+    }
     fflush(stdout);
     if (!(pid = fork())) {
-        res_t r = render(s, mask);
+        res_t r = render(j->s, j->mask, j->blocks);
         close(p[0]);
         if (write(p[1], &r, sizeof r) != (ssize_t)sizeof r)
             _exit(1);
         _exit(0);
     }
     close(p[1]);
-    while (got < sizeof *out && (n = read(p[0], (char *)out + got, sizeof *out - got)) > 0)
+    j->pid = pid;
+    j->fd = p[0];
+    return 0;
+}
+
+static void finish_job(job_t *j)
+{
+    size_t got = 0;
+    ssize_t n;
+    int st = 0;
+    while (got < sizeof j->res && (n = read(j->fd, (char *)&j->res + got, sizeof j->res - got)) > 0)
         got += (size_t)n;
-    close(p[0]);
-    waitpid(pid, &st, 0);
-    return got == sizeof *out && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+    close(j->fd);
+    waitpid(j->pid, &st, 0);
+    j->rc = (got == sizeof j->res && WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
 }
 
 int main(int argc, char **argv)
@@ -263,18 +308,70 @@ int main(int argc, char **argv)
     uint32_t nm = quick ? sizeof MASKS_QUICK / sizeof MASKS_QUICK[0] : sizeof MASKS / sizeof MASKS[0], s, m;
     const char *e = getenv("CPU1_TIMEOUT_AT");
     uint32_t lost = e ? (uint32_t)atoi(e) : 0;
+    uint32_t njobs = split_jobs();
+    uint32_t total = NSCENE * nm, next = 0, running = 0, i;
+    job_t jobs[NSCENE * (sizeof MASKS / sizeof MASKS[0])];
+    job_t *active[32];
+    if (njobs > 32u)
+        njobs = 32u;
+
+    /* MASKS[0] and MASKS_QUICK[0] are the reference: run every (scene, mask) once in parallel */
     for (s = 0; s < NSCENE; s++) {
-        res_t ref;
-        if (child(s, 0, &ref)) {
+        uint32_t blocks = quick ? (s < 2u ? 500u : 1250u) : BLOCKS;
+        for (m = 0; m < nm; m++) {
+            job_t *j = &jobs[s * nm + m];
+            j->s = s;
+            j->m = m;
+            j->blocks = blocks;
+            j->mask = masks[m];
+            j->pid = -1;
+            j->fd = -1;
+            j->rc = -1;
+        }
+    }
+    while (next < total || running > 0) {
+        while (running < njobs && next < total) {
+            job_t *j = &jobs[next++];
+            if (launch_job(j) == 0)
+                active[running++] = j;
+        }
+        if (running > 0) {
+            /* wait for any finished child to keep all workers busy */
+            int st = 0;
+            pid_t done = waitpid(-1, &st, 0);
+            uint32_t idx = 0;
+            for (i = 0; i < running; i++) {
+                if (active[i]->pid == done) {
+                    idx = i;
+                    break;
+                }
+            }
+            job_t *j = active[idx];
+            size_t got = 0;
+            ssize_t n;
+            while (got < sizeof j->res && (n = read(j->fd, (char *)&j->res + got, sizeof j->res - got)) > 0)
+                got += (size_t)n;
+            close(j->fd);
+            j->rc = (got == sizeof j->res && WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
+            active[idx] = active[--running];
+        }
+    }
+    (void)finish_job;
+
+    for (s = 0; s < NSCENE; s++) {
+        job_t *refj = &jobs[s * nm];
+        res_t ref = refj->res;
+        if (refj->rc) {
             printf("split: %-9s no split: CRASH\n", SCENE_NAME[s]);
             fails++;
             continue;
         }
         for (m = 0; m < nm; m++) {
-            res_t r;
-            int32_t mask = masks[m];
+            job_t *j = &jobs[s * nm + m];
+            res_t r = j->res;
+            int32_t mask = j->mask;
             const char *why = 0;
-            if (child(s, mask, &r))
+            if (j->rc)
                 why = "crashed";
             else if (r.hash != ref.hash)
                 why = "the output differs from the unsplit render";

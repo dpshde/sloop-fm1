@@ -3806,7 +3806,7 @@ function makeMockDevice(opt = {}) {
       watching();                                   /* a lapsed WATCH ends before this request counts */
       st.lastReq = Date.now();
       const flash = [CMD.UP_PUT, CMD.UP_STORE, CMD.UP_ERASE].includes(f.cmd) && !opt.legacy;
-      setTimeout(() => {
+      const deliver = () => {
         busy = false;
         const r = handle(f.cmd, f.a);
         if (r && opt.onChange && [CMD.SET, CMD.STEP_SET, CMD.PRESET, CMD.PROJECT, CMD.UP_LOAD, CMD.TRACK,
@@ -3817,7 +3817,9 @@ function makeMockDevice(opt = {}) {
         const ra = r ? r.slice(5, -1) : [];
         if (r && ((f.cmd === CMD.SET && f.a[0] === 1 && f.a[1] === G_ENGSEL) || f.cmd === CMD.PRESET
           || (f.cmd === CMD.PROJECT && f.a[0] === 0 && ra[2]) || (f.cmd === CMD.UP_LOAD && !ra[1]))) reloadPush();
-      }, f.cmd === CMD.SMP_ERASE ? 900 : f.cmd === CMD.SMP_BEGIN ? 120 : flash ? 150 : f.cmd === CMD.SMP_WRITE ? 25 + Math.random() * 10 : 4 + Math.random() * 12);
+      };
+      if (opt.fast) Promise.resolve().then(deliver);
+      else setTimeout(deliver, f.cmd === CMD.SMP_ERASE ? 900 : f.cmd === CMD.SMP_BEGIN ? 120 : flash ? 150 : f.cmd === CMD.SMP_WRITE ? 25 + Math.random() * 10 : 4 + Math.random() * 12);
     },
   };
   /* WATCH ends by itself watchMs after the last request */

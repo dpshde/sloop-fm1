@@ -811,7 +811,9 @@ int main(int argc, char **argv)
 {
     const char *gpath = argc > 1 ? argv[1] : "tests/golden.txt";
     const char *cpath = argc > 2 ? argv[2] : "tests/cpu_baseline.txt";
-    int gupd = getenv("GOLDEN_UPDATE") != 0, cupd = getenv("BUDGET_UPDATE") != 0, verbose = getenv("VERBOSE") != 0;
+    int gupd = getenv("GOLDEN_UPDATE") != 0, cupd = getenv("BUDGET_UPDATE") != 0, verbose = getenv("VERBOSE") != 0,
+        split_only = getenv("SPLIT_ONLY") != 0 && !gupd && !cupd,
+        skip_cpu = (getenv("SKIP_CPU") != 0 || split_only) && !cupd;
     uint32_t jobs_at_once = getenv("JOBS") ? (uint32_t)atoi(getenv("JOBS")) : 8u;
     static const char *const MN[4] = {"POLY", "MONO", "LEGATO", "UNISON"};
     static const char *const SN[6] = {"dry", "chorus", "delay", "reverb", "all", "dist"};
@@ -832,7 +834,7 @@ int main(int argc, char **argv)
     /* 1 + 2: the golden renders */
     g0 = nj;
     for (e = 0; e < NENGINES; e++)
-        for (pi = 0; pi < ENGINES[e]->npresets; pi++) {
+        for (pi = 0; pi < (split_only ? 1u : ENGINES[e]->npresets); pi++) {
             job_t *j;
             slug(s, ENGINES[e]->presets[pi].name, sizeof s);
             snprintf(name, sizeof name, "preset/%s/%02u_%s", ENGINES[e]->name, pi, s);
@@ -876,19 +878,21 @@ int main(int argc, char **argv)
 
     /* 4: the voice checks */
     k0 = nj;
-    add(J_CHECK, "voices: budget of 8 across 3 parts")->check = chk_budget;
-    add(J_CHECK, "voices: a stolen voice fades")->check = chk_steal_fade;
-    add(J_CHECK, "voices: MONO keeps its note")->check = chk_keep_mono;
-    add(J_CHECK, "voices: LEGATO keeps its note")->check = chk_keep_legato;
-    add(J_CHECK, "voices: UNISON keeps its note")->check = chk_keep_unison;
-    add(J_CHECK, "voices: VOICE engine cap")->check = chk_voice_cap;
-    add(J_CHECK, "routing: no hanging notes")->check = chk_hang;
+    if (!split_only) {
+        add(J_CHECK, "voices: budget of 8 across 3 parts")->check = chk_budget;
+        add(J_CHECK, "voices: a stolen voice fades")->check = chk_steal_fade;
+        add(J_CHECK, "voices: MONO keeps its note")->check = chk_keep_mono;
+        add(J_CHECK, "voices: LEGATO keeps its note")->check = chk_keep_legato;
+        add(J_CHECK, "voices: UNISON keeps its note")->check = chk_keep_unison;
+        add(J_CHECK, "voices: VOICE engine cap")->check = chk_voice_cap;
+        add(J_CHECK, "routing: no hanging notes")->check = chk_hang;
+    }
     run_jobs(J, nj, jobs_at_once);
 
     /* 3: CPU, one child at a time (the ns are for information; the instruction counts do not care) */
     c0 = nj;
     for (e = 0; e < NENGINES; e++)
-        for (pi = 0; pi < ENGINES[e]->npresets; pi++) {
+        for (pi = 0; pi < (split_only ? 1u : ENGINES[e]->npresets); pi++) {
             job_t *j;
             slug(s, ENGINES[e]->presets[pi].name, sizeof s);
             snprintf(name, sizeof name, "cpu/%s/%02u_%s", ENGINES[e]->name, pi, s);
@@ -948,14 +952,16 @@ int main(int argc, char **argv)
             }
         return 2;
     }
-    run_jobs(J + c0, c1 - c0, 1);
-    if (!J[c0].r.ipc && getenv("CPU_VALGRIND") && !system("valgrind --version >/dev/null 2>&1")) {
-        printf("regress: CPU: counting instructions under callgrind (%u jobs)...\n", c1 - c0);
-        fflush(stdout);
-        for (i = c0; i < c1; i++) {
-            double ipc = cpu_callgrind(argv[0], gpath, cpath, J[i].name);
-            if (ipc > 0)
-                J[i].r.ipc = ipc;
+    if (!skip_cpu) {
+        run_jobs(J + c0, c1 - c0, 1);
+        if (!J[c0].r.ipc && getenv("CPU_VALGRIND") && !system("valgrind --version >/dev/null 2>&1")) {
+            printf("regress: CPU: counting instructions under callgrind (%u jobs)...\n", c1 - c0);
+            fflush(stdout);
+            for (i = c0; i < c1; i++) {
+                double ipc = cpu_callgrind(argv[0], gpath, cpath, J[i].name);
+                if (ipc > 0)
+                    J[i].r.ipc = ipc;
+            }
         }
     }
 
@@ -1005,6 +1011,7 @@ int main(int argc, char **argv)
             printf("  %-44s %s  %5.1f s  peak %5d  dc %6.1f  free %5.2f s  tail %3d dc %3d  voices %u\n", j->name,
                    hs, (double)r->frames / FS, r->peak, r->dc, r->free_s, r->tail_peak, r->tail_dc, r->vmax);
     }
+    if (!split_only)
     for (i = 0; i < ng; i++) {                      /* in the file, not rendered any more */
         uint32_t k, found = 0;
         for (k = g0; k < g1 && !found; k++)
@@ -1047,6 +1054,7 @@ int main(int argc, char **argv)
     /* ---- CPU ---- */
     /* a preset's own cost: its count less the idle mix's (the mix alone is half of a light preset's),
      * so +25 % means 25 % more engine work; the mixes as they are */
+    if (!skip_cpu) {
     nc = load_kv(cpath, cpu, MAXJ);
     {
         /* every cost per mille of the idle + drums mix of this run: comparable across hosts and units */
@@ -1118,6 +1126,7 @@ int main(int argc, char **argv)
     for (i = c1 - 3u; i < c1; i++)
         printf("regress:   %-23s %6.0f %s  %6.1f ns\n", J[i].name + 8, J[i].r.ipc ? J[i].r.ipc : J[i].r.rel,
                J[i].r.ipc ? "instr" : "/1000", J[i].r.ns);
+    }
 
     printf("regress: %u golden renders (%u changed, %u gone), %u health failures, %u voice / routing checks failed, "
            "%u CPU entries over budget (%u notes), %u crashes; %.1f s\n", g1 - g0, gupd ? 0 : g_changed,

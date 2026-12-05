@@ -10,6 +10,7 @@ const HS_QUERY = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
 const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const DELAY = { start: 2000, loader: 3000, reboot: 3000, write: 2000, reply: 10, poll: 1000, read: 1000 };
 const IS_OTA = (id) => /^ota-/i.test(id.model);
 // the update loader of SLOOP / Felucca packages ("ota-FM-1_9XX"). A device left in the update mode of another
 // firmware (the stock updater's loader) is never written: its loader may lay the image out differently.
@@ -179,7 +180,7 @@ export class Updater {
     while (Date.now() < end) {
       const dev = await this.find(filter, deep);
       if (dev) return dev;
-      await sleep(1000);
+      await sleep(DELAY.poll);
     }
     return null;
   }
@@ -189,7 +190,7 @@ export class Updater {
   async serve(link, image, finishAddr, idleMs, onProgress) {
     let served = 0, last = Date.now();
     for (;;) {
-      const pkt = await link.read(1000);
+      const pkt = await link.read(DELAY.read);
       if (!pkt) {
         if (link.lost) return { served, finished: false, lost: true };
         if (Date.now() - last > idleMs) return { served, finished: false };
@@ -204,7 +205,7 @@ export class Updater {
         continue;
       }
       if (r.len > MAXDATA || r.addr + r.len > image.length) throw fail("badreq", `bad request ${r.addr.toString(16)}+${r.len}`);
-      await sleep(10);
+      if (DELAY.reply) await sleep(DELAY.reply);
       if (!link.send(response(r.addr, Array.from(image.subarray(r.addr, r.addr + r.len)), r.fl))) {
         return { served, finished: false, lost: true };
       }
@@ -222,18 +223,18 @@ export class Updater {
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
-    await sleep(2000);
+    await sleep(DELAY.start);
     const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
     dev.link.close();
     if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
     step("loader");
-    await sleep(3000);
+    await sleep(DELAY.loader);
     const ota = await this.waitFor(IS_OTA, 60000, true);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.", this.seen());
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
-    await sleep(3000);
+    await sleep(DELAY.reboot);
     const back = await this.waitFor((id) => !IS_OTA(id), 60000);
     if (!back) throw fail("noreturn", "the device did not come back: power-cycle it");
     back.link.close();
@@ -245,7 +246,7 @@ export class Updater {
   // step 2 with the loader found by find()/waitFor()
   async write(ota, image, step) {
     ota.link.send(UPGRADE);
-    await sleep(2000);
+    await sleep(DELAY.write);
     const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
     ota.link.close();
     return s2;
@@ -266,7 +267,7 @@ export class Updater {
     if (!(await this.write(ota, image, step)).finished) return false;
     if (opts.product) {
       step("reboot");
-      await sleep(3000);
+      await sleep(DELAY.reboot);
       const back = await this.waitFor((id) => !IS_OTA(id), 60000);
       if (!back) throw fail("noreturn", "the FM-1 did not come back after the write: power-cycle it");
       back.link.close();
