@@ -89,7 +89,9 @@ static int key_note(uint32_t k)
     for (f = 0; f < 4; f++) ui_frame();
     fm1_in.notes = 1u << 7;
     for (f = 0; f < 6; f++) ui_frame();
-    for (i = 0; i < NVOICE; i++) if (trk[k].v[i].active && trk[k].v[i].gate) n = trk[k].v[i].note;
+    for (i = 0; i < NVOICE; i++)                  /* the lowest note sounding: the key's own (on Track 1, the Canon
+                                                   * CHORD track, a key plays a chord built up from it) */
+        if (trk[k].v[i].active && trk[k].v[i].gate && (n < 0 || trk[k].v[i].note < n)) n = trk[k].v[i].note;
     fm1_in.notes = 0;
     for (f = 0; f < 30; f++) ui_frame();
     return n;
@@ -137,8 +139,8 @@ int main(void)
         boot_as_main();
         printf("boot_sound: over Clipper's project: track 1 %s %s, TRN %d\n", ENGINES[trk[0].eng_req]->name,
                ENGINES[trk[0].eng_req]->presets[trk[0].preset].name, trk[0].p[P_TRANS]);
-        check(trk[0].eng_req == TRK_DEF[0][0] && trk[0].preset == TRK_DEF[0][1] && trk[0].p[P_TRANS] == -24,
-              "over Clipper's working project: track 1 gets its default sound (808 BOOM, TRN -24)");
+        check(trk[0].eng_req == TRK_DEF[0][0] && trk[0].preset == TRK_DEF[0][1] && trk[0].p[P_TRANS] == 0,
+              "over Clipper's working project: track 1 gets its default sound (DIGITAL RHODES, TRN 0; ui.c TRK_DEF)");
         check(trk[0].step[0].time == ST_NOTE && trk[0].step[0].note[0] == 48, "... and keeps its pattern");
         key_check("over Clipper's working project");
     }
