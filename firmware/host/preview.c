@@ -163,20 +163,14 @@ static void pv_chord_name(track_t *t, uint32_t note, const uint8_t *c, uint32_t 
         pv_chord[part].notes[0] = (uint8_t)note;
     } else if ((uint32_t)t->p[P_CHORD] >= CANON_ROOT) {
         cn_chord_label(cn_label_root, cn_label_pcs, lab, sizeof pv_chord[part].lab);
-        cn_roman(cn_pc(t->p[P_ROOT]), cn_label_root, cn_label_pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
+        cn_roman(t, cn_label_root, cn_label_pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
     } else {
-        str_cpy(lab, N_NOTE[c[0] % 12u], sizeof pv_chord[part].lab);
-        if (t->p[P_CHORD] == 5)
-            str_cpy(lab + str_len(lab), "5", 2);
-        else if (m > 1u && c[1] - c[0] == 3u)
-            str_cpy(lab + str_len(lab), "m", 2);
-        {   /* its roman numeral, from the notes it sounds */
-            uint16_t pcs = 0;
-            uint32_t i;
-            for (i = 0; i < m; i++)
-                pcs |= (uint16_t)(1u << (c[i] % 12u));
-            cn_roman(cn_pc(t->p[P_ROOT]), note % 12u, pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
-        }
+        uint16_t pcs = 0;                   /* the legacy shapes, named by Canon's theory from the notes they sound */
+        uint32_t i;                         /* (canon_harm.c cn_qual: the 9TH shape on D in C is Dm9, ii9) */
+        for (i = 0; i < m; i++)
+            pcs |= (uint16_t)(1u << (c[i] % 12u));
+        cn_chord_label(note % 12u, pcs, lab, sizeof pv_chord[part].lab);
+        cn_roman(t, note % 12u, pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
     }
 }
 

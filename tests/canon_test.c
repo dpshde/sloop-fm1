@@ -84,6 +84,143 @@ static void init_key(int root, int scale, int mode)
     song.octave = 0;
 }
 
+/* Canon's chord theory (canon_harm.c cn_qual / cn_numeral, a port of dps-studios/canon engine/theory): every chord
+ * quality the device plays or names, as a symbol and as a numeral figure, text and screen, and the numerals of every
+ * degree in major, natural minor and harmonic minor keys; every pitch-class set in every key stays printable ASCII
+ * as text and draws on the screen (no raw Latin-1 left in text). */
+static int th_fail;
+static void th_eq(const char *got, const char *want, const char *what)
+{
+    if (strcmp(got, want)) {
+        fprintf(stderr, "canon_test: theory %s: \"%s\", want \"%s\"\n", what, got, want);
+        th_fail++;
+    }
+}
+static void theory_matrix(void)
+{
+    static const struct { uint16_t rel; const char *sym, *fig, *ssym, *sfig; uint8_t minor; } Q[] = {
+        /* rel     symbol    figure     screen symbol           screen figure                minor */
+        {0x091, "",        "",        "",                    "",                          0},   /* major */
+        {0x089, "m",       "",        "\x81",                "",                          1},   /* minor */
+        {0x049, "dim",     "o",       "\xb0",                "\xb0",                      1},   /* diminished */
+        {0x111, "aug",     "+",       "+",                   "+",                         0},   /* augmented */
+        {0x491, "7",       "7",       "7",                   "7",                         0},
+        {0x891, "maj7",    "maj7",    "MAJ7",                "\x81\x84\x85" "7",          0},
+        {0x489, "m7",      "7",       "\x81" "7",            "7",                         1},
+        {0x889, "mmaj7",   "maj7",    "\x81" "MAJ7",         "\x81\x84\x85" "7",          1},   /* imaj7 */
+        {0x449, "m7b5",    "/o7",     "\x81" "7\x80" "5",    "\x89" "7",                  1},   /* viiø7 */
+        {0x249, "dim7",    "o7",      "\xb0" "7",            "\xb0" "7",                  1},   /* vii°7 */
+        {0x0A1, "sus4",    "sus4",    "SUS4",                "\x86\x87\x86" "4",          0},
+        {0x085, "sus2",    "sus2",    "SUS2",                "\x86\x87\x86" "2",          0},
+        {0x4A1, "7sus4",   "7sus4",   "7SUS4",               "7\x86\x87\x86" "4",         0},
+        {0x081, "5",       "5",       "5",                   "5",                         0},   /* power */
+        {0x291, "6",       "6",       "6",                   "6",                         0},
+        {0x289, "m6",      "6",       "\x81" "6",            "6",                         1},
+        {0x295, "6/9",     "6/9",     "6/9",                 "6/9",                       0},
+        {0x095, "add9",    "add9",    "ADD9",                "\x84\x88\x88" "9",          0},
+        {0x08D, "madd9",   "add9",    "\x81" "ADD9",         "\x84\x88\x88" "9",          1},
+        {0x495, "9",       "9",       "9",                   "9",                         0},
+        {0x48D, "m9",      "9",       "\x81" "9",            "9",                         1},
+        {0x40D, "m9",      "9",       "\x81" "9",            "9",                         1},   /* SLOOP's 9TH: 1 3 7 9 */
+        {0x415, "9",       "9",       "9",                   "9",                         0},   /*   (no fifth) */
+        {0x895, "maj9",    "maj9",    "MAJ9",                "\x81\x84\x85" "9",          0},
+        {0x4B5, "11",      "11",      "11",                  "11",                        0},
+        {0x4AD, "m11",     "11",      "\x81" "11",           "11",                        1},
+        {0x695, "13",      "13",      "13",                  "13",                        0},
+        {0x493, "7b9",     "7b9",     "7\x80" "9",           "7\x80" "9",                 0},
+        {0x499, "7#9",     "7#9",     "7#9",                 "7#9",                       0},
+        {0x4D1, "7#11",    "7#11",    "7#11",                "7#11",                      0},
+        {0x591, "7b13",    "7b13",    "7\x80" "13",          "7\x80" "13",                0},
+        {0x451, "7b5",     "7b5",     "7\x80" "5",           "7\x80" "5",                 0},
+        {0x511, "aug7",    "+7",      "+7",                  "+7",                        0},
+        {0x911, "augmaj7", "+maj7",   "+MAJ7",               "+\x81\x84\x85" "7",         0},
+        {0x051, "(b5)",    "(b5)",    "(\x80" "5)",          "(\x80" "5)",                0},   /* Canon's guard */
+        {0x109, "m(#5)",   "(#5)",    "\x81(#5)",            "(#5)",                      1},   /* Canon: m#5 (bracketed here) */
+        {0x189, "m(b13)",  "(b13)",   "\x81(\x80" "13)",     "(\x80" "13)",               1},   /* with its fifth: b13 */
+    };
+    /* SLOOP's CHORD track symbols, as its own table spelled them before (canon_track.c CT_QUAL): the same now */
+    static const struct { uint16_t rel; const char *sym; } CT[] = {
+        {0x091, ""}, {0x089, "\x81"}, {0x491, "7"}, {0x489, "\x81" "7"}, {0x891, "MAJ7"}, {0x0A1, "SUS4"},
+        {0x049, "\xb0"}, {0x111, "+"}, {0x085, "SUS2"}, {0x081, "5"}, {0x291, "6"}, {0x289, "\x81" "6"},
+        {0x449, "\x81" "7\x80" "5"}, {0x249, "\xb0" "7"}, {0x889, "\x81" "MAJ7"}, {0x4A1, "7SUS4"}, {0x511, "+7"},
+        {0x911, "+MAJ7"}, {0x451, "7\x80" "5"},
+    };
+    /* the numerals: key root, scale (seq.c SCALE_MASK index), chord root, rel, text, screen */
+    static const struct { uint8_t key, scale, root; uint16_t rel; const char *txt, *scr; } N[] = {
+        {0, 1, 0, 0x091, "I", "I"},            {0, 1, 2, 0x089, "ii", "\x82\x82"},
+        {0, 1, 4, 0x089, "iii", "\x82\x82\x82"}, {0, 1, 5, 0x091, "IV", "IV"},
+        {0, 1, 7, 0x091, "V", "V"},            {0, 1, 9, 0x089, "vi", "\x83\x82"},
+        {0, 1, 11, 0x049, "viio", "\x83\x82\x82\xb0"},
+        {0, 1, 7, 0x491, "V7", "V7"},          {0, 1, 2, 0x40D, "ii9", "\x82\x82" "9"},   /* Dm9 (9TH) in C */
+        {0, 1, 11, 0x449, "vii/o7", "\x83\x82\x82\x89" "7"},
+        {0, 1, 11, 0x249, "viio7", "\x83\x82\x82\xb0" "7"},
+        {0, 1, 0, 0x889, "imaj7", "\x82\x81\x84\x85" "7"},
+        {0, 1, 5, 0x891, "IVmaj7", "IV\x81\x84\x85" "7"},
+        {0, 1, 0, 0x0A1, "Isus4", "I\x86\x87\x86" "4"},
+        {0, 1, 10, 0x091, "bVII", "\x80" "VII"}, {0, 1, 3, 0x091, "bIII", "\x80" "III"},
+        {0, 1, 8, 0x091, "bVI", "\x80" "VI"},  {0, 1, 1, 0x091, "bII", "\x80" "II"},
+        {0, 1, 6, 0x089, "#iv", "#\x82\x83"},  /* Canon: #IV in major (F#m in C is #iv) */
+        {0, 1, 4, 0x111, "III+", "III+"},
+        {9, 2, 9, 0x089, "i", "\x82"},         {9, 2, 11, 0x049, "iio", "\x82\x82\xb0"},
+        {9, 2, 0, 0x091, "III", "III"},        {9, 2, 2, 0x089, "iv", "\x82\x83"},
+        {9, 2, 4, 0x089, "v", "\x83"},         {9, 2, 4, 0x491, "V7", "V7"},
+        {9, 2, 5, 0x091, "VI", "VI"},          {9, 2, 7, 0x091, "VII", "VII"},
+        {9, 2, 8, 0x249, "#viio7", "#\x83\x82\x82\xb0" "7"},   /* natural minor: G# leaves it (Canon: #vii°7) */
+        {9, 2, 1, 0x091, "#III", "#III"},      /* C# in A minor: Canon's #III */
+        {9, 7, 8, 0x249, "viio7", "\x83\x82\x82\xb0" "7"},     /* harmonic minor: the key's own vii°7 */
+        {9, 7, 4, 0x491, "V7", "V7"},          {9, 7, 0, 0x111, "III+", "III+"},
+        {9, 7, 9, 0x889, "imaj7", "\x82\x81\x84\x85" "7"},
+        {0, 0, 10, 0x091, "bVII", "\x80" "VII"},   /* CHR: the chords are built in minor (seq.c), counted so */
+    };
+    char b[24];
+    uint32_t i, r, k, sc, m;
+    for (i = 0; i < sizeof Q / sizeof Q[0]; i++) {
+        m = cn_qual(Q[i].rel, 0, b, sizeof b);            th_eq(b, Q[i].sym, "symbol");
+        if (m != Q[i].minor) { fprintf(stderr, "canon_test: theory %03x minor %u\n", Q[i].rel, m); th_fail++; }
+        cn_qual(Q[i].rel, CNQ_RN, b, sizeof b);           th_eq(b, Q[i].fig, "figure");
+        cn_qual(Q[i].rel, CNQ_SCR, b, sizeof b);          th_eq(b, Q[i].ssym, "screen symbol");
+        cn_qual(Q[i].rel, CNQ_SCR | CNQ_RN, b, sizeof b); th_eq(b, Q[i].sfig, "screen figure");
+    }
+    for (i = 0; i < sizeof CT / sizeof CT[0]; i++) {
+        cn_qual(CT[i].rel, CNQ_SCR, b, sizeof b);
+        th_eq(b, CT[i].sym, "CHORD track symbol");
+    }
+    for (i = 0; i < sizeof N / sizeof N[0]; i++) {
+        cn_numeral(N[i].key, SCALE_MASK[N[i].scale], N[i].root, N[i].rel, 0, b, sizeof b);
+        th_eq(b, N[i].txt, "numeral");
+        cn_numeral(N[i].key, SCALE_MASK[N[i].scale], N[i].root, N[i].rel, 1, b, sizeof b);
+        th_eq(b, N[i].scr, "screen numeral");
+    }
+    for (sc = 0; sc < NSCALES; sc++)                      /* every set in every key: bounded, text ASCII, screen drawable */
+        for (r = 0; r < 12u; r += 5u)
+            for (k = 1; k < 4096u; k += (k < 64u ? 1u : 7u)) {
+                char s[8];
+                uint32_t j, f;
+                for (f = 0; f < 4u; f++) {
+                    memset(s, 0x55, sizeof s);
+                    if (f < 2u)
+                        cn_numeral(r, SCALE_MASK[sc], (r + 3u) % 12u, k | 1u, (int)f, s, sizeof s);
+                    else
+                        cn_qual(k | 1u, f == 3u ? CNQ_SCR : 0u, s, sizeof s);
+                    if (!memchr(s, 0, sizeof s)) { fprintf(stderr, "canon_test: theory %03x unterminated\n", k); th_fail++; }
+                    for (j = 0; s[j]; j++) {
+                        uint32_t c = (unsigned char)s[j];
+                        if ((f == 0u || f == 2u) ? (c < 32u || c > 126u) : !(c >= 32u && (c <= 0x89u || c == 0xB0u))) {
+                            fprintf(stderr, "canon_test: theory %03x mode %u byte %02x\n", k, f, c);
+                            th_fail++;
+                            break;
+                        }
+                    }
+                }
+            }
+    if (th_fail)
+        fprintf(stderr, "canon_test: theory: %d wrong\n", th_fail);
+    assert(!th_fail);
+    printf("canon_test: theory: %u qualities x 4 spellings, %u CHORD track symbols, %u numerals (major, minor, harmonic"
+           " minor, CHR), every set in every key printable\n", (unsigned)(sizeof Q / sizeof Q[0]),
+           (unsigned)(sizeof CT / sizeof CT[0]), (unsigned)(sizeof N / sizeof N[0]));
+}
+
 int main(void)
 {
     static const uint8_t c_maj[] = {60, 64, 67};
@@ -390,47 +527,52 @@ int main(void)
         assert(s->root[4] == 9 && s->band[4] == 2);  /* E: Am, the Bold one */
     }
 
-    /* the labels: the root's name and the quality's suffix */
+    /* the labels: the root's name and the quality's suffix (Canon's theory, cn_qual) */
     {
-        char b[8];
-        cn_chord_label(9, cn_pcs_of(9, 1), b, 8);
+        char b[16];
+        cn_chord_label(9, cn_pcs_of(9, 1), b, sizeof b);
         assert(!strcmp(b, "Am"));
-        cn_chord_label(2, cn_pcs_of(2, 3), b, 8);
+        cn_chord_label(2, cn_pcs_of(2, 3), b, sizeof b);
         assert(!strcmp(b, "Dm7"));
-        cn_chord_label(5, cn_pcs_of(5, 4), b, 8);
+        cn_chord_label(5, cn_pcs_of(5, 4), b, sizeof b);
         assert(!strcmp(b, "Fmaj7"));
-        cn_chord_label(0, cn_pcs_of(0, 5), b, 8);
+        cn_chord_label(0, cn_pcs_of(0, 5), b, sizeof b);
         assert(!strcmp(b, "Csus4"));
-        cn_chord_label(0, 0x0049, b, 8);     /* a dim the rules might voice: named too */
+        cn_chord_label(0, 0x0049, b, sizeof b);     /* a dim the rules might voice: named too */
         assert(!strcmp(b, "Cdim"));
-        /* the screen's names (capitals only) and the roman numerals, both styles, in C major */
-        cn_chord_name(2, cn_pcs_of(2, 3), 1, b, 8);
-        assert(!strcmp(b, "D-7"));
-        cn_chord_name(5, cn_pcs_of(5, 4), 1, b, 8);
-        assert(!strcmp(b, "FMA7"));
-        cn_chord_name(11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5)), 1, b, 8);
-        assert(!strcmp(b, "B\xb0"));                      /* B dim: the degree sign */
-        cn_roman(0, 2, cn_pcs_of(2, 3), 0, b, 8);
+        /* the screen's names (the lower-case m and b slots, capitals else) and the numerals, both styles, in C major */
+        cn_chord_name(2, cn_pcs_of(2, 3), 1, b, sizeof b);
+        assert(!strcmp(b, "D" "\x81" "7"));          /* Dm7, as the CHORD track writes it (no more "D-7") */
+        cn_chord_name(5, cn_pcs_of(5, 4), 1, b, sizeof b);
+        assert(!strcmp(b, "FMAJ7"));                 /* (no more "FMA7": one spelling with the CHORD track) */
+        cn_chord_name(11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5)), 1, b, sizeof b);
+        assert(!strcmp(b, "B\xb0"));                 /* B dim: the degree sign */
+        trk[0].p[P_ROOT] = 0, trk[0].p[P_SCALE] = 1; /* C MAJ */
+        cn_roman(&trk[0], 2, cn_pcs_of(2, 3), 0, b, sizeof b);
         assert(!strcmp(b, "ii7"));
-        cn_roman(0, 2, cn_pcs_of(2, 3), 1, b, 8);
+        cn_roman(&trk[0], 2, cn_pcs_of(2, 3), 1, b, sizeof b);
         assert(!strcmp(b, "\x82\x82" "7"));         /* ii7, lower-case slots */
-        cn_roman(0, 7, cn_pcs_of(7, 2), 0, b, 8);
+        cn_roman(&trk[0], 7, cn_pcs_of(7, 2), 0, b, sizeof b);
         assert(!strcmp(b, "V7"));
-        cn_roman(0, 10, cn_pcs_of(10, 0), 0, b, 8);
-        assert(!strcmp(b, "bVII"));                       /* borrowed: the flat */
-        cn_roman(0, 10, cn_pcs_of(10, 0), 1, b, 8);
-        assert(!strcmp(b, "\x7fVII"));                    /* the screen's flat sign */
-        cn_roman(0, 5, cn_pcs_of(5, 4), 0, b, 8);
-        assert(!strcmp(b, "IVmaj7"));
-        cn_roman(0, 5, cn_pcs_of(5, 4), 1, b, 8);
+        cn_roman(&trk[0], 10, cn_pcs_of(10, 0), 0, b, sizeof b);
+        assert(!strcmp(b, "bVII"));                  /* borrowed: the flat */
+        cn_roman(&trk[0], 10, cn_pcs_of(10, 0), 1, b, sizeof b);
+        assert(!strcmp(b, "\x80" "VII"));            /* the screen's lower-case b, as the CHORD track's */
+        cn_roman(&trk[0], 5, cn_pcs_of(5, 4), 1, b, sizeof b);
         assert(!strcmp(b, "IV" "\x81\x84\x85" "7"));  /* IVmaj7, lower-case slots (m a j) */
-        cn_roman(0, 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 0, b, 8);
-        assert(!strcmp(b, "vii\xf8" "7"));                /* half-diminished, text: lowercase oslash */
-        cn_roman(0, 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 1, b, 8);
+        cn_roman(&trk[0], 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 0, b, sizeof b);
+        assert(!strcmp(b, "vii/o7"));                /* half-diminished, text: ASCII (RomanText's /o) */
+        cn_roman(&trk[0], 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 1, b, sizeof b);
         assert(!strcmp(b, "\x83\x82\x82" "\x89" "7")); /* viiø7, screen slots v i i oslash */
-        cn_roman(9, 0, cn_pcs_of(0, 0), 0, b, 8);
-        assert(!strcmp(b, "bIII"));                       /* in A: C is the flat third */
+        trk[0].p[P_ROOT] = 9;                        /* A MAJ: C is the flat third */
+        cn_roman(&trk[0], 0, cn_pcs_of(0, 0), 0, b, sizeof b);
+        assert(!strcmp(b, "bIII"));
+        trk[0].p[P_SCALE] = 2;                       /* A MIN: C is the key's own III (Canon counts minor keys from */
+        cn_roman(&trk[0], 0, cn_pcs_of(0, 0), 0, b, sizeof b);   /* the minor scale) */
+        assert(!strcmp(b, "III"));
+        trk[0].p[P_ROOT] = 0, trk[0].p[P_SCALE] = 1;
     }
+    theory_matrix();
 
     /* history follows the chosen chord's root */
     init_key(0, 1, CANON_TOP);

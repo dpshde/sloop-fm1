@@ -11,7 +11,7 @@
  * canon_m2_deck() slices those logits by integer log-probability gap into
  * Safe -> Color -> Bold with root-diversity deduplication (no float, no exp,
  * no heap allocation). Wired into the CANON / CANON TOP chord modes by
- * canon_harm.c (included from seq.c); see CANON-M2-1K.md and GUIDE.md. */
+ * canon_harm.c (included from seq.c); see CANON-M2-1K.md and CANON-GUIDE.md. */
 #if FELUCCA_CANON_GAP           /* the FM-1: the model's 996 B with its code in the Canon gap (canon_gap.ld) */
 #include <stdint.h>
 #define CM_GAP_RO __attribute__((section(".canon_gap.rodata")))

@@ -113,33 +113,32 @@ enum { CT_FAM_PERFECT, CT_FAM_MAJOR, CT_FAM_MINOR, CT_FAM_TENSION };
                      : (f) == CT_FAM_MINOR ? RGB(47, 211, 154) : RGB(255, 77, 58))
 
 typedef struct {
-    uint16_t rel;           /* pitch classes above the root (bit 0 = the root) */
-    const char *sym;        /* after the root on screen: "m7", "MAJ7", "m7b5" */
+    uint16_t rel;           /* pitch classes above the root (bit 0 = the root); its symbol and numeral figure come from
+                             * Canon's theory, canon_harm.c cn_qual ("m7", "MAJ7", "\xb0" "7"; "ii7", "vii\xb0" "7") */
     const char *name;       /* spelled out (the now-playing screen) */
-    const char *rn;         /* after a roman numeral, whose case already says minor: "7", "\xb0", "maj7" (lower-case slots) */
     uint8_t minor;          /* has a minor third (KNOB 3's base family) */
     uint8_t bucket;         /* the model's input bucket: 0 M, 1 m, 2 7, 3 m7, 4 maj7, 5 dim / m7b5, 6 other */
 } ct_qual_t;
 static const ct_qual_t CT_QUAL[CT_Q_COUNT] = {
-    {0x091u, "",                    "MAJOR",             "",              0, 0},
-    {0x089u, CT_m,                  "MINOR",             "",              1, 1},
-    {0x491u, "7",                   "DOMINANT 7",        "7",             0, 2},
-    {0x489u, CT_m "7",              "MINOR 7",           "7",             1, 3},
-    {0x891u, "MAJ7",                "MAJOR 7",           CT_maj7,         0, 4},
-    {0x0A1u, "SUS4",                "SUSPENDED 4",       CT_sus4,         0, 6},
-    {0x049u, "\xb0",                "DIMINISHED",        "\xb0",          1, 5},
-    {0x111u, "+",                   "AUGMENTED",         "+",             0, 6},
-    {0x085u, "SUS2",                "SUSPENDED 2",       CT_sus2,         0, 6},
-    {0x081u, "5",                   "POWER CHORD",       "5",             0, 6},
-    {0x291u, "6",                   "MAJOR 6",           "6",             0, 4},
-    {0x289u, CT_m "6",              "MINOR 6",           "6",             1, 3},
-    {0x449u, CT_m "7" CT_b "5",     "HALF DIMINISHED",   CT_hdim,         1, 5},
-    {0x249u, "\xb0" "7",            "DIMINISHED 7",      "\xb0" "7",      1, 5},
-    {0x889u, CT_m "MAJ7",           "MINOR MAJOR 7",     CT_maj7,         1, 1},
-    {0x4A1u, "7SUS4",               "7 SUSPENDED 4",     "7" CT_sus4,     0, 2},
-    {0x511u, "+7",                  "AUGMENTED 7",       "+7",            0, 2},
-    {0x911u, "+MAJ7",               "AUGMENTED MAJOR 7", "+" CT_maj7,     0, 4},
-    {0x451u, "7" CT_b "5",          "7 FLAT 5",          "7" CT_b "5",    0, 2},
+    {0x091u, "MAJOR",             0, 0},
+    {0x089u, "MINOR",             1, 1},
+    {0x491u, "DOMINANT 7",        0, 2},
+    {0x489u, "MINOR 7",           1, 3},
+    {0x891u, "MAJOR 7",           0, 4},
+    {0x0A1u, "SUSPENDED 4",       0, 6},
+    {0x049u, "DIMINISHED",        1, 5},
+    {0x111u, "AUGMENTED",         0, 6},
+    {0x085u, "SUSPENDED 2",       0, 6},
+    {0x081u, "POWER CHORD",       0, 6},
+    {0x291u, "MAJOR 6",           0, 4},
+    {0x289u, "MINOR 6",           1, 3},
+    {0x449u, "HALF DIMINISHED",   1, 5},
+    {0x249u, "DIMINISHED 7",      1, 5},
+    {0x889u, "MINOR MAJOR 7",     1, 1},
+    {0x4A1u, "7 SUSPENDED 4",     0, 2},
+    {0x511u, "AUGMENTED 7",       0, 2},
+    {0x911u, "AUGMENTED MAJOR 7", 0, 4},
+    {0x451u, "7 FLAT 5",          0, 2},
 };
 
 /* Extensions (KNOB 3 in EDIT): up to two tones above the octave, as semitones over the root. */
@@ -334,7 +333,11 @@ static void ct_bar_name(const ct_bar_t *b, char *out, uint32_t cap)
     out[0] = 0;
     if (!b || b->root > 11u || b->quality >= CT_Q_COUNT) { ct_cat(out, "-", cap); return; }
     ct_cat(out, CT_PCNAME[b->root], cap);
-    ct_cat(out, CT_QUAL[b->quality].sym, cap);
+    {
+        uint32_t n = str_len(out);
+        if (n < cap)
+            (void)cn_qual(CT_QUAL[b->quality].rel, CNQ_SCR, out + n, cap - n);   /* (Canon's theory, canon_harm.c) */
+    }
     if (b->ext > CT_EXT_NONE && b->ext < CT_EXT_COUNT) {
         ct_cat(out, "(", cap);
         ct_cat(out, CT_EXT[b->ext].name, cap);
@@ -379,27 +382,19 @@ static void ct_short(char *s)
     }
 }
 
-/* the roman numeral in the key: the degree (flats a lower-case b), lower case for a minor 3rd,
-   then the quality's suffix, always lower case: "I", "vi", "ii7", "bVII", "vii\xb0", "viiø7", "IVmaj7", "V7", "imaj7" */
+/* the roman numeral in the key, by Canon's theory (canon_harm.c cn_numeral, the one the SEL page and the header use):
+   the chord with its extension, as it sounds, in the track's key and scale: "I", "vi", "ii9", "bVII", "vii\xb0",
+   "vii\x89" "7", "IVmaj7", "V7", "imaj7" (the screen's lower-case slots) */
 static void ct_bar_roman(const ct_bar_t *b, char *out, uint32_t cap)
 {
-    static const char *const RM[12] = {
-        "I", CT_b "II", "II", CT_b "III", "III", "IV", CT_b "V", "V", CT_b "VI", "VI", CT_b "VII", "VII"
-    };
-    const char *d;
-    uint32_t i;
+    uint32_t rel;
     if (!cap) return;
     out[0] = 0;
     if (!b || b->root > 11u || b->quality >= CT_Q_COUNT) return;
-    d = RM[ct_pc((int32_t)b->root - (int32_t)ct.key_root)];
-    for (i = 0; d[i]; i++) {
-        char c[2] = {d[i], 0};
-        if (CT_QUAL[b->quality].minor && (c[0] == 'I' || c[0] == 'V'))
-            ct_cat(out, c[0] == 'I' ? CT_i : CT_v, cap);
-        else
-            ct_cat(out, c, cap);
-    }
-    ct_cat(out, CT_QUAL[b->quality].rn, cap);
+    rel = CT_QUAL[b->quality].rel;
+    if (b->ext > CT_EXT_NONE && b->ext < CT_EXT_COUNT)
+        rel |= (1u << (CT_EXT[b->ext].a % 12u)) | (CT_EXT[b->ext].b ? 1u << (CT_EXT[b->ext].b % 12u) : 0u);
+    cn_numeral(ct.key_root, CT_SCALE_MASK[ct.scale % CT_SCALE_COUNT], b->root, rel, 1, out, cap);
 }
 
 static void ct_sync_anchor(void)
@@ -1285,6 +1280,24 @@ static void ct_card_val(int32_t x, int32_t y, const char *s, uint16_t c)
     cv_text(x, y + 8, &FONT_S, v, c);
 }
 
+/* "pre" + the key ("KEY C MAJ"), "pre" + the focused bar's number ("BAR 12"): the screens' captions */
+static void ct_key_str(char *buf, uint32_t sz, const char *pre)
+{
+    buf[0] = 0;
+    ct_cat(buf, pre, sz);
+    ct_cat(buf, CT_PCNAME[ct.key_root % 12u], sz);
+    ct_cat(buf, " ", sz);
+    ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sz);
+}
+static void ct_bar_str(char *buf, uint32_t sz, const char *pre)
+{
+    uint32_t bn = (uint32_t)ct.focus + 1u;
+    char num[3] = {(char)(bn >= 10u ? '1' : '0' + bn), (char)(bn >= 10u ? '0' + bn - 10u : 0), 0};
+    buf[0] = 0;
+    ct_cat(buf, pre, sz);
+    ct_cat(buf, num, sz);
+}
+
 /* The SEL list screen: every option for the focused bar in context (the chord before it, the one after it, the
    key), Safe -> Color -> Bold. 8 rows of 22 px scroll with the highlight, a bar down the edge says where in the
    list; each row: the tier (S / C / B, Canon's Safe / Colorful / Bold colours), the chord in its quality's family
@@ -1301,14 +1314,8 @@ UI_SMALL static void ct_draw_list(void)
         int32_t oy = (int32_t)band * 120;               /* (each band draws everything, clipped to its rows) */
         cv_begin(240, 120, C_BLACK);
         cv_text(8, 6 - oy, &FONT_S, "OPTIONS", C_WHITE);
-        {
-            uint32_t bn = (uint32_t)ct.focus + 1u;
-            char num[3] = {(char)(bn >= 10u ? '1' : '0' + bn), (char)(bn >= 10u ? '0' + bn - 10u : 0), 0};
-            buf[0] = 0;
-            ct_cat(buf, "BAR ", sizeof buf);
-            ct_cat(buf, num, sizeof buf);
-            cv_text(232 - text_w(&FONT_S, buf), 6 - oy, &FONT_S, buf, TE_COL[0]);
-        }
+        ct_bar_str(buf, sizeof buf, "BAR ");
+        cv_text(232 - text_w(&FONT_S, buf), 6 - oy, &FONT_S, buf, TE_COL[0]);
         {   /* the context: the chord before it */
             int32_t pb = -1, j;
             for (j = (int32_t)ct.focus - 1; j >= 0; j--)
@@ -1327,10 +1334,7 @@ UI_SMALL static void ct_draw_list(void)
                 ct_cat(buf, nm, sizeof buf);
             }
             cv_text(8, 24 - oy, &FONT_S, buf, C_GRAY);
-            buf[0] = 0;
-            ct_cat(buf, CT_PCNAME[ct.key_root % 12u], sizeof buf);
-            ct_cat(buf, " ", sizeof buf);
-            ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sizeof buf);
+            ct_key_str(buf, sizeof buf, "");
             cv_text(112, 6 - oy, &FONT_S, buf, C_GRAY);
         }
         for (i = 0; i < rows && ct.list_top + i < ct.list_n; i++) {
@@ -1392,11 +1396,7 @@ UI_SMALL static void ct_draw_playing(const ct_bar_t *b, const uint8_t *nt, uint3
         const char *qn = b->quality < CT_Q_COUNT ? CT_QUAL[b->quality].name : "";
         cv_text(120 - text_w(&FONT_S, qn) / 2, 74, &FONT_S, qn, C_WHITE);
     }
-    buf[0] = 0;
-    ct_cat(buf, "KEY ", sizeof buf);
-    ct_cat(buf, CT_PCNAME[ct.key_root % 12u], sizeof buf);
-    ct_cat(buf, " ", sizeof buf);
-    ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sizeof buf);
+    ct_key_str(buf, sizeof buf, "KEY ");
     cv_text(120 - text_w(&FONT_S, buf) / 2, 96, &FONT_S, buf, C_GRAY);
     cv_blit(0, 0);
 
@@ -1456,14 +1456,8 @@ UI_SMALL static void ct_draw_playing(const ct_bar_t *b, const uint8_t *nt, uint3
             }
 #undef CT_ON
     }
-    {
-        uint32_t bn = (uint32_t)ct.focus + 1u;
-        char num[3] = {(char)(bn >= 10u ? '1' : '0' + bn), (char)(bn >= 10u ? '0' + bn - 10u : 0), 0};
-        buf[0] = 0;
-        ct_cat(buf, "EDIT: SET BAR ", sizeof buf);
-        ct_cat(buf, num, sizeof buf);
-        cv_text(120 - text_w(&FONT_S, buf) / 2, 100, &FONT_S, buf, C_GRAY);
-    }
+    ct_bar_str(buf, sizeof buf, "EDIT: SET BAR ");
+    cv_text(120 - text_w(&FONT_S, buf) / 2, 100, &FONT_S, buf, C_GRAY);
     cv_blit(0, 120);
 }
 
@@ -1571,8 +1565,12 @@ CT_ENTRY UI_SMALL static void ct_trk_draw(void)
 
         cv_rect(124, 6, 108, 50, RGB(34, 36, 42));
         cv_text(130, 10, &FONT_S, "2 QUAL", C_GRAY);
-        ct_card_val(130, 28, b->quality < CT_Q_COUNT ? (CT_QUAL[b->quality].sym[0] ? CT_QUAL[b->quality].sym : "MAJ") : "-",
-                    b->root < 12u ? CT_FAM_RGB(ct_qfam(b->quality)) : C_GRAY);   /* (gray: kept for an empty bar) */
+        str_cpy(buf, "-", sizeof buf);
+        if (b->quality < CT_Q_COUNT)                     /* (the symbol, Canon's theory: canon_harm.c cn_qual) */
+            (void)cn_qual(CT_QUAL[b->quality].rel, CNQ_SCR, buf, sizeof buf);
+        if (!buf[0])
+            str_cpy(buf, "MAJ", sizeof buf);
+        ct_card_val(130, 28, buf, b->root < 12u ? CT_FAM_RGB(ct_qfam(b->quality)) : C_GRAY);   /* (gray: an empty bar) */
 
         cv_rect(8, 64, 108, 50, RGB(34, 36, 42));
         cv_text(14, 68, &FONT_S, "3 EXT", C_GRAY);
@@ -1666,19 +1664,19 @@ CT_ENTRY UI_SMALL static void ct_trk_draw(void)
     }
     /* Footer (band 3 local y; absolute y = 216 as before) */
     cv_text(6, 92, &FONT_S, "1:RT 2:REC 3:EXT", C_GRAY);
-    buf[0] = 0;
-    ct_cat(buf, CT_PCNAME[ct.key_root % 12u], sizeof buf);
-    ct_cat(buf, " ", sizeof buf);
-    ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sizeof buf);
+    ct_key_str(buf, sizeof buf, "");
     cv_text(164, 92, &FONT_S, buf, ct.scale == CT_SCALE_CHROM ? TE_COL[2] : TE_COL[1]);
     cv_blit(0, 124);
 }
 
 /* ---- the entry points the rest of SLOOP calls (ui_draw.c, ui_input.c): in the app, never in the gap ---- */
 UI_SMALL static int canon_trk_active(void) { return canon_live ? ct_trk_active() : 0; }
-UI_SMALL static int canon_trk_was_drawn(void) { return canon_live ? ct_trk_was_drawn() : 0; }
+static uint8_t canon_trk_drawn;                       /* (in the app: the gap closed under the Spine, ED_CGAP_BEGIN, the
+                                                       * screen still has to be cleared once, ui_draw.c) */
+UI_SMALL static int canon_trk_was_drawn(void) { return canon_live ? ct_trk_was_drawn() : canon_trk_drawn; }
 UI_SMALL static void canon_trk_clear_drawn(void)
 {
+    canon_trk_drawn = 0;
     if (canon_live)
         ct_trk_clear_drawn();
 }
@@ -1693,12 +1691,16 @@ UI_SMALL static void canon_trk_tick(void)
 #if FELUCCA_CANON_GAP
     canon_gap_boot();                                 /* (once: the gap checked, canon_gap.c) */
 #endif
-    if (canon_live)
+    if (canon_live) {
         ct_trk_tick();
+        cn_sug_prewarm();                             /* (in the gap: the next key's answers, outside the audio ISR) */
+    }
 }
 UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io) { return canon_live ? ct_trk_handle_input(pressed_io) : 0; }
 UI_SMALL static void canon_trk_draw(void)
 {
-    if (canon_live)
+    if (canon_live) {
         ct_trk_draw();
+        canon_trk_drawn = 1;
+    }
 }

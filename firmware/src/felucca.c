@@ -83,7 +83,7 @@
 #endif
 #if FELUCCA_FLASH
 #if FELUCCA_CANON                /* + the Canon gap 0x93000..0x96FFF, written by canon_gap.c only (CANON-GAP.md) */
-#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, 0x93000u, 0x97000u))
+#include "canon_flash.h"         /* FL_RANGE_OK: SLOOP's ranges + the gap */
 #endif
 #include "fm1_flash.h"
 static uint8_t flash_ok;                 /* JEDEC id matched at boot (persist_boot) */

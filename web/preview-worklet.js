@@ -79,6 +79,8 @@ if (typeof registerProcessor === 'function') {
           else if (data.type === 'param') this.dsp.w.preview_param(data.track, data.id, data.value);
           else if (data.type === 'note') {
             this.dsp.w.preview_note(data.track, data.note, data.on ? 1 : 0);
+            if (typeof this.dsp.w.preview_chord !== 'function') return;   /* (only a FELUCCA_CANON=1 build exports it:
+                                                                           * tools/build_preview.py; upstream's has none) */
             const p = this.dsp.w.preview_chord(data.track), b = this.dsp.bytes;
             const n = b[p], str = (from) => {             /* NUL-terminated Latin-1 (no TextDecoder in a worklet) */
               let end = from;

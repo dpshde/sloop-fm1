@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
-"""Explicit 3-stage DAG runner for host tests (invoked by tests/run_tests.sh).
+"""Explicit 3-stage DAG runner for host tests (the fork's runner: python3 tests/run_tests.py, after a build with the same FELUCCA_CANON; tests/run_tests.sh is upstream's own, unchanged).
 
 Eliminates implicit state machines from the legacy sequential shell script:
   1. Generate: explicit input->output file generators with mtime/content checks.
@@ -315,9 +315,10 @@ def main() -> int:
     if max_jobs < 1:
         max_jobs = 1
 
-    # the fork's suite tests the Canon build (FELUCCA_CANON=1, as `mise run build` makes it); FELUCCA_CANON=0 here
-    # compiles the host tests as upstream SLOOP
-    canon = [] if os.environ.get("FELUCCA_CANON") == "0" else ["-DFELUCCA_CANON=1"]
+    # FELUCCA_CANON=1 tests the Canon build (`mise run test:canon-all`, after a FELUCCA_CANON=1 build: build/gen has
+    # the Canon font); unset or 0 compiles every host test as upstream SLOOP (CANON-GAP.md), as tests/run_tests.sh does
+    is_canon = os.environ.get("FELUCCA_CANON") == "1"
+    canon = ["-DFELUCCA_CANON=1"] if is_canon else []
     cc_env = shlex.split(os.environ.get("CC", "cc")) + canon
     cc_ub = shlex.split(os.environ.get("CC_UB", "cc")) + canon
     div0_flags = ["-fsanitize=integer-divide-by-zero", "-fno-sanitize-recover=integer-divide-by-zero"]
@@ -415,7 +416,6 @@ def main() -> int:
         BuildTarget("ldr_test", OUT / "ldr_test", "tests/ldr_test.c", cc_base),
         BuildTarget("hostsim", OUT / "hostsim", "tests/hostsim.c", cc_opt + ["-lm"]),
         BuildTarget("scale_test", OUT / "scale_test", "tests/scale_test.c", cc_opt + ["-lm"]),
-        BuildTarget("canon_test", OUT / "canon_test", "tests/canon_test.c", cc_opt + ["-lm"]),
         BuildTarget("canon_m2_1k_test", OUT / "canon_m2_1k_test", "tests/canon_m2_1k_test.c", cc_env + ["-O2", "-w", "-Ifirmware/src"]),
         BuildTarget("project_test", OUT / "project_test", "tests/project_test.c", cc_base + div0_flags + ["-w", "-Ibuild/gen", "-Ifirmware/src", "-lm"]),
         BuildTarget("slicer_test", OUT / "slicer_test", "tests/slicer_test.c", cc_opt + ["-lm"]),
@@ -428,7 +428,6 @@ def main() -> int:
         BuildTarget("editor_fuzz", OUT / "edfz/editor_fuzz", "tests/editor_fuzz.c", edfz_asan + ["-lm"]),
         BuildTarget("editor_repro", OUT / "edfz/editor_repro", "tests/editor_repro.c", edfz_asan + ["-lm"]),
         BuildTarget("boot_sound_test", OUT / "edfz/boot_sound_test", "tests/boot_sound_test.c", edfz_asan + ["-lm"]),
-        BuildTarget("canon_gap_test", OUT / "edfz/canon_gap_test", "tests/canon_gap_test.c", edfz_asan + ["-lm"]),
         BuildTarget("regress", OUT / "regress", "tests/regress.c", cc_opt + ["-lm"]),
         BuildTarget("mix_split_test", OUT / "mix_split_test", "tests/mix_split_test.c", cc_opt + ["-lm"]),
         BuildTarget(
@@ -436,6 +435,11 @@ def main() -> int:
             tsan_base + ["-Ibuild/gen", "-Ifirmware/src", "-lm"], optional=True,
         ),
     ]
+    if is_canon:                                        # the Canon fork's own tests (FELUCCA_CANON=1 only)
+        targets += [
+            BuildTarget("canon_test", OUT / "canon_test", "tests/canon_test.c", cc_opt + ["-lm"]),
+            BuildTarget("canon_gap_test", OUT / "edfz/canon_gap_test", "tests/canon_gap_test.c", edfz_asan + ["-lm"]),
+        ]
     if have_preview:
         targets.append(
             BuildTarget(
@@ -594,7 +598,8 @@ def main() -> int:
     add_bin("update loader: other app -> this build", "ldr_test", [str(OUT / "old.fwsc"), "build/felucca.fwsc"], weight=0.2)
 
     add_bin("scales: white-key mapping and note lifecycle", "scale_test", weight=0.2)
-    add_bin("canon: CANON / CANON TOP chord modes (the 996 B model: deck, history, voice leading)", "canon_test", weight=0.2)
+    if is_canon:
+        add_bin("canon: CANON / CANON TOP chord modes, Canon's chord theory (names, numerals: every quality, major and minor keys)", "canon_test", weight=0.2)
     add_bin("canon m2 1k: a next-chord model under 1 KB (C decoder vs Canon vectors)", "canon_m2_1k_test", weight=0.2)
     add_bin("DSP render (ANALOG preset 0)", "hostsim", ["0", "0", "1", str(OUT / "render.wav")], weight=0.2)
     add_bin(

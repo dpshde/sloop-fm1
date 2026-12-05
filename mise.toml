@@ -12,9 +12,10 @@ uv = "0.13.10"
 # Putting them first lets build_preview/build_emu use clang --target=wasm32 + wasm-ld.
 [env]
 _.path = ["/opt/homebrew/opt/llvm@21/bin", "/opt/homebrew/opt/lld@21/bin"]
-# The Canon build (CANON-GAP.md): FELUCCA_CANON=1 turns the fork's features on (the source's default is 0, upstream
-# SLOOP byte for byte); FELUCCA_CANON=0 mise run build:fw builds upstream SLOOP 2.8.5 exactly.
-FELUCCA_CANON = "1"
+# The Canon build (CANON-GAP.md): FELUCCA_CANON=1 turns the fork's features on. Unset (or 0) every task builds and
+# tests upstream SLOOP 2.8.5 byte for byte, as without mise; the shell's value wins (a default, never an override).
+# The Canon tasks (build:canon, test:canon-all, install:web, flash, site:*) set FELUCCA_CANON=1 themselves.
+FELUCCA_CANON = "{{ get_env(name='FELUCCA_CANON', default='0') }}"
 
 # ---- setup -----------------------------------------------------------------
 # `mise run setup` once on a new machine; every build task also pulls in the setup it needs (idempotent, fast
@@ -92,12 +93,12 @@ if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
     echo "Missing OrbStack 'jieli' amd64 VM (toolchain:get could not create it; is OrbStack installed?)" >&2
     exit 1
   fi
-  orb -m jieli bash -lc "cd '$PWD' && FELUCCA_CANON='${FELUCCA_CANON:-1}' JIELI_TOOLCHAIN='$HOME/.jieli/toolchain' AC79_SDK='$HOME/fw-AC79_AIoT_SDK' python3 tools/build.py"
+  orb -m jieli bash -lc "cd '$PWD' && FELUCCA_CANON='${FELUCCA_CANON:-0}' JIELI_TOOLCHAIN='$HOME/.jieli/toolchain' AC79_SDK='$HOME/fw-AC79_AIoT_SDK' python3 tools/build.py"
 else
-  FELUCCA_CANON="${FELUCCA_CANON:-1}" JIELI_TOOLCHAIN="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}" AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}" python3 tools/build.py
+  FELUCCA_CANON="${FELUCCA_CANON:-0}" JIELI_TOOLCHAIN="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}" AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}" python3 tools/build.py
 fi
 python3 - <<'PY'
-import hashlib, json, re, shutil
+import hashlib, json, os, re, shutil
 from pathlib import Path
 root = Path(".")
 out = root / "build/installer"
@@ -106,7 +107,8 @@ fwsc = root / "build/felucca.fwsc"
 shutil.copy2(fwsc, out / "felucca.fwsc")
 sha = hashlib.sha256(fwsc.read_bytes()).hexdigest()
 html = (root / "docs/webapp/installer/index.html").read_text()
-meta = json.dumps({"version": "2.8.5-canon", "product": "FM-1_900", "pkg": "./felucca.fwsc", "sha256": sha})
+version = "2.8.5-canon" if os.environ.get("FELUCCA_CANON") == "1" else "2.8.5"   # (the flag's build)
+meta = json.dumps({"version": version, "product": "FM-1_900", "pkg": "./felucca.fwsc", "sha256": sha})
 html = re.sub(r"const meta = \\{.*?\\};", f"const meta = {meta};", html, count=1)
 (out / "index.html").write_text(html)
 (out / "canon_gap.bin").unlink(missing_ok=True)
@@ -115,6 +117,11 @@ PY
 # the Canon build: + the gap step (CANON-GAP.md); a FELUCCA_CANON=0 build has no gap and the page stays as it was
 if [ -f build/canon_gap.bin ]; then python3 tools/canon_installer.py build/installer/index.html build/canon_gap.bin; fi
 """
+
+[tasks."build:canon"]
+description = "The Canon build: FELUCCA_CANON=1 build:fw (felucca.fwsc + build/canon_gap.bin + the installer with the gap step)"
+env = { FELUCCA_CANON = "1" }
+run = "mise run build:fw"
 
 # ---- tests & diagnostics ---------------------------------------------------
 
@@ -133,9 +140,18 @@ depends = ["build:emu"]
 run = "bash tests/run_emu_tests.sh"
 
 [tasks."test:all"]
-description = "Run the full SLOOP + Canon host test suite (sanitizers, fuzzers, installer, recovery, OTA)"
+description = "Run the full host test suite of the FELUCCA_CANON build (unset: upstream SLOOP's, as tests/run_tests.sh)"
 depends = ["build:fw", "build:preview"]
-run = "bash tests/run_tests.sh"
+run = "python3 tests/run_tests.py"
+
+[tasks."test:canon-all"]
+description = "The full host test suite of the Canon build (FELUCCA_CANON=1: + canon_test, canon_gap_test)"
+env = { FELUCCA_CANON = "1" }
+run = "mise run test:all"
+
+[tasks."test:both"]
+description = "The full host test suite twice: upstream SLOOP (FELUCCA_CANON=0), then the Canon build"
+run = ["FELUCCA_CANON=0 mise run test:all", "FELUCCA_CANON=1 mise run test:all"]
 
 [tasks.doctor]
 description = "Check toolchain, AC79NN SDK, OrbStack jieli VM, flash budget, and port 8765/8766 availability"
@@ -218,7 +234,7 @@ run = "uv run --no-project --with pillow python tools/shots.py --compare"
 
 [tasks."install:web"]
 description = "Build firmware + serve custom 2.8.5-canon WebMIDI installer directly on http://localhost:8766"
-depends = ["test:canon", "build:fw"]
+depends = ["test:canon", "build:canon"]
 run = """
 if lsof -i :8766 -P -n 2>/dev/null | grep -q LISTEN; then
   echo "Port 8766 is already in use:" >&2
@@ -230,8 +246,8 @@ python3 -m http.server 8766 --bind 0.0.0.0 --directory build/installer
 """
 
 [tasks.flash]
-description = "Gate-checked USB-MIDI CLI install (runs tests + builds .fwsc + flashes local FM-1)"
-depends = ["test:all", "test:canon", "build:fw"]
+description = "Gate-checked USB-MIDI CLI install of the Canon build (runs tests + builds .fwsc + flashes local FM-1)"
+depends = ["test:canon-all", "test:canon", "build:canon"]
 run = "python3 tools/fm1_install.py build/felucca.fwsc"
 
 # ---- public installer: https://sloop.dpslabs.dev (cloudflare.config.ts) ------
@@ -239,6 +255,7 @@ run = "python3 tools/fm1_install.py build/felucca.fwsc"
 
 [tasks."site:gate"]
 description = "Every test and safety gate, then stage build/site (clean pushed tree, package CRCs, sha256, CSP)"
+env = { FELUCCA_CANON = "1" }                         # (the public installer is the Canon build's)
 run = [
   "mise run test:canon",
   "mise run test:emu",
@@ -248,12 +265,13 @@ run = [
 
 [tasks."site:dry"]
 description = "Stage build/site from the current build (dirty tree allowed) and cf deploy --dry-run; publishes nothing"
-depends = ["build:fw"]
+depends = ["build:canon"]
 run = ["python3 tools/build_site.py stage --allow-dirty", "cf deploy --dry-run build/site"]
 
 [tasks."site:deploy"]
 description = "PRODUCTION: run site:gate, publish build/site to https://sloop.dpslabs.dev, verify the live site"
 confirm = "Publish the SLOOP installer to https://sloop.dpslabs.dev (production) after all gates pass?"
+env = { FELUCCA_CANON = "1" }
 run = [
   "mise run site:gate",
   "cf deploy build/site --tag \"$(git rev-parse --short HEAD)\" --message \"sloop installer $(git rev-parse --short HEAD)\"",

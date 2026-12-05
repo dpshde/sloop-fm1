@@ -75,7 +75,11 @@ static void turn(uint32_t kn, int32_t d, const char *where)
     ui.hot_t = 0, ui.bpm_t = 0, ui.msg_t = 0, ui.arm = 0;
     frame();                                      /* (what the last turn left settles: GLO > MIDI's channels, ui.c
                                                    * midi_chan_fix, a frame later) */
+#if FELUCCA_CANON
     canon = canon_trk_active();
+#else
+    canon = 0;
+#endif
     snap(&s0);
     encs[e] = d, enc_late[e] = d;
     frame();

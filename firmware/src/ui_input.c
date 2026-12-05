@@ -627,20 +627,17 @@ UI_SMALL static uint32_t midi_held(void) { return mi_held[0] | mi_held[1] | mi_h
 UI_SMALL static void midi_entry(void)                              /* (top of ui_input: every frame) */
 {
 #if FELUCCA_CANON
-    {   /* a chord mode: the chord a key just played, by name and roman numeral in the key ("D-7  II-7") */
+    {   /* a chord mode: the chord a key just played, by name and roman numeral in the key ("Dm7  ii7") */
         static uint8_t seen;
         uint8_t q, r, part;
         uint16_t pcs;
         fm1_irq_off();                                /* one chord's fields (key_down writes them in the audio ISR) */
         q = ch_last_seq, r = ch_last_root, part = ch_last_part, pcs = ch_last_pcs;
         fm1_irq_on();
-        if (q != seen) {
-            char a[24], b[12];
-            seen = q;
-            cn_chord_name(r, pcs, 1, a, sizeof a);
-            cn_roman(cn_pc(trk[part % NTRK].p[P_ROOT]), r, pcs, 1, b, sizeof b);
-            cn_cat(a, "  ", sizeof a);
-            ui_say(a, b);
+        if (q != seen && (seen = q, canon_live)) {   /* (no Canon gap: SLOOP says nothing) */
+            char a[32];
+            cn_tag(&trk[part % NTRK], r, pcs, "  ", a, sizeof a);
+            ui_message(a);
         }
     }
 #endif /* FELUCCA_CANON */
@@ -657,7 +654,7 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
         static uint8_t chord_said;
         uint8_t h = chord_mono_hint;
         chord_mono_hint = 0;
-        if (h & (uint8_t)~chord_said) {
+        if ((h & (uint8_t)~chord_said) && canon_live) {   /* (no Canon gap: SLOOP says nothing) */
             chord_said |= h;
             ui_message("CHORD: SET VOICE POLY");
         }

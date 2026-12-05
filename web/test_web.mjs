@@ -17,9 +17,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { logicalImage, productOf } from "./fm1pkg.js";
-import { Updater, pack7, unpack7, FM1_PORT, DELAY as OTA_DELAY } from "./fm1ota.js";
-Object.assign(OTA_DELAY, { start: 2, loader: 8, reboot: 8, write: 2, reply: 0, poll: 5, read: 10 });
+import { Updater, pack7, unpack7, FM1_PORT } from "./fm1ota.js";
 
+const CANON = process.env.FELUCCA_CANON === "1";   /* the Canon fork's build (CANON-GAP.md): the mock's CHORD modes too */
 let failed = 0;
 const ok = (cond, what) => { console.log(`${what.padEnd(64)} ${cond ? "ok" : "FAIL"}`); if (!cond) failed++; };
 const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -39,7 +39,7 @@ const E = vm.runInNewContext(proto + `
 { setTimeout, clearTimeout, setInterval, clearInterval, console, TextEncoder, TextDecoder, Blob, Response, DecompressionStream });
 
 async function editorMock() {
-  const m = E.makeMockDevice({ fast: true });
+  const m = E.makeMockDevice({ canon: CANON });
   const inp = [...m.access.inputs.values()][0], out = [...m.access.outputs.values()][0];
   const link = new E.Link((d) => out.send(d), { timeout: 300 });
   inp.onmidimessage = (e) => link.receive(e.data);
@@ -133,11 +133,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const js = (x) => JSON.stringify(x);
 /* a mock + Link pair; counts frames sent per cmd and timeouts reported */
 function attachMock(opt, linkOpt = {}) {
-  const m = E.makeMockDevice({ auto: false, fast: true, ...opt });
+  const m = E.makeMockDevice({ auto: false, canon: CANON, ...opt });
   const inp = [...m.access.inputs.values()][0], out = [...m.access.outputs.values()][0];
   const sent = {}, ev = { timeouts: 0, unknown: [], pushes: [] };
   const link = new E.Link((d) => { sent[d[4]] = (sent[d[4]] || 0) + 1; out.send(d); }, {
-    timeout: 80, onTimeout: () => ev.timeouts++, onUnknown: (f) => ev.unknown.push(f),
+    timeout: 300, onTimeout: () => ev.timeouts++, onUnknown: (f) => ev.unknown.push(f),
     onPush: (f) => ev.pushes.push({ ...f, pending: link.cur ? link.cur.cmd : 0 }), ...linkOpt });
   inp.onmidimessage = (e) => link.receive(e.data);
   const rq = (r, o) => link.request(r, o);
@@ -270,7 +270,7 @@ async function editorLibrarian() {
 
 async function editorLive() {
   const C = E.CMD;
-  const { m, link, rq, sent, ev, done } = attachMock({ watchMs: 120, fast: false });
+  const { m, link, rq, sent, ev, done } = attachMock({ watchMs: 250 });
   const info = E.parse[C.INFO](await rq(E.req.info()));
   ok(await E.startWatch(rq), "live: WATCH on");
 
@@ -298,12 +298,12 @@ async function editorLive() {
     "live: RELOAD after an editor PRESET too, nothing after its STEP_SET");
 
   /* PING keeps the watch on; without requests it ends */
-  for (let i = 0; i < 4; i++) { await sleep(50); await rq(E.req.ping()); }
+  for (let i = 0; i < 4; i++) { await sleep(120); await rq(E.req.ping()); }
   let n0 = ev.pushes.length;
   m.sim.knob();
   await sleep(10);
   ok(ev.pushes.length === n0 + 1, "live: PING keeps WATCH on");
-  await sleep(160);
+  await sleep(320);
   n0 = ev.pushes.length;
   m.sim.knob();
   await sleep(10);
@@ -658,8 +658,9 @@ async function editorV5() {
     && /#define ED_PROTO 12u/.test(ec) && /ed_b\(ED_PROTO\);/.test(ec)
     && /enum \{ ED_DSYN_LIST = 72, ED_DSYN_GET, ED_DSYN_PUT, ED_DSYN_STORE, ED_DSYN_PLAY \};/.test(readFileSync(join(HERE, "../firmware/src/editor_dsyn.c"), "utf8"))
     && C.DSYN_LIST === 72 && C.DSYN_PLAY === 76, "v5..v12: command numbers and INFO == editor.c / editor_dsyn.c");
-  /* (the last definition: params.c keeps upstream's N_CHORD under #if !FELUCCA_CANON, then the Canon build's) */
-  const enumNames = (id) => [...pc.matchAll(new RegExp(`${id}\\[\\] = \\{([^}]*)\\}`, "g"))].pop()[1].split(",").map((x) => x.trim().replace(/"/g, ""));
+  /* (params.c: upstream's N_CHORD first, under #if !FELUCCA_CANON, then the Canon build's: the one of this build) */
+  const enumNames = (id) => { const d = [...pc.matchAll(new RegExp(`${id}\\[\\] = \\{([^}]*)\\}`, "g"))];
+    return d[CANON ? d.length - 1 : 0][1].split(",").map((x) => x.trim().replace(/"/g, "")); };
   const chord = E.parse[C.DESC](await rq(E.req.desc(0, 49)));
   const gd = [];
   for (let i = 27; i < 32; i++) gd.push(E.parse[C.DESC](await rq(E.req.desc(1, i))));
@@ -1646,12 +1647,12 @@ class FakeFM1 {
     this.input = { id: "i" + id, name, state: "connected", onmidimessage: null, open: async () => {} };
     this.output = { id: "o" + id, name, state: "connected", open: async () => {}, send: (d) => {
       if (this.output.state !== "connected") throw new Error("InvalidStateError");
-      setTimeout(() => this.rx(Array.from(d)), 0);
+      setTimeout(() => this.rx(Array.from(d)), 1);
     } };
     this.access.inputs.set(this.input.id, this.input);
     this.access.outputs.set(this.output.id, this.output);
   }
-  tx(bytes) { const i = this.input; setTimeout(() => { if (i.state === "connected" && i.onmidimessage) i.onmidimessage({ data: Uint8Array.from(bytes) }); }, 0); }
+  tx(bytes) { const i = this.input; setTimeout(() => { if (i.state === "connected" && i.onmidimessage) i.onmidimessage({ data: Uint8Array.from(bytes) }); }, 1); }
   rx(d) {
     if (eq(d, HS)) {
       const t = [...new TextEncoder().encode(this.identity)];
@@ -1671,8 +1672,8 @@ class FakeFM1 {
       this.waiting = null;
       this.served++;
       if (this.served >= this.unplugAfter) { this.input.state = this.output.state = "disconnected"; return; }
-      if (addr === 0xE0000000) setTimeout(() => this.boot("ota-FM-1_900", this.loaderName), 5);
-      else if (addr === 0xF0000000) setTimeout(() => this.boot(this.finalIdentity, "Felucca"), 5);
+      if (addr === 0xE0000000) setTimeout(() => this.boot("ota-FM-1_900", this.loaderName), 300);
+      else if (addr === 0xF0000000) setTimeout(() => this.boot(this.finalIdentity, "Felucca"), 300);
       else this.next();
     }
   }

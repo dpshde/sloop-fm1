@@ -5,8 +5,13 @@ compile-time flag:
 
 | Build | How | What it is |
 | --- | --- | --- |
-| `FELUCCA_CANON=0` (the source's default) | `python3 tools/build.py`, `FELUCCA_CANON=0 mise run build:fw` | upstream SLOOP 2.8.5. `felucca.bin` and `felucca.fwsc` are byte for byte the ones upstream's tree builds (571,820 B app). |
-| `FELUCCA_CANON=1` (`mise` sets it) | `mise run build:fw`, `FELUCCA_CANON=1 python3 tools/build.py` | SLOOP + the Canon CHORD track, CANON / CANON TOP chord modes, the 996 B model, standard roman numerals. |
+| `FELUCCA_CANON=0` (the default, in the source and in `mise.toml`) | `python3 tools/build.py`, `mise run build:fw`, `sh tests/run_tests.sh` | upstream SLOOP 2.8.5. `felucca.bin` and `felucca.fwsc` are byte for byte the ones upstream's tree builds (571,820 B app), and so is the generated font. |
+| `FELUCCA_CANON=1` | `mise run build:canon`, `FELUCCA_CANON=1 python3 tools/build.py` | SLOOP + the Canon CHORD track, CANON / CANON TOP chord modes, the 996 B model, roman numerals from Canon's theory ([CANON-GUIDE.md](CANON-GUIDE.md)). |
+
+Tests: `python3 tests/run_tests.py` runs the suite of the build in `build/` (flag off: upstream's tests, plus the
+check that no Canon name is compiled in); `FELUCCA_CANON=1 python3 tests/run_tests.py` (`mise run test:canon-all`)
+adds `canon_test` and `canon_gap_test`. Build the firmware with the same flag first: the host tests read
+`build/gen`. `mise run test:both` runs both. `tests/run_tests.sh` is upstream's, unchanged.
 
 Both builds keep upstream's assets where upstream has them. That means all eight CC0 sample sets (PIANO, BASS,
 VIBES, HORNS, STRGS, FLUTE, SCRCH, PERC: `SMP_DATA` 283,212 B, 49 zones) and the bitmap boot logo
@@ -20,6 +25,9 @@ VIBES, HORNS, STRGS, FLUTE, SCRCH, PERC: `SMP_DATA` 283,212 B, 49 zones) and the
   plus `firmware/canon_gap.ld`. `app.ld` is upstream's and stays untouched.
 - `tools/gen_font.py` adds the flat sign and the lower-case slots only under `FELUCCA_CANON=1`.
 - `tests/run_tests.py` checks that the flag-off firmware preprocesses without a single Canon name.
+- Web: `web/editor.html`'s mock FM-1 lists CANON / CN TOP only with `?canon=1` (`opt.canon`); the preview worklet
+  asks for `preview_chord` only when the wasm exports it (a Canon build of `tools/build_preview.py`). `GUIDE.md` is
+  upstream's; the Canon modes are in [CANON-GUIDE.md](CANON-GUIDE.md).
 
 ## Why a gap
 
@@ -32,8 +40,8 @@ the Canon build links the fork's own overflow just past the app slot.
 | Flash | Size | What | Written by |
 | --- | --- | --- | --- |
 | 0x00000–0x03FFF | 16 KiB | boot head | never (no plan here touches it) |
-| 0x04000–0x92FFF | 588 KiB | the app slot: upstream's app incl. the 8 sets and the logo (Canon app 580,968 B of 581,564) | the updater (unchanged) |
-| **0x93000–0x96FFF** | **16 KiB** | **the Canon gap**: a 64 B header, then the fork's code (16,224 of 16,320 B) | the installer's gap step only |
+| 0x04000–0x92FFF | 588 KiB | the app slot: upstream's app incl. the 8 sets and the logo (Canon app 581,492 B of 581,564) | the updater (unchanged) |
+| **0x93000–0x96FFF** | **16 KiB** | **the Canon gap**: a 64 B header, then the fork's code (16,132 of 16,320 B) | the installer's gap step only |
 | 0x97000–0x9EFFF | | projects | SLOOP |
 | 0x9F000 | | autosave A | SLOOP |
 | 0xA0000–0xDBFFF | | user samples USR1–3 | SLOOP |
@@ -56,33 +64,64 @@ flash 0x93000 and up = XIP 0x0208F000). It is also below the first user byte (0x
 - the model: `canon_m2_1k.c`'s `cm_*`, `canon_m2_*` and its 996 B of weights
 - the suggestion deck: `cn_sug_*`, `cn_candidates`
 
-`build.py` merges it into a copy of `app.ld` (`build/app_canon.ld`). Code that runs from the audio interrupt
-(`chord_key_notes`, voicing) stays in the app slot. So do every upstream function and every asset.
+`build.py` merges it into a copy of `app.ld` (`build/app_canon.ld`). Every upstream function and every asset stays
+in the app slot, and so does the entry code that runs from the audio interrupt (`chord_key_notes`, voicing).
+
+**Gap code in the audio interrupt.** A key (or MIDI note) in a CANON mode is turned into its chord in the audio
+interrupt (`chord_key_notes`, as every chord mode upstream). When the track has a history, that asks the suggestion
+deck (`cn_sug_get`: the model's two forward passes, in the gap, run from XIP flash). To keep that out of the
+interrupt, the main loop builds the selected track's deck once per frame (`cn_sug_prewarm`, called from
+`canon_trk_tick`; interrupts off while it writes the cache, so the interrupt never sees half a deck). The interrupt
+then only reads the cache. It still builds a deck itself when a second chord comes within the same frame (before
+the main loop has run again), or when a chord is played on a track that is not selected (MIDI in). How long one build
+takes on the FM-1, and whether running from the plain XIP window in the interrupt is safe while the flash is busy
+(an erase or write by the main loop), has not been measured on hardware: see "Hardware status".
 
 ### Gap header (flash 0x93000, little endian)
 
 | Offset | Field |
 | --- | --- |
 | 0 | `"CNGP"` |
-| 4 | version 1 (u16), header size 64 (u16) |
-| 8 | load address 0x0208F040 |
+| 4 | version 1 (u16), header size 64 (u16): checked |
+| 8 | load address 0x0208F040 (`FL_XIP(0x93040)`, where `canon_gap.ld` links it): checked |
 | 12 | code length |
 | 16 | code CRC-32 (zlib) |
 | 20 | text, `0xFF` padding to 64 |
 
 `build.py` writes `build/canon_gap.bin` (header + code). It also writes the length and CRC into the app's
-`canon_gap_want` (found by its `"CNGPWANT"` marker). Each app therefore accepts only its own gap.
+`canon_gap_want` (found by its `"CNGPWANT"` marker). Each app therefore accepts only its own gap: the magic, the
+version, the header size, the load address, the length and the CRC must all match, else the gap stays closed
+(`CGAP_NO_HEADER`, `CGAP_LENGTH`, `CGAP_CRC`).
 
 ## Safety: the FM-1 is upstream SLOOP until the gap is right
 
-- `canon_gap.c` checks the gap once, from the UI, after `persist_boot`. It verifies the header, the length and
-  the CRC against `canon_gap_want`. Only then does it set `canon_live`.
-- Every path from the app into the gap is gated on `canon_live`: the `canon_trk_*` wrappers and the model calls
-  in `chord_key_notes`.
-- If the gap is missing, from another build, or damaged:
-  - the CHORD track does not open;
-  - CANON / CANON TOP play the upstream chord shapes (`clamp` → POWER);
-  - the rest is SLOOP 2.8.5.
+- `canon_gap.c` checks the gap once, at power-on, after `persist_boot` (the first time the UI asks for the default
+  sounds, `ui.c` `canon_trk_def`). It verifies the header, the length and the CRC against `canon_gap_want`. Only
+  then does it set `canon_live`.
+- Every path from the app into the gap is gated on `canon_live`: the `canon_trk_*` wrappers, the model calls in
+  `chord_key_notes`, the arpeggiator's chord hooks (`seq.c` `arp_list` / `arp_tick` / `seq_step`), the chord
+  messages and the SEL page's labels.
+- If the gap is missing, from another build, or damaged, the Canon build behaves as SLOOP 2.8.5:
+  - the CHORD track does not open (Track 1 is SLOOP's own track; its EDIT / SEL are upstream's);
+  - the default sounds of a new project are upstream's (Track 1 the 808 BOOM at TRN −24, `ui.c` `TRK_DEF_SLOOP`);
+  - SEL + KNOB 1 CHORD stops at POWER (0..5). A project saved with CANON / CANON TOP on a track plays POWER there
+    (`clamp` in `chord_key_notes`), and the SEL page shows the upstream label "5";
+  - no chord name in the header, no chord or "SET VOICE POLY" messages, no tag on the KEY line;
+  - the arpeggiator plays the held keys' chord as upstream does;
+  - the CHORD track's screen is cleared when the gap closes while it was showing (the next page redraws in full).
+- After an update without the gap step, the CRC no longer matches, so the FM-1 runs as upstream SLOOP. It stays
+  that way until the gap is sent again.
+- While the gap is being written (`CGAP_BEGIN` .. `CGAP_END`) it is closed: `BEGIN` clears `canon_live` and the
+  CHORD track's live keys (`ct_klive`, `ct_aud_keys`) with interrupts off before the first erase, feeds the watchdog
+  between the four sector erases, and `END` drops the cached XIP lines of the gap (`fl_inval`) before it checks it.
+  `WRITE` refuses (rc 1) a frame under 4 bytes, a misaligned or out-of-range offset, and a payload over 256 bytes
+  (it is never cut short).
+- **The update loader's record scan.** After an update the loader (`firmware/loader/ldr_core.c`
+  `ldr_records_drop`, lines 96–103) looks at the last 256 B of every 4 KiB sector from 0xFBF00 down to 0x93F00 for an
+  update record (`0x5441` at +6 and a matching CRC-16) and erases a sector that has one. That scan reads 0x93F00,
+  0x94F00, 0x95F00 and 0x96F00, inside the gap. The gap's code would have to contain a valid record by chance (a
+  2^-32-ish match of the magic and the CRC); if it ever did, that sector is erased, the CRC check fails, and the FM-1
+  runs as upstream SLOOP until the gap is sent again.
 - After an update without the gap step, the CRC no longer matches, so the FM-1 runs as upstream SLOOP. It stays
   that way until the gap is sent again.
 
@@ -95,20 +134,26 @@ The updater and the loader are unchanged. For a flag-off build they write exactl
   - inlines `web/canon_gap.js`;
   - adds a step after Install, or after a resumed install.
 
-  The step waits for SLOOP to come back, then sends the gap with editor commands 96–99
-  (`web/EDITOR_PROTOCOL.md`, "Canon gap"). Before writing, it refuses an FM-1 that does not answer (not the
-  Canon build), or one that wants another gap. If the step fails, the page says so. SLOOP stays installed and
-  runs as upstream SLOOP.
+  The step finds the FM-1 by handshake: it asks every connected MIDI input / output pair (never the loader's
+  `ota-` port) for `INFO` (command 96), the pairs whose names match first, and opens each port (awaited) before
+  asking. It polls for up to 60 s, so it waits for the FM-1 to restart after Install or a resumed install (the
+  resumed install is not given `opts.product`, which would also let it write over another firmware's loader). Then
+  it sends the gap with editor commands 96–99 (`web/EDITOR_PROTOCOL.md`, "Canon gap"). Before writing, it refuses an
+  FM-1 that does not answer (not the Canon build), or one that wants another gap. If the step fails, the page says
+  so. SLOOP stays installed and runs as upstream SLOOP.
 - **CLI:** `python3 tools/fm1_canon_gap.py info`, then `python3 tools/fm1_canon_gap.py write build/canon_gap.bin`.
-- **Firmware side** (`canon_gap.c`): `FL_RANGE_OK` gains 0x93000–0x96FFF in Canon builds only (`felucca.c`). The
-  commands erase and write nothing outside it. `tests/canon_gap_test.c` runs this on the simulated flash, and
+- **Firmware side** (`canon_gap.c`): `FL_RANGE_OK` gains 0x93000–0x96FFF in Canon builds only
+  (`firmware/src/canon_flash.h`, included by `felucca.c`). The commands erase and write nothing outside it.
+  `tests/canon_gap_test.c` runs this on the simulated flash with the firmware's own `FL_RANGE_OK`, and
   `tests/canon_gap_web_test.mjs` runs the web step against a simulated FM-1.
+- **Site:** `tools/build_site.py check-live` also compares the live `canon_gap.bin` with the staged one.
 
 ## Hardware status: untested
 
 None of this has run on an FM-1 yet. No flash, no device. Specifically unproven:
 
-1. executing code from the plain (unencrypted) XIP window at 0x0208F000+;
+1. executing code from the plain (unencrypted) XIP window at 0x0208F000+, including from the audio interrupt (above),
+   and how long the model's deck takes to build there;
 2. the gap upload (`fl_erase4k_quiet` / `fl_write` on 0x93000–0x96FFF from the editor protocol);
 3. the web installer's gap step on a real WebMIDI port;
 4. whether anything in the stock bootloader / VM-region handling (`fm1pkg_make`'s region entry at 0x93000)
@@ -118,6 +163,6 @@ None of this has run on an FM-1 yet. No flash, no device. Specifically unproven:
 What has been verified on the host:
 
 - the flag-off build is byte-identical to upstream;
-- the Canon build fits (app 596 B free, gap 96 B free);
+- the Canon build fits (app 72 B free, gap 188 B free);
 - no app code reaches into the gap except through the gated entry points (disassembly scan);
 - the host suite, the browser FM-1 parity tests, and the gap tests above all pass.

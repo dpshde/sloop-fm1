@@ -56,7 +56,9 @@ static uint32_t scope_w;
 #include "../firmware/src/ui_draw.c"
 #include "../firmware/src/ui_vis.c"
 #include "../firmware/src/ui_layers.c"
+#if FELUCCA_CANON
 #include "../firmware/src/canon_track.c"   /* (as felucca.c: the Track 1 Canon CHORD track, before ui_input.c) */
+#endif
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 /* ---- felucca.c's flash part, on the RAM image (as hal/fm1_flash.h: ranges, one page a program) */

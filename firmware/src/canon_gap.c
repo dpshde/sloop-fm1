@@ -12,13 +12,16 @@
  * (web/EDITOR_PROTOCOL.md, "Canon gap"):
  *   96 CGAP_INFO              -> state, live, length (3 x 7 bit), CRC (5 x 7 bit) this build wants
  *   97 CGAP_BEGIN             -> rc: closes the gap (canon_live 0), erases its four sectors
- *   98 CGAP_WRITE off, pack7  -> off (3 x 7 bit), rc: up to 256 bytes at gap offset off (256-aligned)
+ *   98 CGAP_WRITE off, pack7  -> off (3 x 7 bit), rc: 1..256 bytes at gap offset off (256-aligned); rc 1 for a short
+ *                                 command, a misaligned or out-of-range offset or more than 256 bytes, 4 before BEGIN
  *   99 CGAP_END               -> state, live: checks the gap again
- * Nothing here touches flash outside 0x93000..0x96FFF (the FL_RANGE_OK felucca.c adds for FELUCCA_CANON). */
+ * Nothing here touches flash outside 0x93000..0x96FFF (canon_flash.h's FL_RANGE_OK, felucca.c and the tests). The
+ * boot check reads the header too: "CNGP", version 1, header size 64, load address 0x0208F040, then length and CRC. */
 enum { ED_CGAP_INFO = 96, ED_CGAP_BEGIN, ED_CGAP_WRITE, ED_CGAP_END };
 #define CGAP_OFF  0x93000u
 #define CGAP_SIZE 0x4000u
 #define CGAP_HDR  64u
+#define CGAP_LOAD ((uint32_t)FL_XIP(CGAP_OFF + CGAP_HDR))  /* where the gap's code is linked (canon_gap.ld) */
 enum { CGAP_UNCHECKED, CGAP_OK, CGAP_NO_FLASH, CGAP_NO_HEADER, CGAP_LENGTH, CGAP_CRC, CGAP_UNPATCHED, CGAP_OPEN };
 
 /* "CNGP" "WANT", then the gap's length and CRC: build.py finds the marker in felucca.bin and writes the two words
@@ -39,8 +42,8 @@ UI_SMALL static uint32_t canon_gap_verify(void)
         return CGAP_NO_FLASH;
     if (len == 0xFFFFFFFFu || len > CGAP_SIZE - CGAP_HDR)
         return CGAP_UNPATCHED;
-    if (cgap_rd32(p) != 0x50474E43u)
-        return CGAP_NO_HEADER;
+    if (cgap_rd32(p) != 0x50474E43u || cgap_rd32(p + 4) != (1u | CGAP_HDR << 16) || cgap_rd32(p + 8) != CGAP_LOAD)
+        return CGAP_NO_HEADER;                            /* "CNGP", version 1, a 64-byte header, linked at 0x0208F040 */
     if (cgap_rd32(p + 12) != len)
         return CGAP_LENGTH;
     if (cgap_rd32(p + 16) != crc || st_crc32(p + CGAP_HDR, len) != crc)
@@ -73,23 +76,29 @@ UI_SMALL static int ed_cgap_handle(uint32_t cmd, const uint8_t *a, uint32_t na)
 #if FELUCCA_CANON_GAP
     case ED_CGAP_BEGIN: {
         uint32_t took;
-        canon_live = 0;                                   /* nothing runs from the gap from now on */
+        fm1_irq_off();
+        canon_live = 0;                                   /* nothing runs from the gap from now on, and the audio ISR */
+        ct_klive = 0;                                     /* stops playing the CHORD track's key table (seq.c key_down) */
+        ct_aud_keys = 0;
+        fm1_irq_on();
         canon_gap_state = CGAP_OPEN;
         ui.force = 1;
-        for (i = 0; i < CGAP_SIZE && !rc; i += 0x1000u)
+        for (i = 0; i < CGAP_SIZE && !rc; i += 0x1000u) {
             if (!flash_ok || fl_erase4k_quiet(CGAP_OFF + i, &took))
                 rc = 2;
+            fm1_wdt_feed();                               /* (as ed_smp_erase: four sectors in a row) */
+        }
         canon_gap_open = !rc;
         ed_b(rc);
         break;
     }
     case ED_CGAP_WRITE: {
-        uint32_t off, len;
-        if (na < 4u)
-            return 0;
-        off = (uint32_t)a[0] | (uint32_t)a[1] << 7 | (uint32_t)a[2] << 14;
-        len = ed_unpack7(a + 3, na - 3u, ed_smp_buf, 256u);
-        if ((off & 0xFFu) || !len || off >= CGAP_SIZE || len > CGAP_SIZE - off)
+        uint32_t off = 0, len = 0;
+        if (na >= 4u) {                                   /* (shorter: refused below, never SLOOP's own commands) */
+            off = (uint32_t)a[0] | (uint32_t)a[1] << 7 | (uint32_t)a[2] << 14;
+            len = ed_unpack7(a + 3, na - 3u, ed_smp_buf, 257u);   /* (257: more than one page is refused, not cut) */
+        }
+        if (na < 4u || (off & 0xFFu) || !len || len > 256u || off >= CGAP_SIZE || len > CGAP_SIZE - off)
             rc = 1;
         else if (!canon_gap_open)
             rc = 4;                                       /* CGAP_BEGIN first */
@@ -103,6 +112,7 @@ UI_SMALL static int ed_cgap_handle(uint32_t cmd, const uint8_t *a, uint32_t na)
     }
     case ED_CGAP_END:
         canon_gap_open = 0;
+        fl_inval(CGAP_OFF, CGAP_SIZE);                    /* (the XIP cache: the gap as written, not as it was) */
         canon_gap_state = (uint8_t)canon_gap_verify();
         canon_live = canon_gap_state == CGAP_OK;
         ui.force = 1;

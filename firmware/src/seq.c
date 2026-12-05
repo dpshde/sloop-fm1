@@ -1603,8 +1603,8 @@ static uint32_t arp_list(const track_t *t, uint32_t *list, uint32_t *cnt)
             list[n++] = x;
     }
 #if FELUCCA_CANON
-    if (!n && t == &trk[0] && song.playing && t->seq_n > 0u) {
-        /* Canon CHORD track: feed active bar's chord tones into the arpeggiator */
+    if (!n && t == &trk[0] && canon_live && song.playing && t->seq_n > 0u) {
+        /* Canon CHORD track: feed active bar's chord tones into the arpeggiator (no gap: SLOOP's arp, CANON-GAP.md) */
         for (i = 0; i < t->seq_n && i < 4u; i++) {
             uint32_t x = t->seq_notes[i];
             last = x;
@@ -1751,7 +1751,7 @@ static void arp_tick(track_t *t, uint32_t adv)
         return;
 #else /* FELUCCA_CANON */
     {
-        uint32_t seq_arp = (t == &trk[0] && song.playing && t->seq_n > 0u);
+        uint32_t seq_arp = (t == &trk[0] && canon_live && song.playing && t->seq_n > 0u);
         if (!t->p[P_AMODE] || (!t->nheld && !seq_arp)) {
             if (!t->nheld && !seq_arp && t->arp_note)
                 arp_end(t);
@@ -1878,11 +1878,10 @@ static uint32_t mi_trk_held[NTRK][4];
 static volatile uint8_t ch_last_root, ch_last_part, ch_last_n, ch_last_seq;   /* the chord a key played last in a chord */
 static volatile uint16_t ch_last_pcs;              /* mode: its root, track, notes, pitch classes; seq: bumped by each
                                                     * (ui_input shows it, ui_layers' KEY page keeps it) */
-/* the chord played last on the selected track, in a chord mode: "D-7 II-7" (the screen's names); 0 and "" when
+/* the chord played last on the selected track, in a chord mode: "Dm7 ii7" (the screen's names, canon_harm.c cn_qual); 0 and "" when
  * there is none -- a drum track, no chord mode, or the track another one played it on (the headers draw it, kept) */
 static uint32_t ch_last_tag(char *b, uint32_t sz)
 {
-    char rn[12];
     track_t *t = &trk[song.sel % NTRK];
     uint8_t r, n, part;
     uint16_t pcs;
@@ -1890,12 +1889,9 @@ static uint32_t ch_last_tag(char *b, uint32_t sz)
     r = ch_last_root, n = ch_last_n, part = ch_last_part, pcs = ch_last_pcs;
     fm1_irq_on();
     b[0] = 0;
-    if (!n || part != song.sel || is_drum(t) || !t->p[P_CHORD])
-        return 0;
-    cn_chord_name(r, pcs, 1, b, sz);
-    cn_roman(cn_pc(t->p[P_ROOT]), r, pcs, 1, rn, sizeof rn);
-    cn_cat(b, " ", sz);
-    cn_cat(b, rn, sz);
+    if (!canon_live || !n || part != song.sel || is_drum(t) || !t->p[P_CHORD])
+        return 0;               /* (no Canon gap: SLOOP's header, no tag) */
+    cn_tag(t, r, pcs, " ", b, sz);
     return str_len(b);
 }
 static volatile uint8_t chord_mono_hint;           /* a chord-mode key played on a sound that is not POLY (MONO, LEGATO,
@@ -2407,7 +2403,7 @@ static void key_down(uint32_t k)
         if (t->p[P_CHORD]) {
             kb_n[k] = (uint8_t)chord_play_notes(t, n, chord_mods(), kb_nt[k]);   /* (the modifiers held, voiced) */
 #else /* FELUCCA_CANON */
-        if (sel == 0u && ct_klive) {          /* the Canon CHORD track (canon_track.c): Canon's pick for this root,
+        if (sel == 0u && ct_klive && canon_live) {          /* the Canon CHORD track (canon_track.c): Canon's pick for this root,
                                                      * in the focused bar's context, on screen while the key is held */
             kb_n[k] = (uint8_t)canon_key_chord(k, n, kb_nt[k]);
         } else if (t->p[P_CHORD]) {
@@ -2858,7 +2854,7 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
                 seq_out_on(t, s->note[i], step_vel(s, i));   /* (a slide into the same note: one MIDI note) */
         }
 #else /* FELUCCA_CANON */
-    if (!(t == &trk[0] && t->p[P_AMODE])) {
+    if (!(t == &trk[0] && t->p[P_AMODE] && canon_live)) {   /* (the CHORD track's bars through its arp: Canon only) */
         for (i = 0; i < s->n; i++)
             if (!((skip >> i) & 1u)) {
                 if (slide_in)

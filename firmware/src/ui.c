@@ -581,8 +581,19 @@ UI_SMALL static void go_home(void)
 /* the parts' sounds at power-on (engine, preset): bass, pad, lead */
 static const uint8_t TRK_DEF[NPART][2] = {{0, 0}, {1, 0}, {4, 5}};   /* ANALOG 808 BOOM, DIGITAL RHODES, SAMPLE LOFI FLUTE */
 #else /* FELUCCA_CANON */
-/* the parts' sounds at power-on (engine, preset): chord (Rhodes), bass (808), lead (Flute) */
-static const uint8_t TRK_DEF[NPART][2] = {{1, 0}, {0, 0}, {4, 5}};   /* DIGITAL RHODES, ANALOG 808 BOOM, SAMPLE LOFI FLUTE */
+/* the parts' sounds at power-on (engine, preset): SLOOP's bass, pad, lead; with the Canon gap live, Track 1 is the
+ * CHORD track: chord (Rhodes), bass (808), lead (Flute). Without it the FM-1 is SLOOP 2.8.5 (CANON-GAP.md): the gap is
+ * checked here first, at power-on (persist_boot has read the flash id by then) */
+static const uint8_t TRK_DEF_SLOOP[NPART][2] = {{0, 0}, {1, 0}, {4, 5}};   /* ANALOG 808 BOOM, DIGITAL RHODES, SAMPLE LOFI FLUTE */
+static const uint8_t TRK_DEF_CANON[NPART][2] = {{1, 0}, {0, 0}, {4, 5}};   /* DIGITAL RHODES, ANALOG 808 BOOM, SAMPLE LOFI FLUTE */
+static const uint8_t (*canon_trk_def(void))[2]
+{
+#if FELUCCA_CANON_GAP
+    canon_gap_boot();                         /* (once; canon_gap.c) */
+#endif
+    return canon_live ? TRK_DEF_CANON : TRK_DEF_SLOOP;
+}
+#define TRK_DEF (canon_trk_def())
 #endif /* FELUCCA_CANON */
 UI_SMALL static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? TRK_DEF[i][0] : 0u; }
 

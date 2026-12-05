@@ -5,7 +5,7 @@
    without the commands or a gap for another build is refused, a gap already there is not written again. */
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { canonGapWrite, cgapPack7 } from "../web/canon_gap.js";
+import { canonGapWrite, cgapPack7, cgapFind } from "../web/canon_gap.js";
 
 let failed = 0;
 const ok = (c, what) => { console.log(`${what.padEnd(70)} ${c ? "ok" : "FAIL"}`); if (!c) failed++; };
@@ -21,9 +21,9 @@ function makeGap(n, seed = 7) {
   return g;
 }
 /* the FM-1: canon_gap.c on a flash; `want` = the length / CRC the firmware was patched with */
-function device({ want, canon = true, name = "SLOOP FM-1" }) {
+function device({ want, canon = true, name = "SLOOP FM-1", state }) {
   const nor = new Uint8Array(0x100000).fill(0xEE), st = { live: 0, open: 0, state: 0, writes: [], erases: [] };
-  const input = { name, onmidimessage: null };
+  const input = { name, state, onmidimessage: null, opened: 0, async open() { await new Promise((r) => setTimeout(r, 5)); this.opened = 1; } };
   const verify = () => {
     const g = nor.subarray(0x93000), v = new DataView(g.buffer, g.byteOffset);
     if (v.getUint32(0, true) !== 0x50474E43) return 3;
@@ -32,8 +32,9 @@ function device({ want, canon = true, name = "SLOOP FM-1" }) {
     return 1;
   };
   const answer = (cmd, p) => setTimeout(() => input.onmidimessage && input.onmidimessage({ data: Uint8Array.from([0xF0, 0x7D, 0x46, 0x4C, cmd, ...p, 0xF7]) }), 1);
-  const output = { name, send(d) {
+  const output = { name, state, opened: 0, async open() { await new Promise((r) => setTimeout(r, 5)); this.opened = 1; }, send(d) {
     const cmd = d[4], a = d.slice(5, -1);
+    if (!this.opened || !input.opened) return;           /* (WebMIDI: a port not yet open drops the frame) */
     if (!canon || cmd < 96 || cmd > 99) return;          /* (upstream SLOOP: no answer) */
     if (cmd === 96) { const c = want.crc; answer(96, [st.state, st.live, want.len & 127, (want.len >> 7) & 127, (want.len >> 14) & 127,
       c & 127, (c >>> 7) & 127, (c >>> 14) & 127, (c >>> 21) & 127, (c >>> 28) & 127]); }
@@ -66,7 +67,7 @@ const want = { len: 16224, crc: new DataView(gap.buffer).getUint32(16, true) };
 }
 {
   const d = device({ want, canon: false });
-  let e = null; try { await canonGapWrite(d.midi, gap, () => {}, { timeout: 50 }); } catch (x) { e = x; }
+  let e = null; try { await canonGapWrite(d.midi, gap, () => {}, { timeout: 50, wait: 120, poll: 20 }); } catch (x) { e = x; }
   ok(e && e.code === "noreply" && !d.st.erases.length, "upstream SLOOP on the FM-1 (no answer): refused, nothing written");
 }
 {
@@ -76,8 +77,34 @@ const want = { len: 16224, crc: new DataView(gap.buffer).getUint32(16, true) };
 }
 {
   const d = device({ want, name: "ota-FM-1_900" });
-  let e = null; try { await canonGapWrite(d.midi, gap, () => {}, { timeout: 50 }); } catch (x) { e = x; }
+  let e = null; try { await canonGapWrite(d.midi, gap, () => {}, { timeout: 50, wait: 120, poll: 20 }); } catch (x) { e = x; }
   ok(e && e.code === "noport", "the update loader's port is never used");
+}
+{ /* found by handshake (INFO, cmd 96), not by name: a renamed port, a silent other synth, a disconnected port */
+  const d = device({ want, name: "USB MIDI Device" });
+  const other = { name: "Other Synth", onmidimessage: null, sent: 0, send() { this.sent++; } };
+  const gone = { name: "SLOOP FM-1", state: "disconnected", onmidimessage: null, sent: 0, send() { this.sent++; } };
+  const midi = { inputs: new Map([["x", other], ["g", gone], ["i", d.midi.inputs.get("i")]]),
+                 outputs: new Map([["x", other], ["g", gone], ["o", d.midi.outputs.get("o")]]) };
+  const r = await canonGapWrite(midi, gap, () => {}, { timeout: 200, probe: 40, wait: 2000, poll: 20 });
+  ok(r.written && d.st.live === 1, "a renamed FM-1 port: found by handshake, the gap written");
+  ok(gone.sent === 0, "a disconnected port: never asked");
+  ok(d.midi.inputs.get("i").opened && d.midi.outputs.get("o").opened, "the ports opened (awaited) before the handshake");
+  ok(other.onmidimessage === null && d.midi.inputs.get("i").onmidimessage === null, "every port's handler put back");
+}
+{ /* the FM-1 back only after a while (the restart after an update): polled until it answers */
+  const d = device({ want });
+  const midi = { inputs: new Map(), outputs: new Map() };
+  setTimeout(() => { midi.inputs.set("i", d.midi.inputs.get("i")); midi.outputs.set("o", d.midi.outputs.get("o")); }, 150);
+  const t0 = Date.now();
+  const f = await cgapFind(midi, { probe: 40, wait: 3000, poll: 20 });
+  ok(f.info[0] === 0 && Date.now() - t0 >= 140, "a port that appears late (the reboot): waited for, then found");
+}
+{ /* nothing answers in time: noport, after the wait */
+  const midi = { inputs: new Map(), outputs: new Map() };
+  const t0 = Date.now();
+  let e = null; try { await cgapFind(midi, { probe: 20, wait: 100, poll: 20 }); } catch (x) { e = x; }
+  ok(e && e.code === "noport" && Date.now() - t0 >= 90, "no FM-1 within the wait: noport");
 }
 ok(JSON.stringify(unpack7(cgapPack7(Uint8Array.from([0, 127, 128, 255, 1, 2, 3, 200, 9])))) === JSON.stringify([0, 127, 128, 255, 1, 2, 3, 200, 9]), "pack7 round trip");
 
@@ -92,6 +119,8 @@ print(C.inject(open("docs/webapp/installer/index.html").read(), bytes(range(256)
   ok(/await up\.install\(image, meta\.product, step\);\n\s*await canonGap\(midi\);/.test(page) && /"gap": "\.\/canon_gap\.bin"/.test(page),
     "installer: the gap step runs after Install, meta names canon_gap.bin");
   ok(page.includes("0xE0000000") && page.includes("0xF0000000"), "installer: the update protocol itself unchanged");
+  ok(/if \(resumed\) await canonGap\(midi\);/.test(page) && /\{ wait: 60000 \}/.test(page) && !/setTimeout\(res, 1500\)/.test(page),
+    "installer: a resumed install runs the gap step too, which waits (polls) for the FM-1 to come back");
 }
 console.log(failed ? `canon gap web: ${failed} FAILED` : "canon gap web: all ok");
 process.exit(failed ? 1 : 0);

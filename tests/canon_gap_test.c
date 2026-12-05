@@ -8,7 +8,7 @@
 #define FELUCCA_CANON_GAP 1
 #define CANON_GAP_WANT_CONST
 #define FL_XIP(off) ((uintptr_t)nor + (off))
-#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, 0x93000u, 0x97000u))
+#include "../firmware/src/canon_flash.h"   /* the firmware's own FL_RANGE_OK (felucca.c), not a copy */
 #include "editor_host.c"
 
 static int fails;
@@ -54,6 +54,7 @@ static uint32_t make_gap(uint32_t len)
     memcpy(gap, "CNGP", 4);
     gap[4] = 1, gap[5] = 0, gap[6] = CGAP_HDR, gap[7] = 0;
     for (i = 0; i < 4u; i++) {
+        gap[8 + i] = (uint8_t)(CGAP_LOAD >> (8u * i));  /* where its code is linked (build.py) */
         gap[12 + i] = (uint8_t)(len >> (8u * i));
         gap[16 + i] = (uint8_t)(crc >> (8u * i));
     }
@@ -83,6 +84,8 @@ int main(void)
     before_lo = nor[0x92FFFu], before_hi = nor[0x97000u];
 
     total = make_gap(9000u);
+    canon_gap_state = CGAP_UNCHECKED;                          /* (harness_init's defaults asked before flash_ok: ui.c
+                                                                * canon_trk_def; the device reads the flash id first) */
     canon_gap_boot();
     check(canon_gap_state == CGAP_NO_HEADER && !canon_live, "boot, the gap blank: closed (no header)");
     check(!canon_trk_active() && !canon_trk_handle_input(&(uint32_t){0}), "closed: the CHORD track entry points do nothing");
@@ -112,6 +115,34 @@ int main(void)
     r = reply(ED_CGAP_END, 0, 0);
     check(r && r[0] == CGAP_NO_HEADER && !canon_live, "END on an erased gap: closed");
 
+    {   /* short and long WRITEs: refused, never cut or run as another command (ed_unpack7) */
+        uint8_t a[400], *q;
+        reply(ED_CGAP_BEGIN, 0, 0);
+        a[0] = a[1] = a[2] = 0;
+        q = reply(ED_CGAP_WRITE, a, 3u);
+        check(q && q[3] == 1u, "WRITE with no data (under 4 bytes): refused (1)");
+        q = reply(ED_CGAP_WRITE, a, 2u);
+        check(q && q[3] == 1u, "WRITE of 2 bytes (no offset): refused (1)");
+        check(write_at(0, gap, 257) == 1u, "WRITE of 257 bytes: refused (1), not cut to 256");
+        check(write_at(0, gap, 256) == 0u, "WRITE of 256 bytes: written");
+    }
+    {   /* the header's version, size and load address checked (CGAP_NO_HEADER) */
+        static const uint32_t AT[3] = {4, 6, 8};
+        uint32_t j;
+        for (j = 0; j < 3u; j++) {
+            gap[AT[j]] ^= 1u;
+            upload(total);
+            check(canon_gap_state == CGAP_NO_HEADER && !canon_live,
+                  j == 0 ? "a gap of another header version: closed (no header)" :
+                  j == 1 ? "a gap with another header size: closed (no header)" :
+                           "a gap linked elsewhere (load address): closed (no header)");
+            gap[AT[j]] ^= 1u;
+        }
+    }
+    check(upload(total), "uploaded again: open");
+    ct_klive = 1, ct_aud_keys = 1;
+    reply(ED_CGAP_BEGIN, 0, 0);
+    check(!canon_live && !ct_klive && !ct_aud_keys, "BEGIN: closed, the CHORD track's live keys cleared (no stale chord)");
     check(upload(total), "uploaded again: open");
     gap[CGAP_HDR + 100] ^= 1u;                                 /* one wrong bit in what was sent */
     reply(ED_CGAP_BEGIN, 0, 0);

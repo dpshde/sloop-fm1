@@ -551,7 +551,7 @@ UI_SMALL static void layer_knobs(uint32_t layer)
 #if !FELUCCA_CANON
                     t->p[P_CHORD] = (int16_t)clamp(t->p[P_CHORD] + s, 0, 5);
 #else /* FELUCCA_CANON */
-                    t->p[P_CHORD] = (int16_t)clamp(t->p[P_CHORD] + s, 0, (int32_t)(sizeof N_CHORD / sizeof N_CHORD[0]) - 1);
+                    t->p[P_CHORD] = (int16_t)clamp(t->p[P_CHORD] + s, 0, canon_live ? (int32_t)(sizeof N_CHORD / sizeof N_CHORD[0]) - 1 : 5);
 #endif /* FELUCCA_CANON */
             } else if (k == 1u) {
                 uint32_t i;
@@ -927,17 +927,14 @@ UI_SMALL static void layer_screen_draw(void)
         str_cpy(sub + str_len(sub), " ", 2);
         te_lower(sub + str_len(sub), N_SCALE[clamp(trk[0].p[P_SCALE], 0, NSCALES - 1)], 8);
 #if FELUCCA_CANON
-        if (ch_last_n && ch_last_part == sel && !is_drum(t) && t->p[P_CHORD]) {   /* the chord played last on it */
-            char nm[12], rn[12];
-            cn_chord_name(ch_last_root, ch_last_pcs, 1, nm, sizeof nm);
-            cn_roman(root, ch_last_root, ch_last_pcs, 1, rn, sizeof rn);
-            str_cpy(sub, N_NOTE[root], sizeof sub);       /* "C MAJ  D-7 II-7" (no "key:" then: the room) */
+        if (canon_live && ch_last_n && ch_last_part == sel && !is_drum(t) && t->p[P_CHORD]) {   /* the chord played last */
+            char tg[24];
+            cn_tag(t, ch_last_root, ch_last_pcs, " ", tg, sizeof tg);
+            str_cpy(sub, N_NOTE[root], sizeof sub);       /* "C MAJ  Dm7 ii7" (no "key:" then: the room) */
             str_cpy(sub + str_len(sub), " ", 2);
             te_lower(sub + str_len(sub), N_SCALE[clamp(trk[0].p[P_SCALE], 0, NSCALES - 1)], 8);
             cn_cat(sub, "  ", sizeof sub);
-            cn_cat(sub, nm, sizeof sub);
-            cn_cat(sub, " ", sizeof sub);
-            cn_cat(sub, rn, sizeof sub);
+            cn_cat(sub, tg, sizeof sub);
         }
 #endif /* FELUCCA_CANON */
         for (i = 0; i < 16u; i++) {
@@ -959,14 +956,21 @@ UI_SMALL static void layer_screen_draw(void)
                 uint16_t lp = 0;
                 if (n != KB_SILENT && (m = chord_key_notes_ui(t, n, chord_mods(), c, &lr, &lp, &lb)) != 0u) {
                     pc = lr;                     /* the chord's root (CANON TOP's lowest note is not it) */
-                    if (t->p[P_CHORD] >= CANON_ROOT) {   /* the model's chord ("Am", "Dm7", "Fmaj7") */
+                    if (t->p[P_CHORD] >= CANON_ROOT && canon_live) {   /* the model's chord ("Am", "Dm7", "FMAJ7") */
                         uint32_t b = lb;         /* a suggestion: the strip, Safe grey / Color yellow / Bold white */
-                        cn_chord_name(pc, lp, 1, tl[i].lab, 8);   /* (the screen's capitals: "D-7") */
+                        cn_chord_name(pc, lp, 1, tl[i].lab, 8);   /* (Canon's theory, canon_harm.c cn_qual) */
                         tl[i].top = b == 0u ? TE_G4 : b == 1u ? TE_COL[2] : b == 2u ? C_WHITE : 0u;
-                    } else {                     /* the legacy shapes: the label carries m / 5 */
+                    } else if (canon_live) {     /* the legacy shapes, named by Canon's theory from their notes */
+                        uint16_t np = 0;         /* (the 9TH shape on D in C: Dm9) */
+                        uint32_t j;
+                        for (j = 0; j < m; j++)
+                            np |= (uint16_t)(1u << (c[j] % 12u));
+                        cn_chord_name(pc, np, 1, tl[i].lab, 8);
+                    } else {                     /* no Canon gap: SLOOP's labels, the root with m / 5 (CANON and CN
+                                                  * TOP play the POWER shape then: seq.c chord_notes clamps to it) */
                         uint32_t third = m > 1u ? (uint32_t)(c[1] - c[0]) : 4u;
                         str_cpy(tl[i].lab, N_NOTE[pc], 8);
-                        if (t->p[P_CHORD] == 5)
+                        if (t->p[P_CHORD] >= 5)
                             str_cpy(tl[i].lab + str_len(tl[i].lab), "5", 2);
                         else if (third == 3u)
                             str_cpy(tl[i].lab + str_len(tl[i].lab), "m", 2);

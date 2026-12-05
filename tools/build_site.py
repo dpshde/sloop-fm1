@@ -230,13 +230,19 @@ def check_live(base):
     body, _ = fetch(f"{base}/felucca.fwsc")
     if hashlib.sha256(body).hexdigest() != want["sha256"]:
         die("live felucca.fwsc does not match the staged package")
+    gap = SITE / "canon_gap.bin"                    # the Canon build's page: the gap it sends must be the staged one
+    if gap.is_file():
+        body, _ = fetch(f"{base}/canon_gap.bin")
+        if body != gap.read_bytes():
+            die("live canon_gap.bin does not match build/site/canon_gap.bin")
     page, headers = fetch(f"{base}/")
     if page != (SITE / "index.html").read_bytes():
         die("live index.html differs from build/site/index.html")
     for h in ("Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options"):
         if not headers.get(h):
             die(f"live page is missing the {h} header (_headers not applied)")
-    print(f"live site OK: {base} serves {want['version']} sha256 {want['sha256'][:16]}... ({want['commit'][:12]})")
+    print(f"live site OK: {base} serves {want['version']} sha256 {want['sha256'][:16]}... ({want['commit'][:12]})"
+          + (", canon_gap.bin matches" if gap.is_file() else ""))
 
 
 def main():

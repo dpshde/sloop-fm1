@@ -85,7 +85,9 @@ static void settings_save(void) {}
 #include "../firmware/src/ui_draw.c"
 #include "../firmware/src/ui_vis.c"
 #include "../firmware/src/ui_layers.c"
+#if FELUCCA_CANON
 #include "../firmware/src/canon_track.c"   /* (as felucca.c: the Track 1 Canon CHORD track, before ui_input.c) */
+#endif
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/splash.c"

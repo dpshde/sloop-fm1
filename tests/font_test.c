@@ -6,8 +6,12 @@
  * 4-bit format (anti-aliased fonts); the advance and bitmap widths (text_w: the layout of 2.5, unchanged); the data
  * size. Exit status: the number of failed checks. */
 #include <stdint.h>
+#if !FELUCCA_CANON
+#define FONT_S_HASH 0x1c34aa9cu         /* Terminus Bold, capitals (2.6) */
+#else /* FELUCCA_CANON */
 #define FONT_S_HASH 0x164afaf7u         /* Terminus Bold, capitals (2.6); + the flat sign (127) and the Canon
                                          * track's lower-case b, m, i, v, a, j, s, u, d, oslash (0x80..0x89, gen_font.py) */
+#endif /* FELUCCA_CANON */
 #define FONT_L_HASH 0x730ceccbu
 #define FONT_W_HASH 0x6840d800u         /* the widths of 2.5 (the regular font's): the same */
 #include <stdio.h>
@@ -96,6 +100,7 @@ int main(int argc, char **argv)
             n++;
         }
         check(got && n == 191u && wrong == 0, "every character 32..255: the Terminus Bold pixels of its capital (ter-u16b.bdf)");
+#if FELUCCA_CANON
         {   /* unused C1 slots: real lower-case (roman suffixes), not folded capitals */
             static const char LC[] = "bmivajsud" "\xf8";
             uint32_t i, wrong_lc = 0;
@@ -113,6 +118,7 @@ int main(int argc, char **argv)
             }
             check(got && wrong_lc == 0, "C1 0x80..0x89 draw Terminus lower-case b,m,i,v,a,j,s,u,d and oslash (roman suffixes)");
         }
+#endif /* FELUCCA_CANON */
         cv_begin(240, 16, 0); cv_text(0, 0, &FONT_S, "kick snare h\xfcgelton", 0xFFFFu); x = hash_cv(1u);
         cv_begin(240, 16, 0); cv_text(0, 0, &FONT_S, "KICK SNARE H\xdcGELTON", 0xFFFFu);
         check(x == hash_cv(1u) && text_w(&FONT_S, "kick") == text_w(&FONT_S, "KICK"), "lower case shows as capitals, in the same place");

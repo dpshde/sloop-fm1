@@ -86,7 +86,9 @@ static void settings_save(void) {}
 #include "../firmware/src/ui_draw.c"
 #include "../firmware/src/ui_vis.c"
 #include "../firmware/src/ui_layers.c"
+#if FELUCCA_CANON
 #include "../firmware/src/canon_track.c"   /* (as felucca.c: the Track 1 Canon CHORD track, before ui_input.c) */
+#endif
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/splash.c"
@@ -150,7 +152,9 @@ int main(int argc, char **argv)
 {
     uint32_t i;
     outdir = argc > 1 ? argv[1] : "build/host";
+#if FELUCCA_CANON
     ct_off = 1;                                       /* (SLOOP's own Track 1; the Canon track's check turns it on) */
+#endif
     {   /* the preset list by kind (ui.c BANK): every factory preset of every engine once, every name found */
         uint32_t e, k, n, hits;
         bank_resolve();
@@ -282,6 +286,7 @@ int main(int argc, char **argv)
         song.sel = was_sel;
         check(ok, "FX, EDIT, ARP, SEQ, SEL, GLO, SAVE pressed 0.6 s untouched: what a tap opens; held 1.3 s: no page");
     }
+#if FELUCCA_CANON
     {   /* the Canon CHORD track (Track 1 on HOME): EDIT tapped opens the Chord Sculptor, tapped again closes it; a
          * double tap is SLOOP's EDIT (its pages); SEL tapped lists the suggestions, tapped again closes them */
         uint8_t was_sel = song.sel;
@@ -359,10 +364,12 @@ int main(int argc, char **argv)
             ct_bar_t d, f;
             char nd[16], nf[16];
             uint32_t l;
-            ct.key_root = 0;
+            uint8_t sc = ct.scale;
+            ct.key_root = 0; ct.scale = CT_SCALE_MAJ;            /* (C major: Bb is borrowed) */
             d.root = 11; d.quality = CT_Q_DIM; d.ext = 0; d.inv = 0;
             f.root = 10; f.quality = CT_Q_MAJ; f.ext = 0; f.inv = 0;
             ct_bar_roman(&d, nd, sizeof nd); ct_bar_roman(&f, nf, sizeof nf);
+            ct.scale = sc;
             l = (uint32_t)strlen(nd);
             check(l >= 2u && (unsigned char)nd[l - 1u] == 0xb0u && strcmp(nd, nf) != 0 && strlen(nf) == 4u,
                   "Canon: B diminished in C is vii-dim (lower case, degree sign); Bb major is bVII, not the same numeral");
@@ -494,6 +501,7 @@ int main(int argc, char **argv)
         trk[0] = keep0;
         check(ok, "Canon OPTIONS: KNOB 1/2 open the overlay and write the bar live, auto-hide, SEL dismisses, highlight on the current chord");
     }
+#endif /* FELUCCA_CANON */
     go_home(); frame();
     press(B_FX); frames(24); check(ui.layer == LY_FX && punch.hold, "FX held: the punch layer shows");   /* (2.8.3: after 0.35 s) */
     check(keys_guide() == (1u << key_of_white(0) | 1u << key_of_white(4) | 1u << key_of_white(8) | 1u << key_of_white(12)),
@@ -981,6 +989,7 @@ int main(int argc, char **argv)
         check((keys_lit() & (1u << 7)) == 0, "NOTES on: the release turns the key off");
         trk[0].v[0].active = 0;
         check((lights_word() >> 8 & 1u) == 1u, "NOTES: saved with the light settings");
+#if FELUCCA_CANON
         {   /* the SEL page in the two CANON modes: every key labelled from the model (canon_harm.c),
              * the deck's suggestions striped; the draw itself must stay in bounds (ASan / UBSan) */
             track_t *t = &trk[0];
@@ -1017,6 +1026,7 @@ int main(int argc, char **argv)
             t->p[P_CHORD] = ch; t->p[P_SCALE] = sc; t->p[P_ROOT] = rt; t->p[P_QUANT] = qu;
             pen_n = 0;                                          /* (the chords played here are not the SEQ pen later) */
         }
+#endif /* FELUCCA_CANON */
         ui.menu = 1; ui.menu_sel = MI_USB; ui.force = 1; frame(); ppm("menu-usb");
         usb_full = 0;
         encs[panel.enc[EN_K1 + mi_row(ui.menu_sel)]] = 1; frame();

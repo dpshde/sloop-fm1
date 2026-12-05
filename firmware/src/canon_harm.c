@@ -191,90 +191,182 @@ static uint16_t cn_pcs_of(uint32_t root, uint32_t qi)
     return (uint16_t)m;
 }
 
-/* chord names, from the pitch classes above the root: txt as text has it ("Dm7", the simulator), scr for the
- * FM-1's screen, whose font has capitals only ("D-7": a minus for minor, MA7 for major seventh, the degree sign
- * for diminished, O-slash for half-diminished), rn after a roman numeral (its case already says minor);
- * minor: the numeral in lower case (text only) */
-typedef struct { uint16_t rel; const char *txt, *scr, *rn; uint8_t minor; } cn_qname_t;
-static const cn_qname_t CN_QN[] = {
-    {0x0091, "", "", "", 0},          {0x0089, "m", "-", "", 1},          {0x0491, "7", "7", "7", 0},
-    {0x0489, "m7", "-7", "7", 1},     {0x0891, "maj7", "MA7", "maj7", 0}, {0x00A1, "sus4", "SUS4", "sus4", 0},
-    {0x0049, "dim", "\xb0", "\xb0", 1}, {0x0111, "aug", "+", "+", 0},     {0x0495, "9", "9", "9", 0},
-    {0x048D, "m9", "-9", "9", 1},     {0x0291, "6", "6", "6", 0},         {0x0095, "add9", "ADD9", "add9", 0},
-    {0x0449, "m7b5", "\xd8" "7", "\xf8" "7", 1}, {0x0085, "sus2", "SUS2", "sus2", 0}, {0x0289, "m6", "-6", "6", 1},
-};
-static const cn_qname_t *cn_qname(uint32_t root, uint16_t pcs)
-{
-    uint32_t i, rel = 0, pc;
-    for (pc = 0; pc < 12u; pc++)
-        if ((pcs >> pc) & 1u)
-            rel |= 1u << ((pc + 12u - root) % 12u);
-    for (i = 0; i < sizeof CN_QN / sizeof CN_QN[0]; i++)
-        if (CN_QN[i].rel == rel)
-            return &CN_QN[i];
-    return 0;                                /* none of these: the root's name alone */
-}
+/* ---- Canon's theory: every chord name and roman numeral on the device comes from here (canon_harm.c's SEL labels,
+ * the header's chord tag, the CHORD track's Spine, canon_track.c). A port of github.com/dps-studios/canon
+ * engine/theory (vocab.rs's chord types, symbols.rs, numeral.rs figure(), keyspell.rs letter_degree_in_key). The chord
+ * is read from its pitch classes, never looked up: the third says major (4) / minor (3) / sus (none: 5 sus4, 2 sus2,
+ * the fifth alone a power chord); a minor third on a flat fifth is diminished (with a 6th a dim7, a b7 half-
+ * diminished), a major third on a sharp fifth augmented; then the seventh (b7 "7", 7 "maj7") with the highest natural
+ * extension over it (9 11 13; with no seventh 6, 6/9, add9, add11), then the alterations (b5 #5 b9 #9 #11 b13). The
+ * numeral's case says the third (lower case: minor, diminished), its figure the rest without the minor m:
+ * Dm9 ii9, Bm7b5 viiø7, Bdim7 vii°7, Cm(maj7) imaj7 (the FM-1's spelling of Canon's i(maj7)), Eaug III+. */
+enum { CNQ_SCR = 1, CNQ_RN = 2 };       /* the FM-1's screen (else ASCII text); a numeral's figure (else a chord symbol) */
+#define CN_b "\x80"                     /* the screen's lower-case slots (gen_font.py 0x80..0x89; canon_track.c CT_*) */
+#define CN_m "\x81"
 static void cn_cat(char *o, const char *s, uint32_t sz)
 {
     uint32_t n = str_len(o);
     if (n < sz)
         str_cpy(o + n, s, sz - n);
 }
+/* the chord on a root, rel its pitch classes above it (bit 0 the root): its symbol ("m7"; scr "m7" with the lower-
+ * case m, "MAJ7", "\xb0" "7") or with CNQ_RN its numeral's figure ("7"; half-diminished scr "\x89" "7", text "/o7",
+ * diminished text "o") into o; 1 when the third is minor (the numeral in lower case). Built as tokens of CNQ_TOK. */
+static const char CNQ_TOK[] = "maj\0" "13\0" "11\0" "9\0" "7\0" "6\0" "/9\0" "5\0" "add9\0" "add11\0" "sus4\0" "sus2\0"
+                              "b5\0" "#5\0" "b9\0" "#9\0" "#11\0" "b13\0" "%\0" "o\0" "+\0" "(\0" ")";
+enum { K_MAJ, K_13, K_11, K_9, K_7, K_6, K_SL9, K_5, K_ADD9, K_ADD11, K_SUS4, K_SUS2,
+       K_B5, K_S5, K_B9, K_S9, K_S11, K_B13, K_HD, K_DIM, K_AUG, K_LP, K_RP };
+/* the alterations, in order: the tone (bit above the root), when (1 with the fifth, 2 without it, 4 a major third) */
+static const uint8_t CNQ_ALT[6][3] = {{6, 2, K_B5}, {8, 2, K_S5}, {1, 0, K_B9}, {3, 4, K_S9}, {6, 1, K_S11}, {8, 1, K_B13}};
+static uint32_t cn_qual(uint32_t rel, uint32_t fl, char *o, uint32_t sz)
+{
+    uint8_t k[12];
+#if FELUCCA_CANON_GAP
+    fl |= CNQ_SCR;                                       /* (the FM-1 names chords on its screen only: no text path) */
+#endif
+    uint32_t t3 = rel & 0x10u ? 4u : rel & 8u ? 3u : 0u, p5 = rel >> 7 & 1u, b7 = rel >> 10 & 1u, m7 = rel >> 11 & 1u,
+             six = rel >> 9 & 1u, s4 = !t3 && (rel & 0x20u), s2 = !t3 && !s4 && (rel & 4u), nine = (rel & 4u) && !s2,
+             eleven = t3 && (rel & 0x20u), minor = t3 == 3u, n = 0, i, j, a;
+    const char *s;
+    if (minor && (rel & 0x40u) && !p5) {                /* diminished: half-diminished viiø7 (symbol m7b5), dim7, dim */
+        if (b7) {
+            if (fl & CNQ_RN)
+                k[n++] = K_HD;
+            k[n++] = K_7;
+            if (!(fl & CNQ_RN))
+                k[n++] = K_B5;
+        } else {
+            minor = 2u;                                  /* (the sign says it: no m) */
+            k[n++] = K_DIM;
+            if (m7 && !six)
+                k[n++] = K_MAJ;
+            if (six | m7)
+                k[n++] = K_7;
+        }
+        rel = 0;                                         /* (no extension, no alteration after it) */
+    } else if (t3 == 4u && (rel & 0x100u) && !p5) {     /* augmented: +, +7, +maj7 */
+        k[n++] = K_AUG;
+        if (m7 && !b7)
+            k[n++] = K_MAJ;
+        if (b7 | m7)
+            k[n++] = K_7;
+        rel = 0;
+    } else if (b7 | m7) {                                /* a seventh: 7, maj7, with its highest extension 9 11 13 */
+        if (!b7)
+            k[n++] = K_MAJ;
+        k[n++] = six ? K_13 : eleven ? K_11 : nine ? K_9 : K_7;
+        nine = eleven = 0;
+    } else if (six) {
+        k[n++] = K_6;                                    /* 6, 6/9 */
+        if (nine)
+            k[n++] = K_SL9;
+        nine = 0;
+    } else if (!t3 && !s4 && !s2 && p5)
+        k[n++] = K_5;                                    /* a power chord */
+    if (rel) {
+        if (nine)
+            k[n++] = K_ADD9;
+        if (eleven)
+            k[n++] = K_ADD11;
+        if (s4 | s2)
+            k[n++] = s4 ? K_SUS4 : K_SUS2;
+        a = n;
+        if (!n)
+            k[n++] = K_LP;                               /* led by an accidental: "(b5)" (Canon's guard), else undone */
+        for (i = 0; i < 6u; i++) {
+            j = CNQ_ALT[i][1];
+            if ((rel >> CNQ_ALT[i][0] & 1u) && (!(j & 1u) || p5) && (!(j & 2u) || !p5) && (!(j & 4u) || t3 == 4u) &&
+                !(i == 1u && (rel & 0x40u)))             /* (b5 and #5 both: the b5) */
+                k[n++] = CNQ_ALT[i][2];
+        }
+        if (!a)
+            n == 1u ? (void)(n = 0) : (void)(k[n++] = K_RP);
+    }
+    o[0] = 0;
+    if (minor == 1u && !(fl & CNQ_RN))
+        cn_cat(o, fl & CNQ_SCR ? CN_m : "m", sz);
+    for (i = 0; i < n; i++) {
+        for (s = CNQ_TOK, j = k[i]; j; j--)
+            while (*s++) {}
+        for (; *s; s++) {
+            char c = *s, b[2] = {c, 0};
+            const char *t = b;
+            if (c == 'o')
+                t = fl & CNQ_SCR ? "\xb0" : fl & CNQ_RN ? "o" : "dim";
+            else if (c == '%')
+                t = fl & CNQ_SCR ? "\x89" : "/o";        /* (Terminus lower-case oslash; ASCII: RomanText's /o) */
+            else if (c == '+' && !(fl & (CNQ_SCR | CNQ_RN)))
+                t = "aug";
+            else if (c >= 'a' && (fl & CNQ_SCR)) {      /* the screen: the lower-case slots (a numeral's figure, a
+                                                         * flat), else capitals ("MAJ7", "SUS4") */
+                for (j = 0; "bmivajsud"[j] && "bmivajsud"[j] != c; j++) {}
+                b[0] = (char)((fl & CNQ_RN) || c == 'b' ? 0x80u + j : (uint32_t)c - 32u);
+            }
+            cn_cat(o, t, sz);
+        }
+    }
+    return minor != 0u;
+}
 
-/* a chord's name: scr 0 "Am", "Dm7", "Fmaj7"; scr 1 (the screen) "A-", "D-7", "FMA7" */
+/* a chord's roman numeral in a key (key: its root pitch class, mask: its scale above it, rel: the chord above its
+ * root). The degree as Canon counts it (keyspell.rs): in a seven-note scale holding the root, its place in the scale
+ * (A harmonic minor's G#: vii); else from Canon's spelling of the key's mode (minor: a minor third in the scale) --
+ * major bII bIII #IV bVI bVII, minor bII #III #IV #VI #VII. scr 0: ASCII ("bVII", "viio7", "vii/o7"); 1 the screen */
+static void cn_numeral(uint32_t key, uint32_t mask, uint32_t root, uint32_t rel, int scr, char *o, uint32_t sz)
+{
+    static const uint8_t REF[2][12] = {{0, 9, 1, 10, 2, 3, 19, 4, 13, 5, 14, 6},   /* degree, +8 flat, +16 sharp */
+                                       {0, 9, 1, 2, 18, 3, 19, 4, 5, 21, 6, 22}};
+    static const char RMN[] = "I\0  II\0 III\0IV\0 V\0  VI\0 VII";
+    char f[24];
+    uint32_t iv = (root + 12u - key % 12u) % 12u, d, lower, i;
+    mask &= 0x0FFFu;
+    d = cn_pop(mask) == 7u && (mask >> iv & 1u) ? cn_pop(mask & ((1u << iv) - 1u)) : REF[(mask & 0x18u) == 8u][iv];
+#if FELUCCA_CANON_GAP
+    scr = 1;                                             /* (as cn_qual) */
+#endif
+    lower = cn_qual(rel, (scr ? CNQ_SCR : 0u) | CNQ_RN, f, sizeof f);
+    o[0] = 0;
+    cn_cat(o, d & 8u ? (scr ? CN_b : "b") : d & 16u ? "#" : "", sz);
+    for (i = (d & 7u) * 4u; RMN[i]; i++) {
+        char c[2] = {RMN[i], 0};
+        if (lower)
+            c[0] = scr ? (char)(c[0] == 'I' ? 0x82 : 0x83) : (char)(c[0] + 32);
+        cn_cat(o, c, sz);
+    }
+    cn_cat(o, f, sz);
+}
+static uint32_t cn_rel(uint32_t root, uint16_t pcs) { return (((uint32_t)pcs << 12 | pcs) >> (root % 12u)) & 0x0FFFu; }
+static uint32_t cn_key_mask(const track_t *t)          /* the scale its chords are built in (seq.c chord_notes) */
+{
+    return t->p[P_SCALE] ? SCALE_MASK[clamp(t->p[P_SCALE], 0, NSCALES - 1)] : SCALE_MASK[2];
+}
+
+/* a chord's name: scr 0 "Am", "Dm7", "Fmaj7", "Bdim"; scr 1 (the screen) the same with its lower-case m and b,
+ * "FMAJ7", "B\xb0" */
 static void cn_chord_name(uint32_t root, uint16_t pcs, int scr, char *o, uint32_t sz)
 {
-    const cn_qname_t *q = cn_qname(root, pcs);
     str_cpy(o, N_NOTE[root % 12u], sz);
-    if (q)
-        cn_cat(o, scr ? q->scr : q->txt, sz);
+    if (pcs) {
+        uint32_t n = str_len(o);
+        if (n < sz)
+            (void)cn_qual(cn_rel(root, pcs), scr ? CNQ_SCR : 0u, o + n, sz - n);
+    }
 }
 static void cn_chord_label(uint32_t root, uint16_t pcs, char *o, uint32_t sz) { cn_chord_name(root, pcs, 0, o, sz); }
 
-/* On-screen lower-case (gfx.c folds ASCII a-z; these C1 slots are the real glyphs, same as canon_track.c). */
-#define CN_b "\x80"
-#define CN_m "\x81"
-#define CN_i "\x82"
-#define CN_v "\x83"
-#define CN_a "\x84"
-#define CN_j "\x85"
-#define CN_s "\x86"
-#define CN_u "\x87"
-#define CN_d "\x88"
-#define CN_o "\x89"
-static void cn_cat_lower(char *o, const char *s, uint32_t sz)
+/* its roman numeral in the track's key (cn_numeral): scr 0 "ii7", "V7", "bVII", "viio"; scr 1 the screen's */
+static void cn_roman(const track_t *t, uint32_t root, uint16_t pcs, int scr, char *o, uint32_t sz)
 {
-    static const char FROM[] = "bmivajsud" "\xf8";
-    char tmp[16];
-    uint32_t i, n = 0, k;
-    for (i = 0; s[i] && n + 1u < sizeof tmp; i++) {
-        for (k = 0; FROM[k] && s[i] != FROM[k]; k++) {}
-        tmp[n++] = FROM[k] ? (char)(0x80u + k) : s[i];
-    }
-    tmp[n] = 0;
-    cn_cat(o, tmp, sz);
+    cn_numeral(cn_pc(t->p[P_ROOT]), cn_key_mask(t), root, pcs ? cn_rel(root, pcs) : 0x91u, scr, o, sz);
 }
-
-/* its roman numeral in the key (key: the key's root pitch class): the degree from the major scale, flats for
- * the lowered ones (bIII, bVI, bVII; scr: the screen's flat sign), #IV; scr 0 "ii7", "V7", "bVII", "vii\xb0";
- * scr 1 "II-7", "V7", "\x7fVII", "VII\xb0" */
-static void cn_roman(uint32_t key, uint32_t root, uint16_t pcs, int scr, char *o, uint32_t sz)
+/* the screen's "Dm7 ii7": the name, sep, the numeral (the headers' chord tag, the SEL page, the played-chord message) */
+static void cn_tag(const track_t *t, uint32_t root, uint16_t pcs, const char *sep, char *o, uint32_t sz)
 {
-    static const char *const DEG[12] = {"I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII"};
-    const cn_qname_t *q = cn_qname(root, pcs);
-    const char *d = DEG[(root + 12u - key % 12u) % 12u];
-    uint32_t i;
-    for (i = 0; d[i] && i + 1u < sz; i++) {
-        char c = d[i];
-        if (c == 'b')
-            c = scr ? '\x7f' : 'b';
-        else if (q && q->minor)
-            c = c == 'I' ? (scr ? CN_i[0] : 'i') : c == 'V' ? (scr ? CN_v[0] : 'v') : c;
-        o[i] = c;
-    }
-    o[i] = 0;
-    if (q)
-        scr ? cn_cat_lower(o, q->rn, sz) : cn_cat(o, q->rn, sz);
+    char rn[16];
+    cn_chord_name(root, pcs, 1, o, sz);
+    cn_roman(t, root, pcs, 1, rn, sizeof rn);
+    cn_cat(o, sep, sz);
+    cn_cat(o, rn, sz);
 }
 
 /* the model's answers for one part and mode, built once per played chord (cn_ver: two forward
@@ -438,6 +530,22 @@ static cn_sug_t *cn_sug_get(uint32_t part, int top)
         cn_sug.prev != cn_prev[part] || cn_sug.len != cn_hist_len[part])
         cn_sug_build(part, top);
     return &cn_sug;
+}
+
+/* (the main loop, every frame, CANON-GAP.md "The audio interrupt") the selected track's answers built ahead, with the
+ * audio ISR held off, as chord_key_notes_ui builds them: the next key played on it finds them ready (cn_sug_get only
+ * compares and reads) instead of running the two forward passes in the audio interrupt. The cache is the same either
+ * way (built from the same history), so what a key plays does not change; the ISR still builds it itself when a key
+ * comes before the next frame, or on another part (MIDI in) */
+static void cn_sug_prewarm(void)
+{
+    track_t *t = &trk[song.sel % NTRK];
+    uint32_t part = trk_index(t);
+    if (part >= NPART || (uint32_t)t->p[P_CHORD] < CANON_ROOT || !cn_prev_ok[part] || !cn_hist_len[part])
+        return;
+    fm1_irq_off();
+    (void)cn_sug_get(part, (uint32_t)t->p[P_CHORD] == CANON_TOP);
+    fm1_irq_on();
 }
 
 /* the SEL page: the band of the suggestion a note plays (0 Safe, 1 Color, 2 Bold, 3 none) */
