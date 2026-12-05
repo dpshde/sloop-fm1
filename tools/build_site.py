@@ -35,7 +35,7 @@ ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
 FILES = {"index.html", "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css",
-         "canon-wordmark.png", "fonts"}
+         "canon-wordmark.png", "fonts", "canon_gap.bin"}     # canon_gap.bin: the Canon gap (CANON-GAP.md)
 
 
 def die(msg):
@@ -163,6 +163,12 @@ def stage(allow_dirty):
     SITE.mkdir(parents=True)
     (SITE / "index.html").write_text(html)
     shutil.copy2(FWSC, SITE / "felucca.fwsc")
+    if meta.get("gap"):                          # the Canon gap the page's step writes (tools/canon_installer.py)
+        gapf = SRC_HTML.parent / "canon_gap.bin"
+        if meta["gap"] != "./canon_gap.bin" or not gapf.is_file() or \
+                hashlib.sha256(gapf.read_bytes()).hexdigest() != meta.get("gap_sha256"):
+            die("the page's canon_gap.bin is missing or differs (rebuild: mise run build:fw)")
+        shutil.copy2(gapf, SITE / "canon_gap.bin")
     shutil.copy2(ICON, SITE / "icon-192.png")
     shutil.copy2(THEME / "canon.css", SITE / "canon.css")
     shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
@@ -198,10 +204,13 @@ def stage(allow_dirty):
 /felucca.fwsc
   Cache-Control: no-cache
   Content-Type: application/octet-stream
+/canon_gap.bin
+  Cache-Control: no-cache
+  Content-Type: application/octet-stream
 /version.json
   Cache-Control: no-cache
 """)
-    if {p.name for p in SITE.iterdir()} != FILES:
+    if {p.name for p in SITE.iterdir()} != (FILES if meta.get("gap") else FILES - {"canon_gap.bin"}):
         die(f"unexpected files in build/site: {sorted(p.name for p in SITE.iterdir())}")
     print(f"site staged: {SITE} ({meta['version']}, {product}, sha256 {sha[:16]}..., source {ref[:12]})")
 

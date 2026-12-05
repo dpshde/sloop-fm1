@@ -488,6 +488,21 @@ modifiers still apply, and in CANON TOP one never takes the played note out of t
 the nearest inversion in CANON and moves the tones under the played note in CANON TOP; the played note
 stays the top. There is no new command or reply.
 
+## Canon gap: commands 96–99 (SLOOP Canon build only, `canon_gap.c`, CANON-GAP.md)
+
+The Canon build links the fork's code past the app slot, at flash 0x93000–0x96FFF. The web installer writes it
+there after the update. Upstream SLOOP, and the flag-off build, do not answer these commands.
+
+| Cmd | Request | Reply |
+| --- | --- | --- |
+| 96 `CGAP_INFO` | — | state, live (0/1), length (3 × 7 bit), CRC-32 (5 × 7 bit) this firmware wants |
+| 97 `CGAP_BEGIN` | — | rc (0 ok, 2 flash): closes the gap (live 0) and erases its 4 sectors |
+| 98 `CGAP_WRITE` | off (3 × 7 bit, 256-aligned, < 0x4000), pack7 data (≤ 256 B) | off (3 × 7 bit), rc (0 ok, 1 range, 3 flash, 4 no BEGIN) |
+| 99 `CGAP_END` | — | state, live: the gap checked against the firmware |
+
+State: 0 not checked, 1 ok, 2 no flash, 3 no header, 4 wrong length, 5 wrong CRC, 6 unpatched build, 7 open
+(between BEGIN and END). The data written is `build/canon_gap.bin` from offset 0 (its 64-byte header first).
+
 ## Notes for the editor
 
 - **One request at a time.** Wait for the reply, about 10–50 ms, before sending the next.

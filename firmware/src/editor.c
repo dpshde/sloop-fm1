@@ -669,6 +669,9 @@ UI_SMALL static int ed_backup(uint32_t cmd, const uint8_t *a, uint32_t na)   /* 
 #include "editor_dsyn.c"                              /* v10: the SYN drum kits (72..76) */
 
 #include "editor_live.c"                              /* v12: the LIVE page (77) */
+#if FELUCCA_CANON
+#include "canon_gap.c"                                /* Canon: the gap past the app slot (96..99) */
+#endif
 
 UI_SMALL static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0 and F7 */
 {
@@ -690,6 +693,12 @@ UI_SMALL static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes b
         ed_send();
         return;
     }
+#if FELUCCA_CANON
+    if (ed_cgap_handle(cmd, a, na)) {                      /* Canon: the gap (canon_gap.c) */
+        ed_send();
+        return;
+    }
+#endif
     switch (cmd) {
     case ED_LIVE:                                          /* v12: the LIVE page */
         if (na < 1u)

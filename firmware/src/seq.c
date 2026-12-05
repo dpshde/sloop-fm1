@@ -391,7 +391,9 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
     }
     return k;
 }
+#if FELUCCA_CANON
 #include "canon_harm.c"        /* SLOOP: the CANON / CANON TOP chord modes (after chord_play_notes) */
+#endif /* FELUCCA_CANON */
 
 /* ------------------------------------------------------------- grid --- */
 /* units an odd step starts late: the track's + the global SWING (MPC: 0 = 50 %, 100 = 75 %) */
@@ -1600,6 +1602,7 @@ static uint32_t arp_list(const track_t *t, uint32_t *list, uint32_t *cnt)
         if (j == n)
             list[n++] = x;
     }
+#if FELUCCA_CANON
     if (!n && t == &trk[0] && song.playing && t->seq_n > 0u) {
         /* Canon CHORD track: feed active bar's chord tones into the arpeggiator */
         for (i = 0; i < t->seq_n && i < 4u; i++) {
@@ -1611,6 +1614,7 @@ static uint32_t arp_list(const track_t *t, uint32_t *list, uint32_t *cnt)
                 list[n++] = x;
         }
     }
+#endif /* FELUCCA_CANON */
     *cnt = n;
     if (!n)
         return 0;                                   /* (every key silent now: a black key under WHITE since) */
@@ -1739,6 +1743,13 @@ static void arp_tick(track_t *t, uint32_t adv)
             t->arp_off -= adv;
         }
     }
+#if !FELUCCA_CANON
+    if (!t->p[P_AMODE] || !t->nheld) {
+        if (!t->nheld && t->arp_note)
+            arp_end(t);
+        t->arp_new = 0;
+        return;
+#else /* FELUCCA_CANON */
     {
         uint32_t seq_arp = (t == &trk[0] && song.playing && t->seq_n > 0u);
         if (!t->p[P_AMODE] || (!t->nheld && !seq_arp)) {
@@ -1747,6 +1758,7 @@ static void arp_tick(track_t *t, uint32_t adv)
             t->arp_new = 0;
             return;
         }
+#endif /* FELUCCA_CANON */
     }
     if (song.playing) {
         abs = grid_at(div, swings(div) ? swing_units(t->p[P_ASWING], u) : 0u, &into, &slen);
@@ -1862,6 +1874,7 @@ static int kh_any(const track_t *t)
  * Melodee's live_held by Kerem Kilic, GPL-3.0) */
 static uint32_t live_held[NTRK][4];
 static uint32_t mi_trk_held[NTRK][4];
+#if FELUCCA_CANON
 static volatile uint8_t ch_last_root, ch_last_part, ch_last_n, ch_last_seq;   /* the chord a key played last in a chord */
 static volatile uint16_t ch_last_pcs;              /* mode: its root, track, notes, pitch classes; seq: bumped by each
                                                     * (ui_input shows it, ui_layers' KEY page keeps it) */
@@ -1887,6 +1900,7 @@ static uint32_t ch_last_tag(char *b, uint32_t sz)
 }
 static volatile uint8_t chord_mono_hint;           /* a chord-mode key played on a sound that is not POLY (MONO, LEGATO,
                                                     * UNISON: one note sounds, not the chord), bit per track (ui_input) */
+#endif /* FELUCCA_CANON */
 static volatile uint8_t mono_hint;                 /* (2.8.3) a key played over a held one on a MONO / LEGATO sound while
                                                      * recording: the screen says how to hold both (ui_input.c, once) */                /* (2.8.3) of them, the ones a MIDI note-on holds */
 static void live_set(const track_t *t, uint32_t note, int on)
@@ -2175,7 +2189,11 @@ static void chord_revoice(uint32_t sel)
         uint32_t nn;
         if (kb_kind[k] != KS_NOTE || kb_trk[k] != sel || !t->p[P_CHORD] || is_drum(t))
             continue;
+#if !FELUCCA_CANON
+        nn = chord_play_notes(t, kb_root[k], mods, nw);
+#else /* FELUCCA_CANON */
         nn = chord_key_notes(t, kb_root[k], mods, nw, 0);
+#endif /* FELUCCA_CANON */
         for (i = 0; i < kb_n[k]; i++) {             /* the notes it loses */
             for (j = 0; j < nn && nw[j] != kb_nt[k][i]; j++)
                 ;
@@ -2233,6 +2251,7 @@ static void midi_fx(uint32_t note, int on)
     }
 }
 
+#if FELUCCA_CANON
 /* The Canon CHORD track's key audition (canon_track.c fills it from the main loop; builds without that track leave
  * ct_klive at 0). On the Spine screen a Track 1 key plays the chord Canon ranks first for that root, given the bars
  * before the focused one, and a colour for it: per root pitch class, ct_kq its quality (canon_track.c CT_Q_*) and
@@ -2248,7 +2267,7 @@ static uint32_t ct_krng = 0x2545F491u;
 static volatile uint8_t ct_aud_root, ct_aud_q, ct_aud_ext, ct_aud_seq, ct_aud_n, ct_aud_nt[4];   /* (+ the notes) */
 static volatile uint32_t ct_aud_keys;
 
-static uint32_t ct_key_chord(uint32_t k, uint32_t n, uint8_t *c)   /* (audio ISR) root position, root = the key */
+static uint32_t canon_key_chord(uint32_t k, uint32_t n, uint8_t *c)   /* (audio ISR) root position, root = the key */
 {
     uint32_t r = n % 12u, no = ct_kno[r] < CT_KOPT ? ct_kno[r] : CT_KOPT, o = 0, nn, i;
     int32_t sh = 0;
@@ -2278,6 +2297,7 @@ static uint32_t ct_key_chord(uint32_t k, uint32_t n, uint8_t *c)   /* (audio ISR
     return nn;
 }
 
+#endif /* FELUCCA_CANON */
 static void key_down(uint32_t k)
 {
     uint32_t layer = layer_now(), sel = song.sel % NTRK, i, mc;
@@ -2328,7 +2348,11 @@ static void key_down(uint32_t k)
             uint32_t n = kb_map(t, k);
             if (n == KB_SILENT)
                 return;
+#if !FELUCCA_CANON
+            kb_n[k] = (uint8_t)(t->p[P_CHORD] ? chord_notes(t, n, kb_nt[k]) : 1u);
+#else /* FELUCCA_CANON */
             kb_n[k] = (uint8_t)(t->p[P_CHORD] ? chord_key_notes(t, n, chord_mods(), kb_nt[k], 2) : 1u);
+#endif /* FELUCCA_CANON */
             if (!t->p[P_CHORD])
                 kb_nt[k][0] = (uint8_t)n;
             for (i = 0; i < kb_n[k]; i++)
@@ -2379,9 +2403,13 @@ static void key_down(uint32_t k)
         kb_kind[k] = KS_NOTE;
         kb_root[k] = (uint8_t)n;
         kb_oct[k] = (int8_t)song.octave;
+#if !FELUCCA_CANON
+        if (t->p[P_CHORD]) {
+            kb_n[k] = (uint8_t)chord_play_notes(t, n, chord_mods(), kb_nt[k]);   /* (the modifiers held, voiced) */
+#else /* FELUCCA_CANON */
         if (sel == 0u && ct_klive) {          /* the Canon CHORD track (canon_track.c): Canon's pick for this root,
                                                      * in the focused bar's context, on screen while the key is held */
-            kb_n[k] = (uint8_t)ct_key_chord(k, n, kb_nt[k]);
+            kb_n[k] = (uint8_t)canon_key_chord(k, n, kb_nt[k]);
         } else if (t->p[P_CHORD]) {
             kb_n[k] = (uint8_t)chord_key_notes(t, n, chord_mods(), kb_nt[k], 1);   /* (the modifiers held, voiced) */
             if (kb_n[k] > 1u && t->p[P_VOICE] != V_POLY && !t->p[P_AMODE])    /* (an arp plays one at a time: fine) */
@@ -2397,6 +2425,7 @@ static void key_down(uint32_t k)
                 ch_last_part = (uint8_t)sel;
                 ch_last_seq++;
             }
+#endif /* FELUCCA_CANON */
         } else {
             kb_nt[k][0] = (uint8_t)n;
             kb_n[k] = 1;
@@ -2451,7 +2480,9 @@ static void key_up(uint32_t k)
                 roll_end(i);
         return;
     case KS_NOTE:
+#if FELUCCA_CANON
         ct_aud_keys &= ~(1u << k);                  /* (a Canon audition chord: its screen goes when no key holds one) */
+#endif /* FELUCCA_CANON */
         mc = trk_midi_ch(kb_trk[k] % NTRK);
         for (i = 0; i < kb_n[k]; i++) {
             uint32_t n = kb_nt[k][i];
@@ -2816,6 +2847,17 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
     for (i = 0; i < s->n; i++)
         if (roll_has(t, s->note[i]))
             skip |= 1u << i;                        /* (a roll plays it) */
+#if !FELUCCA_CANON
+    for (i = 0; i < s->n; i++)
+        if (!((skip >> i) & 1u)) {
+            if (slide_in)
+                trk_note_on(t, s->note[i], step_vel(s, i));
+            else                                    /* (STRUM: a chord's notes one after the other) */
+                trk_note_chord(t, s->note, s->n, i, step_vel(s, i));
+            if (!slide_in || !(mo_set[trk_index(t) % NTRK][s->note[i] >> 5] & (1u << (s->note[i] & 31u))))
+                seq_out_on(t, s->note[i], step_vel(s, i));   /* (a slide into the same note: one MIDI note) */
+        }
+#else /* FELUCCA_CANON */
     if (!(t == &trk[0] && t->p[P_AMODE])) {
         for (i = 0; i < s->n; i++)
             if (!((skip >> i) & 1u)) {
@@ -2829,6 +2871,7 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
     } else if (!t->arp_note) {
         t->arp_new = 1;
     }
+#endif /* FELUCCA_CANON */
     if (slide_in)                                   /* release what is not held over */
         for (i = 0; i < t->seq_n; i++) {
             for (j = 0; j < s->n && s->note[j] != t->seq_notes[i]; j++)

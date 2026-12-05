@@ -626,6 +626,7 @@ static uint8_t mi_ok;                                     /* the last frame reac
 UI_SMALL static uint32_t midi_held(void) { return mi_held[0] | mi_held[1] | mi_held[2] | mi_held[3]; }
 UI_SMALL static void midi_entry(void)                              /* (top of ui_input: every frame) */
 {
+#if FELUCCA_CANON
     {   /* a chord mode: the chord a key just played, by name and roman numeral in the key ("D-7  II-7") */
         static uint8_t seen;
         uint8_t q, r, part;
@@ -642,6 +643,7 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
             ui_say(a, b);
         }
     }
+#endif /* FELUCCA_CANON */
     {   /* (2.8.3) recording on a MONO / LEGATO sound, a key over a held one: it replaces it. Said once a session */
         static uint8_t mono_said;
         if (mono_hint && !mono_said) {
@@ -650,6 +652,7 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
         }
         mono_hint = 0;
     }
+#if FELUCCA_CANON
     {   /* a chord mode on a sound that is not POLY: the chord is built, one note of it sounds. Said once a session a track */
         static uint8_t chord_said;
         uint8_t h = chord_mono_hint;
@@ -659,6 +662,7 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
             ui_message("CHORD: SET VOICE POLY");
         }
     }
+#endif /* FELUCCA_CANON */
     track_t *t = TSEL;
     int on_page = mi_ok && song.seq_mode && cur_page()->scope == SC_STEP && !is_drum(t) && !song.rec && !rec_wait && !ft_on;
     int rec_arm = song.rec || rec_wait || ft_on;          /* (2.6) recording, armed or a free take: on which track */
@@ -757,7 +761,11 @@ UI_SMALL static void seq_entry(uint32_t pressed)
                 m = kb_n[k] > 4u ? 4u : kb_n[k];
                 memcpy(c, kb_nt[k], m);
             } else {
+#if !FELUCCA_CANON
+                m = chord_notes(t, note, c);
+#else /* FELUCCA_CANON */
                 m = chord_key_notes_ui(t, note, chord_mods(), c, 0, 0, 0);   /* (the audio ISR held off) */
+#endif /* FELUCCA_CANON */
             }
             for (j = 0; j < m && st->n < 4u; j++)
                 st->note[st->n++] = c[j];
@@ -817,8 +825,10 @@ UI_SMALL static void layer_tap(uint32_t layer)
                                                            * opened the synths' STEP page, not the drum grid) */
             break;
         }
+#if FELUCCA_CANON
         if (layer == LY_ERASE && canon_trk_active() && canon_trk_edit_tap())
             break;                                        /* (a double tap falls through: SLOOP's EDIT pages) */
+#endif /* FELUCCA_CANON */
         if (layer == LY_ERASE && on_notes_page()) {     /* NOTES (2.7.2): EDIT deletes the note (a chord's others stay) */
             undo_mark(TSEL, (undo_sess += 4u) | 3u);
             if (!step_on(&TSEL->step[ui.cursor]))
@@ -836,10 +846,12 @@ UI_SMALL static void layer_tap(uint32_t layer)
         open_family(FAM_ARP);
         break;
     case LY_SCALE:
+#if FELUCCA_CANON
         if (canon_trk_active()) {                         /* the Canon CHORD track: SEL lists every suggestion */
             canon_trk_toggle_list();
             break;
         }
+#endif /* FELUCCA_CANON */
         open_family(FAM_SCL);
         break;
     case LY_MIX:
@@ -1309,8 +1321,10 @@ UI_SMALL static void ui_input(void)
     }
     if ((s = panel_enc(EN_ALGO)) != 0 && !ft_on)     /* ALGORITHM: the selected track, on every page (not in a take) */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+#if FELUCCA_CANON
     if (canon_trk_handle_input(&pressed))
         return;
+#endif /* FELUCCA_CANON */
     if (vis_shown() && !rec_wait && !ft_on) {           /* the visualiser: SELECT its style; KNOB 1..4 (the TRACKS
                                                          * screen's, out of sight) do nothing */
         if ((s = panel_enc(EN_SELECT)) != 0)

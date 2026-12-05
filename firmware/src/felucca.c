@@ -13,6 +13,9 @@
 #include "fm1_lcd_hw.h"
 #include "fm1_cpu1.h"      /* the second core (X0X): started in main.c, used by the render later */
 #include "felucca_tables.h"
+#ifndef FELUCCA_CANON
+#define FELUCCA_CANON 0          /* the Canon fork's features (canon_*.c, CANON-GAP.md); 0: upstream SLOOP exactly */
+#endif
 
 #include "libc.c"
 #include "lcd.c"
@@ -67,7 +70,9 @@
 #include "ui_draw.c"
 #include "ui_vis.c"           /* the full-screen visualiser (HOME on HOME, 2.4) */
 #include "ui_layers.c"       /* hold a function button: what the keys and knobs do (TE style) */
+#if FELUCCA_CANON
 #include "canon_track.c"     /* dedicated Track 1 Canon CHORD track + EDIT Chord Sculptor */
+#endif /* FELUCCA_CANON */
 #include "ui_menu.c"
 #include "ui_input.c"
 #ifndef FELUCCA_FLASH
@@ -77,6 +82,9 @@
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
 #endif
 #if FELUCCA_FLASH
+#if FELUCCA_CANON                /* + the Canon gap 0x93000..0x96FFF, written by canon_gap.c only (CANON-GAP.md) */
+#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, 0x93000u, 0x97000u))
+#endif
 #include "fm1_flash.h"
 static uint8_t flash_ok;                 /* JEDEC id matched at boot (persist_boot) */
 static int st_read(uint32_t off, void *dst, uint32_t n)   /* 256-byte IRQ-off windows: audio keeps up */
@@ -200,5 +208,4 @@ static void ota_commit(const uint8_t *parm)
 #include "recovery.c"        /* early, polled USB updater; no synth or settings */
 #endif
 #include "splash.c"          /* SLOOP boot logo (build/gen/sloop_logo.h) */
-#include "power_on.c"        /* felucca_init: the power-on song state (the browser FM-1 includes it too) */
 #include "main.c"

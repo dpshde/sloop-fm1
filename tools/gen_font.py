@@ -15,6 +15,7 @@ instead of 21504), the glyph's rows one after the other, high bit first, each
 glyph from a whole byte, and marked bits = 1; an anti-aliased one (TTF) stays at
 2 pixels per byte (high nibble first), alpha 0..15, bits = 0 (gfx.c cv_text).
 """
+import os
 import sys
 from pathlib import Path
 
@@ -26,8 +27,13 @@ FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 # SLOOP 2.6: Terminus Bold (the same 8 x 16 cell and advances as the regular one: no layout moves), drawn in
 # capitals only (gfx.c glyph); the regular ter-u16n.bdf stays for the web editor's font (gen_webfont.py)
 SIZES = [("S", "ter-u16b.bdf", 16, 1, True, 32, 255),   # Latin-1 (Hügelton needs the umlaut)
-         ("L", "ter-u16b.bdf", 16, 2, True, 32, 255)]  # values / titles: S's bitmaps at 2x (so the whole
-                                                        # range costs only its advance / width bytes, 2 a glyph)
+         ("L", "ter-u16b.bdf", 16, 2, True, 32, 95)]   # values / titles: digits, signs, capitals
+# The Canon fork (FELUCCA_CANON=1, as build.py passes it on): a flat sign and real lower-case letters in unused
+# slots (render_bdf), and L over the whole range (S's bitmaps at 2x: the range costs only its advance / width bytes).
+# Unset, the font is upstream SLOOP's, byte for byte.
+CANON = os.environ.get("FELUCCA_CANON") == "1"
+if CANON:
+    SIZES[1] = ("L", "ter-u16b.bdf", 16, 2, True, 32, 255)
 PAD = 2
 
 
@@ -88,15 +94,17 @@ def render_bdf(path, scale, first, last):
             for x in range(cw):
                 cell[(top + 1) * cw + x] = 0
             glyphs[0xDC] = (dw, cell)
-    if 127 <= last and cw == 8 and ch == 16:           # SLOOP: a flat sign in DEL's slot ("\x7f": the chords' roman
-        FLAT = ["........", "........", ".XX.....", ".XX.....", ".XX.....", ".XX.....",   # numerals, bVII; Terminus has
-                ".XX.....", ".XXXXX..", ".XXX.XX.", ".XX..XX.", ".XX..XX.", ".XX.XX..",   # none), Bold's 2-pixel stem
-                ".XXXX...", ".XXX....", "........", "........"]
+    if CANON and 127 <= last and cw == 8 and ch == 16:   # Canon: a flat sign in DEL's slot ("\x7f": the chords'
+        FLAT = ["........", "........", ".XX.....", ".XX.....", ".XX.....", ".XX.....",   # roman numerals, bVII;
+                ".XX.....", ".XXXXX..", ".XXX.XX.", ".XX..XX.", ".XX..XX.", ".XX.XX..",   # Terminus has none),
+                ".XXXX...", ".XXX....", "........", "........"]                           # Bold's 2-pixel stem
         glyphs[127] = (cw, [15 if FLAT[y][x] == "X" else 0 for y in range(ch) for x in range(cw)])
-    if 0x83 <= last and all(ord(c) in glyphs for c in "bmiv"):   # the Canon CHORD track's chord names: a real
-        for slot, c in zip(range(0x80, 0x84), "bmiv"):   # lower-case b (flats: "Eb"), m (minor: "Am7"), i and v (minor
-            glyphs[slot] = glyphs[ord(c)]              # numerals: "iii", "vii") in Latin-1's unused C1 slots (gfx.c
-                                                       # glyph: every other letter stays a capital)
+    # Canon CHORD track: real lower-case in unused C1 slots (gfx.c). b m: "Eb", "Am7";
+    # i v: "vii"; a j s u d: "IVmaj7", "Isus4"; 0x89 = oslash (U+00F8) for "viiø7".
+    LC = "bmivajsud" + chr(0xF8)
+    if CANON and 0x89 <= last and all(ord(c) in glyphs for c in LC):
+        for slot, c in zip(range(0x80, 0x80 + len(LC)), LC):
+            glyphs[slot] = glyphs[ord(c)]
     missing = [chr(c) for c in range(first, min(last, 126) + 1) if c not in glyphs]
     if missing:
         print(f"font {path.name}: no glyph for {''.join(missing)!r} (drawn as '?')")

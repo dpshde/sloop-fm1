@@ -139,6 +139,7 @@ void preview_hit(uint32_t kit, uint32_t lane, uint32_t velocity)
     drum_on(LANE_NOTE[lane], (uint8_t)clamp(velocity, 1, 127));
     TDRUM->p[P_E0] = old;
 }
+#if FELUCCA_CANON
 /* the chords the browser's keys played, per track: a note down builds its chord as key_down does
  * (chord mode, CANON included: chord_key_notes), and its up releases the notes that chord sounded */
 static struct { uint8_t note, n, notes[4]; } pv_pend[NTRK][4];
@@ -179,11 +180,18 @@ static void pv_chord_name(track_t *t, uint32_t note, const uint8_t *c, uint32_t 
     }
 }
 
+#endif /* FELUCCA_CANON */
 void preview_note(uint32_t k, uint32_t note, uint32_t on)
 {
+#if FELUCCA_CANON
     track_t *t;
     uint32_t s, i;
+#endif /* FELUCCA_CANON */
     if (k >= NTRK || note > 127) return;
+#if !FELUCCA_CANON
+    if (on) input_on(&trk[k], note, 100);
+    else input_off(&trk[k], note);
+#else /* FELUCCA_CANON */
     t = &trk[k];
     if (on) {
         if (!is_drum(t) && t->p[P_CHORD]) {      /* chord mode: as the keys voice it (seq.c key_down) */
@@ -241,6 +249,7 @@ uint8_t *preview_chord(uint32_t k)
         memcpy(transfer + 17, pv_chord[k].rn, sizeof pv_chord[k].rn);
     }
     return transfer;
+#endif /* FELUCCA_CANON */
 }
 void preview_play(uint32_t on) { transport_req = on ? 1 : 2; }
 int32_t preview_position(uint32_t k)
@@ -252,8 +261,10 @@ void preview_panic(void)
 {
     transport_req = 2;
     panic_req = 15;
+#if FELUCCA_CANON
     memset(pv_pend, 0, sizeof pv_pend);          /* the chords the browser's keys played: gone too */
     memset(pv_chord, 0, sizeof pv_chord);        /* and the display with them */
+#endif /* FELUCCA_CANON */
     /* ARP HOLD must also release when the browser loses focus. */
     for (uint32_t k = 0; k < NPART; k++) {
         trk[k].nheld = trk[k].arp_phys = trk[k].latched = 0;

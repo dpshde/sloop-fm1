@@ -12,6 +12,12 @@
  * Safe -> Color -> Bold with root-diversity deduplication (no float, no exp,
  * no heap allocation). Wired into the CANON / CANON TOP chord modes by
  * canon_harm.c (included from seq.c); see CANON-M2-1K.md and GUIDE.md. */
+#if FELUCCA_CANON_GAP           /* the FM-1: the model's 996 B with its code in the Canon gap (canon_gap.ld) */
+#include <stdint.h>
+#define CM_GAP_RO __attribute__((section(".canon_gap.rodata")))
+static const uint8_t cm_weights[954] CM_GAP_RO;
+static const int8_t cm_b1[22] CM_GAP_RO, cm_biv[12] CM_GAP_RO, cm_bu[8] CM_GAP_RO;
+#endif
 #include "canon_m2_1k.h"
 
 #define CM_BAND_SAFE  0u
@@ -316,6 +322,13 @@ uint32_t canon_m2_topk(const uint8_t q[8], const uint8_t step[8], uint8_t len,
         out_q[i] = (uint8_t)(order[i] % CM_NQ);
     }
     return k;
+}
+
+/* The calibrated Q4 logit of every chord (16 = 1.0 nat), at iv * CM_NQ + quality: what canon_m2_topk ranks by. The
+ * SUGGESTIONS list slices them into Safe / Color / Bold with the deck's own gaps (CM_D_SAFE, CM_D_COLOR_EXT). */
+void canon_m2_scores(const uint8_t q[8], const uint8_t step[8], uint8_t len, int32_t out[CM_K])
+{
+    cm_forward(q, step, len, out);
 }
 
 /* Convenience wrapper for top-1 next chord. Returns 1. */

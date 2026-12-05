@@ -6,8 +6,8 @@
  * 4-bit format (anti-aliased fonts); the advance and bitmap widths (text_w: the layout of 2.5, unchanged); the data
  * size. Exit status: the number of failed checks. */
 #include <stdint.h>
-#define FONT_S_HASH 0x349d32cfu         /* Terminus Bold, capitals (2.6); + the flat sign (127) and the Canon
-                                         * track's lower-case b, m, i, v (0x80..0x83, gen_font.py) */
+#define FONT_S_HASH 0x164afaf7u         /* Terminus Bold, capitals (2.6); + the flat sign (127) and the Canon
+                                         * track's lower-case b, m, i, v, a, j, s, u, d, oslash (0x80..0x89, gen_font.py) */
 #define FONT_L_HASH 0x730ceccbu
 #define FONT_W_HASH 0x6840d800u         /* the widths of 2.5 (the regular font's): the same */
 #include <stdio.h>
@@ -96,6 +96,23 @@ int main(int argc, char **argv)
             n++;
         }
         check(got && n == 191u && wrong == 0, "every character 32..255: the Terminus Bold pixels of its capital (ter-u16b.bdf)");
+        {   /* unused C1 slots: real lower-case (roman suffixes), not folded capitals */
+            static const char LC[] = "bmivajsud" "\xf8";
+            uint32_t i, wrong_lc = 0;
+            for (i = 0; got && i < 10u; i++) {
+                uint32_t k = (uint32_t)(unsigned char)LC[i];
+                cv_begin(12, 16, 0);
+                s[0] = (char)(0x80u + i);
+                cv_text(FONT_PAD, 0, &FONT_S, s, 0xFFFFu);
+                for (y = 0; y < 16u; y++)
+                    for (x = 0; x < 12u; x++) {
+                        int on = x >= FONT_PAD && x < FONT_PAD + 8u && bdf_has[k]
+                                 && ((bdf[k][y] >> (7u - (x - FONT_PAD))) & 1u);
+                        wrong_lc += (cv_px[y * 12u + x] != 0) != on;
+                    }
+            }
+            check(got && wrong_lc == 0, "C1 0x80..0x89 draw Terminus lower-case b,m,i,v,a,j,s,u,d and oslash (roman suffixes)");
+        }
         cv_begin(240, 16, 0); cv_text(0, 0, &FONT_S, "kick snare h\xfcgelton", 0xFFFFu); x = hash_cv(1u);
         cv_begin(240, 16, 0); cv_text(0, 0, &FONT_S, "KICK SNARE H\xdcGELTON", 0xFFFFu);
         check(x == hash_cv(1u) && text_w(&FONT_S, "kick") == text_w(&FONT_S, "KICK"), "lower case shows as capitals, in the same place");

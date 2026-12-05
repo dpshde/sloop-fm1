@@ -1,0 +1,388 @@
+# Human-editable shot list for `mise run shots` / `mise run shots:compare`.
+#
+# One [shot ID] block per frame. Fields:
+#   title     Caption on the contact sheet
+#   screen    Documentary tag: spine / audition / options / rec (KNOB 2)
+#   key       Key root (C, F, …) — documentary; the firmware boots in C major
+#   scale     MAJ / MIN / DOR / MIX / CHROM — documentary (default spine is MAJ)
+#   context   Documentary: bars and focus
+#   trees     Optional subset: main, gates, after (default: all)
+#   note      Optional footnote (e.g. a screen that does not exist on origin/main)
+#   script    Panel steps after a fresh boot. Language is tests/emu_script.txt
+#             plus these words (see tools/shots.py):
+#               tap SEL|EDIT|HOME|ENV|…
+#               hold B3 250     (or C4, D4, …)   release
+#               focus N         (SELECT to 0-based bar N, from bar 0)
+#               knob1 N / knob2 N / knob3 N / knob4 N
+#               (encoders: N is detents; each is one UI frame, because the firmware uses only the sign)
+#               ms N            btn N            keys N            enc ROLE N
+#
+# Trees:  after = this working tree (the fix + OPTIONS list)
+#         main  = origin/main
+#         gates = HEAD with a clean tree (e436569 screens, no uncommitted fix)
+#
+# The device boots already on Track 1's Canon CHORD spine, in C major,
+# with the starter bars C – Am – F – G.
+
+upscale = 4
+
+[shot spine-home]
+title = Track 1 spine, C major (starter C–Am–F–G)
+screen = spine
+key = C
+scale = MAJ
+context = C Am F G, bar 1 focused
+script =
+  ms 2000
+
+[shot knob1-vii]
+title = C major, KNOB 1 stepped to vii (B) — OPTIONS overlay on B°
+screen = options
+key = C
+scale = MAJ
+context = bar 1 stepped C→D→E→F→G→A→B, overlay still up
+note = origin/main and unfixed HEAD have no knob-opened overlay; they show the spine with Bm/BM.
+script =
+  ms 2000
+  knob1 6
+  ms 250
+
+[shot audition-B-after-C]
+title = C major, hold B (vii) after C — key audition
+screen = audition
+key = C
+scale = MAJ
+context = focus bar 2 (Am), history = C; hold B3
+note = origin/main has no now-playing audition screen (that arrived in e436569); the main frame is whatever the device shows with B held.
+script =
+  ms 2000
+  focus 1
+  ms 200
+  hold B3 300
+
+[shot rec-knob2]
+title = C major, KNOB 2 first recommendation (S/C/B badge)
+screen = rec
+key = C
+scale = MAJ
+context = bar 1 (C) as OG, one step of the shuffle pool
+script =
+  ms 2000
+  knob2 1
+  ms 250
+
+[shot options-now]
+title = OPTIONS list, bar 2 (Am): header, S/C/B, NOW on the current chord
+screen = options
+key = C
+scale = MAJ
+context = AFTER C  NEXT F, highlight on Am
+note = origin/main has no OPTIONS list; SEL there opens the scale page.
+script =
+  ms 2000
+  focus 1
+  ms 200
+  tap SEL
+  ms 300
+
+[shot options-top]
+title = OPTIONS list, bar 2 (Am), scrolled to the top
+screen = options
+key = C
+scale = MAJ
+context = AFTER C  NEXT F, first rows
+note = origin/main has no OPTIONS list; SEL there opens the scale page.
+script =
+  ms 2000
+  focus 1
+  ms 200
+  tap SEL
+  ms 200
+  enc SELECT -40
+  ms 200
+
+[shot options-mid]
+title = OPTIONS list, bar 2 (Am), scrolled toward the middle
+screen = options
+key = C
+scale = MAJ
+context = AFTER C  NEXT F, about 12 steps down from the top
+note = origin/main has no OPTIONS list; SEL there opens the scale page.
+script =
+  ms 2000
+  focus 1
+  ms 200
+  tap SEL
+  ms 200
+  enc SELECT -40
+  ms 100
+  enc SELECT 12
+  ms 200
+
+[shot knob2-3]
+title = KNOB 2 turned 3 detents: OPTIONS overlay, highlight moved, chord changed
+screen = options
+key = C
+scale = MAJ
+context = bar 1 was C, three steps through the list
+note = origin/main and unfixed HEAD have no knob-opened overlay; KNOB 2 steps the old recommendation tape on the spine.
+script =
+  ms 2000
+  knob2 3
+  ms 250
+
+[shot knob1-vii-hidden]
+title = After the OPTIONS timeout: overlay gone, B° on the spine
+screen = spine
+key = C
+scale = MAJ
+context = same as knob1-vii, then wait past CT_OPTS_HIDE_MS (1300 ms)
+note = origin/main and unfixed HEAD never showed the overlay, so this frame should match their knob1-vii spine (Bm/BM).
+script =
+  ms 2000
+  knob1 6
+  ms 1600
+
+[shot ivmaj7-spine]
+title = Fmaj7 in C major: spine header shows IVmaj7 (lower-case suffix)
+screen = spine
+key = C
+scale = MAJ
+context = bar 3 set to Fmaj7, spine with numeral IVmaj7
+script =
+  ms 2000
+  focus 2
+  ms 200
+  tap EDIT
+  ms 200
+  knob2 4
+  ms 200
+  tap EDIT
+  ms 250
+
+[shot ivmaj7-options]
+title = Fmaj7 in C major: OPTIONS list numeral IVmaj7
+screen = options
+key = C
+scale = MAJ
+context = same bar, OPTIONS open, highlight on Fmaj7 / IVmaj7
+script =
+  ms 2000
+  focus 2
+  ms 200
+  tap EDIT
+  ms 200
+  knob2 4
+  ms 200
+  tap EDIT
+  ms 200
+  tap SEL
+  ms 300
+
+# ---------------------------------------------------------------------------
+# Every firmware key/scale (C root): the diatonic diminished degree on KNOB 1
+# (overlay), and the OPTIONS list on bar 2 (Am) so S/C/B and lower-case
+# numeral suffixes are visible. Firmware scales are only CHROM, MAJ, MIN,
+# DOR, MIX — there is no Phrygian, Lydian, Locrian, or harmonic minor.
+# CHROM has no unique diminished degree (KNOB 1 prefers a major triad);
+# the chrom-knob1 frame documents that.
+# Scale is KNOB 4 from the boot key (C MAJ): +1 MIN, +2 DOR, +3 MIX, +4 CHROM.
+# ---------------------------------------------------------------------------
+
+[shot min-ii-dim]
+title = C minor, KNOB 1 stepped to ii° (D°) — OPTIONS overlay
+screen = options
+key = C
+scale = MIN
+context = bar 1 set to Cm so it fits, scale MIN, KNOB 1 C→D, overlay on D° / ii°
+note = origin/main and unfixed HEAD have no knob-opened overlay. Firmware has no harmonic minor; this is natural minor. Starter C major is out of C minor, so the bar is set to Cm first; otherwise KNOB 1 would start from list item 0, not C.
+script =
+  ms 2000
+  tap EDIT
+  ms 200
+  knob2 1
+  ms 200
+  tap EDIT
+  ms 200
+  knob4 1
+  ms 200
+  knob1 1
+  ms 250
+
+[shot min-options]
+title = C minor, OPTIONS list on bar 2 (Am): S/C/B and lower-case numerals
+screen = options
+key = C
+scale = MIN
+context = scale MIN, focus Am, sticky OPTIONS (AFTER C  NEXT F)
+note = origin/main has no OPTIONS list; SEL there opens the scale page. Am itself is out of C natural minor; the list is the in-scale options for that slot.
+script =
+  ms 2000
+  knob4 1
+  ms 200
+  focus 1
+  ms 200
+  tap SEL
+  ms 300
+
+[shot dor-vi-dim]
+title = C dorian, KNOB 1 stepped to vi° (A°) — OPTIONS overlay
+screen = options
+key = C
+scale = DOR
+context = bar 1 set to Cm so it fits, scale DOR, KNOB 1 C→D→Eb→F→G→A, overlay on A° / vi°
+note = origin/main and unfixed HEAD have no knob-opened overlay. Starter C major is out of C dorian (no E), so the bar is set to Cm first; otherwise KNOB 1 would start from list item 0, not C.
+script =
+  ms 2000
+  tap EDIT
+  ms 200
+  knob2 1
+  ms 200
+  tap EDIT
+  ms 200
+  knob4 2
+  ms 200
+  knob1 5
+  ms 250
+
+[shot dor-options]
+title = C dorian, OPTIONS list on bar 3 (F): S/C/B and lower-case numerals
+screen = options
+key = C
+scale = DOR
+context = scale DOR, focus F (fits as IV), sticky OPTIONS (AFTER Am  NEXT G)
+note = origin/main has no OPTIONS list; SEL there opens the scale page. Bar 3 (F) is used because Am is out of C dorian (no E).
+script =
+  ms 2000
+  knob4 2
+  ms 200
+  focus 2
+  ms 200
+  tap SEL
+  ms 300
+
+[shot mix-iii-dim]
+title = C mixolydian, KNOB 1 stepped to iii° (E°) — OPTIONS overlay
+screen = options
+key = C
+scale = MIX
+context = scale MIX, bar 1 (C) stepped C→D→E, overlay on E° / iii°
+note = origin/main and unfixed HEAD have no knob-opened overlay.
+script =
+  ms 2000
+  knob4 3
+  ms 200
+  knob1 2
+  ms 250
+
+[shot mix-options]
+title = C mixolydian, OPTIONS list on bar 2 (Am): S/C/B and lower-case numerals
+screen = options
+key = C
+scale = MIX
+context = scale MIX, focus Am, sticky OPTIONS (AFTER C  NEXT F)
+note = origin/main has no OPTIONS list; SEL there opens the scale page.
+script =
+  ms 2000
+  knob4 3
+  ms 200
+  focus 1
+  ms 200
+  tap SEL
+  ms 300
+
+[shot chrom-knob1]
+title = C chromatic, KNOB 1 one step — no unique ° degree (preferred quality is major)
+screen = options
+key = C
+scale = CHROM
+context = scale CHROM, bar 1 (C) stepped C→C#/Db, overlay on a major triad
+note = Chromatic includes every pitch, so KNOB 1 has no diatonic diminished degree; PREF_Q lands on major. origin/main and unfixed HEAD have no knob-opened overlay.
+script =
+  ms 2000
+  knob4 4
+  ms 200
+  knob1 1
+  ms 250
+
+[shot chrom-options]
+title = C chromatic, OPTIONS list on bar 2 (Am): S/C/B and lower-case numerals
+screen = options
+key = C
+scale = CHROM
+context = scale CHROM, focus Am, sticky OPTIONS (AFTER C  NEXT F)
+note = origin/main has no OPTIONS list; SEL there opens the scale page. The chromatic list is long (every quality).
+script =
+  ms 2000
+  knob4 4
+  ms 200
+  focus 1
+  ms 200
+  tap SEL
+  ms 300
+
+[shot vii-halfdim]
+title = C major, OPTIONS list NOW on viiø7 (Bm7b5) — lower-case oslash
+screen = options
+key = C
+scale = MAJ
+context = bar 1 set to Bm7b5, sticky OPTIONS, highlight on viiø7; also shows vii° / m7 rows in the list
+note = origin/main has no OPTIONS list. The numeral uses the x-height oslash slot, not a capital Ø or a zero.
+script =
+  ms 2000
+  knob1 6
+  ms 1600
+  tap EDIT
+  ms 200
+  knob2 6
+  ms 200
+  tap EDIT
+  ms 200
+  tap SEL
+  ms 300
+
+
+# ---- upstream's eight sample sets, restored (the Canon build keeps SLOOP's SAMPLE presets; CANON-GAP.md) ----
+# Track 3 powers on as SAMPLE 4.5 LOFI FLUTE (PRESETS list entry 76, ui.c BANK); PRESETS walks the list to them.
+
+[shot sample-horns]
+title = Track 3 SAMPLE: 4.3 HORN STAB (the HORNS set, upstream's)
+screen = home
+key = C
+scale = MAJ
+context = Track 3 selected (ALGORITHM +2), PRESETS +55 from LOFI FLUTE (BANK 131)
+note = origin/main dropped HORNS, STRGS and SCRCH: there PRESETS lands on other sounds.
+script =
+  ms 2000
+  enc ALGORITHM 2
+  ms 300
+  enc PRESETS 55
+  ms 400
+
+[shot sample-strings]
+title = Track 3 SAMPLE: 4.4 STRING STB (the STRGS set, upstream's)
+screen = home
+key = C
+scale = MAJ
+context = Track 3 selected (ALGORITHM +2), PRESETS +56 from LOFI FLUTE (BANK 132)
+note = origin/main dropped HORNS, STRGS and SCRCH: there PRESETS lands on other sounds.
+script =
+  ms 2000
+  enc ALGORITHM 2
+  ms 300
+  enc PRESETS 56
+  ms 400
+
+[shot sample-scratch]
+title = Track 3 SAMPLE: 4.6 SCRATCH (the SCRCH set, upstream's)
+screen = home
+key = C
+scale = MAJ
+context = Track 3 selected (ALGORITHM +2), PRESETS +61 from LOFI FLUTE (BANK 137)
+note = origin/main dropped HORNS, STRGS and SCRCH: there PRESETS lands on other sounds.
+script =
+  ms 2000
+  enc ALGORITHM 2
+  ms 300
+  enc PRESETS 61
+  ms 400

@@ -413,7 +413,7 @@ int main(void)
         cn_roman(0, 2, cn_pcs_of(2, 3), 0, b, 8);
         assert(!strcmp(b, "ii7"));
         cn_roman(0, 2, cn_pcs_of(2, 3), 1, b, 8);
-        assert(!strcmp(b, "II-7"));
+        assert(!strcmp(b, "\x82\x82" "7"));         /* ii7, lower-case slots */
         cn_roman(0, 7, cn_pcs_of(7, 2), 0, b, 8);
         assert(!strcmp(b, "V7"));
         cn_roman(0, 10, cn_pcs_of(10, 0), 0, b, 8);
@@ -422,8 +422,12 @@ int main(void)
         assert(!strcmp(b, "\x7fVII"));                    /* the screen's flat sign */
         cn_roman(0, 5, cn_pcs_of(5, 4), 0, b, 8);
         assert(!strcmp(b, "IVmaj7"));
+        cn_roman(0, 5, cn_pcs_of(5, 4), 1, b, 8);
+        assert(!strcmp(b, "IV" "\x81\x84\x85" "7"));  /* IVmaj7, lower-case slots (m a j) */
         cn_roman(0, 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 0, b, 8);
-        assert(!strcmp(b, "vii\xf8" "7"));                /* half-diminished */
+        assert(!strcmp(b, "vii\xf8" "7"));                /* half-diminished, text: lowercase oslash */
+        cn_roman(0, 11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5) | (1u << 9)), 1, b, 8);
+        assert(!strcmp(b, "\x83\x82\x82" "\x89" "7")); /* viiø7, screen slots v i i oslash */
         cn_roman(9, 0, cn_pcs_of(0, 0), 0, b, 8);
         assert(!strcmp(b, "bIII"));                       /* in A: C is the flat third */
     }

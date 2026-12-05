@@ -315,8 +315,11 @@ def main() -> int:
     if max_jobs < 1:
         max_jobs = 1
 
-    cc_env = shlex.split(os.environ.get("CC", "cc"))
-    cc_ub = shlex.split(os.environ.get("CC_UB", "cc"))
+    # the fork's suite tests the Canon build (FELUCCA_CANON=1, as `mise run build` makes it); FELUCCA_CANON=0 here
+    # compiles the host tests as upstream SLOOP
+    canon = [] if os.environ.get("FELUCCA_CANON") == "0" else ["-DFELUCCA_CANON=1"]
+    cc_env = shlex.split(os.environ.get("CC", "cc")) + canon
+    cc_ub = shlex.split(os.environ.get("CC_UB", "cc")) + canon
     div0_flags = ["-fsanitize=integer-divide-by-zero", "-fno-sanitize-recover=integer-divide-by-zero"]
     cc_base = cc_env + ["-O1", "-Wall", "-Wno-unused-function"]
     cc_opt = cc_env + ["-O2", "-w", "-Ibuild/gen", "-Ifirmware/src"]
@@ -425,6 +428,7 @@ def main() -> int:
         BuildTarget("editor_fuzz", OUT / "edfz/editor_fuzz", "tests/editor_fuzz.c", edfz_asan + ["-lm"]),
         BuildTarget("editor_repro", OUT / "edfz/editor_repro", "tests/editor_repro.c", edfz_asan + ["-lm"]),
         BuildTarget("boot_sound_test", OUT / "edfz/boot_sound_test", "tests/boot_sound_test.c", edfz_asan + ["-lm"]),
+        BuildTarget("canon_gap_test", OUT / "edfz/canon_gap_test", "tests/canon_gap_test.c", edfz_asan + ["-lm"]),
         BuildTarget("regress", OUT / "regress", "tests/regress.c", cc_opt + ["-lm"]),
         BuildTarget("mix_split_test", OUT / "mix_split_test", "tests/mix_split_test.c", cc_opt + ["-lm"]),
         BuildTarget(
@@ -566,6 +570,26 @@ def main() -> int:
         return ok, "" if ok else "uac_service not found in preprocessed felucca.c\n"
     jobs.append(TestJob("USB audio input: built into the firmware (FELUCCA_UAC set before usb.c)", check_uac_in_app, weight=0.2))
 
+    def check_canon_off() -> tuple[bool, str]:          # CANON-GAP.md: FELUCCA_CANON=0 is upstream SLOOP
+        r = subprocess.run(
+            [cc_env[0], "-E", "-P", "-DFELUCCA_CANON=0", "-Ibuild/gen", "-Ifirmware/hal", "-Ifirmware/src",
+             "firmware/src/felucca.c"],
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        hits = sorted(set(re.findall(r"\b(?:canon_\w+|cn_\w+|ct_\w+|ch_last_\w+|cgap_\w+)", r.stdout)))
+        ok = r.returncode == 0 and not hits
+        return ok, "" if ok else f"rc {r.returncode}; Canon names in the FELUCCA_CANON=0 firmware: {hits[:12]}\n"
+    jobs.append(TestJob("Canon off (FELUCCA_CANON=0): no Canon code in the preprocessed firmware", check_canon_off, weight=0.2))
+
+    def check_emu_power_on() -> tuple[bool, str]:       # firmware/host/emu.c keeps a copy of main.c felucca_init
+        def fn(path: str) -> str:
+            t = (ROOT / path).read_text(encoding="utf-8")
+            i = t.index("UI_SMALL static void felucca_init(void)")
+            return t[i:t.index("\n}\n", i)]
+        ok = fn("firmware/src/main.c") == fn("firmware/host/emu.c")
+        return ok, "" if ok else "firmware/host/emu.c felucca_init differs from firmware/src/main.c: copy it again\n"
+    jobs.append(TestJob("browser FM-1 powers on as main.c (emu.c felucca_init == main.c)", check_emu_power_on, weight=0.1))
+
     add_bin("M-UPGRADE entry", "ota_test", ["build/felucca.fwsc"], weight=0.1)
     add_bin("update loader: other app -> this build", "ldr_test", [str(OUT / "old.fwsc"), "build/felucca.fwsc"], weight=0.2)
 
@@ -604,6 +628,8 @@ def main() -> int:
             add_bin(f"editor reproducer {r}", "editor_repro", [r], weight=0.2)
     if built_ok.get("boot_sound_test"):
         add_bin("power-on after install (boot_sound_test)", "boot_sound_test", weight=0.3)
+    if built_ok.get("canon_gap_test"):
+        add_bin("Canon gap: boot check, upload commands, flash range (canon_gap_test)", "canon_gap_test", weight=0.2)
 
     # Regression suite (CPU_VALGRIND=1 scoped ONLY to this job, never leaked!)
     regress_env: dict[str, str] = {"JOBS": str(min(2, max_jobs))}
@@ -707,6 +733,7 @@ def main() -> int:
 
     if have_node:
         jobs.append(TestJob("web pages: editor protocol, samples, packages, update protocol", run_cmd_job(["node", "web/test_web.mjs"]), weight=4.2))
+        jobs.append(TestJob("Canon gap: the installer's upload step against a simulated FM-1", run_cmd_job(["node", "tests/canon_gap_web_test.mjs"]), weight=0.3))
         jobs.append(TestJob("the site without internet in Chromium (skipped without Playwright)", run_cmd_job(["node", "tests/pwa_test.mjs", str(OUT / "pwa-site")]), weight=0.5))
 
     if have_preview and built_ok.get("preview_native"):

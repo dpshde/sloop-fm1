@@ -7,9 +7,21 @@
  * sample-accurate 4-track transport, Tracks 2-3 synths, Track 4 drums, Song
  * mode, Web Editor, and brick-proof OTA. */
 
+/* FELUCCA_CANON_GAP (CANON-GAP.md): every ct_* function links into the Canon gap (flash 0x93000, outside the
+ * app slot: firmware/canon_gap.ld); the canon_trk_* wrappers at the end of this file stay in the app and call in
+ * only while canon_live (canon_gap.c: the gap checked against this very build). The entry points are noinline so
+ * that the compiler cannot pull their bodies into the wrappers (into the app). */
+#if FELUCCA_CANON_GAP
+#define CT_ENTRY __attribute__((noinline))
+#else
+#define CT_ENTRY
+#endif
+
 #define CT_BARS 16u
 #define CT_NO_CHORD 0xFFu
 #define CT_K_MAX 12u
+#define CT_LIST_MAX 96u
+#define CT_OPTS_HIDE_MS 1300u  /* OPTIONS overlay hides this many ms after the last KNOB 1/2 (or SELECT) turn; SEL stays */
 
 /* Chord qualities: the first CT_QM are the model's 6 output qualities, in its order (canon_m2_1k:
    M, m, 7, m7, maj7, sus4), so a suggestion's quality index is a CT_Q_* as is. The rest let the
@@ -46,10 +58,14 @@ typedef struct {
     uint32_t last_sig;
     uint8_t was_drawn;
 
-    /* SEL: every suggestion for the focused bar, safest first (ct_list_build) */
+    /* OPTIONS list: SEL opens it sticky (no timeout); KNOB 1/2 open it as an overlay that
+       hides CT_OPTS_HIDE_MS after the last turn. Each detent moves the highlight and writes
+       the chord into the bar (audible when stopped). */
     uint8_t list_mode;
+    uint8_t list_sticky;    /* 1: opened by SEL, no auto-hide */
     uint8_t list_n, list_sel, list_top;
-    uint8_t list_r[72], list_q[72];
+    uint32_t list_hide_ms;  /* 0: none; else hide when (int32_t)(fm1_ms - list_hide_ms) >= 0 */
+    uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B */
 
     /* Reversible history tape for KNOB 2 (slot 0 = pinned OG, 1..31 = generated S/C/B,
      * turning right past the end generates infinitely while preserving history back to OG) */
@@ -70,13 +86,24 @@ typedef struct {
 
 static canon_trk_t ct;
 
-/* The screen font is capitals only (gfx.c glyph); these two slots hold a real lower-case b and m
-   (gen_font.py), so chord names read "Eb", "Am7", "Bbm7b5". Joined by string concatenation, never
+/* The screen font is capitals only (gfx.c folds a-z); these C1 slots hold real lower-case letters
+   (gen_font.py, 0x80..0x89): b m for "Eb", "Am7"; i v for "vii"; a j s u d for roman suffixes
+   "IVmaj7", "Isus4", "Iadd9"; oslash (x-height) for "viiø7". Joined by string concatenation, never
    followed directly by a hex digit inside one literal. */
 #define CT_b "\x80"
 #define CT_m "\x81"
 #define CT_i "\x82"
 #define CT_v "\x83"
+#define CT_a "\x84"
+#define CT_j "\x85"
+#define CT_s "\x86"
+#define CT_u "\x87"
+#define CT_d "\x88"
+#define CT_o "\x89"            /* Terminus lower-case oslash; not folded Ø, not a zero */
+#define CT_maj7 CT_m CT_a CT_j "7"
+#define CT_sus4 CT_s CT_u CT_s "4"
+#define CT_sus2 CT_s CT_u CT_s "2"
+#define CT_hdim CT_o "7"        /* half-diminished: viiø7 */
 
 /* Canon's theory colours (the book, canon/apps/tui styles.go): one family for intervals, chord
    qualities and roman numerals alike. Perfect / sus steel blue, major / dominant amber, minor
@@ -89,7 +116,7 @@ typedef struct {
     uint16_t rel;           /* pitch classes above the root (bit 0 = the root) */
     const char *sym;        /* after the root on screen: "m7", "MAJ7", "m7b5" */
     const char *name;       /* spelled out (the now-playing screen) */
-    const char *rn;         /* after a roman numeral, whose case already says minor: "7", "\xb0", "MAJ7" */
+    const char *rn;         /* after a roman numeral, whose case already says minor: "7", "\xb0", "maj7" (lower-case slots) */
     uint8_t minor;          /* has a minor third (KNOB 3's base family) */
     uint8_t bucket;         /* the model's input bucket: 0 M, 1 m, 2 7, 3 m7, 4 maj7, 5 dim / m7b5, 6 other */
 } ct_qual_t;
@@ -98,20 +125,20 @@ static const ct_qual_t CT_QUAL[CT_Q_COUNT] = {
     {0x089u, CT_m,                  "MINOR",             "",              1, 1},
     {0x491u, "7",                   "DOMINANT 7",        "7",             0, 2},
     {0x489u, CT_m "7",              "MINOR 7",           "7",             1, 3},
-    {0x891u, "MAJ7",                "MAJOR 7",           "MAJ7",          0, 4},
-    {0x0A1u, "SUS4",                "SUSPENDED 4",       "SUS4",          0, 6},
+    {0x891u, "MAJ7",                "MAJOR 7",           CT_maj7,         0, 4},
+    {0x0A1u, "SUS4",                "SUSPENDED 4",       CT_sus4,         0, 6},
     {0x049u, "\xb0",                "DIMINISHED",        "\xb0",          1, 5},
     {0x111u, "+",                   "AUGMENTED",         "+",             0, 6},
-    {0x085u, "SUS2",                "SUSPENDED 2",       "SUS2",          0, 6},
+    {0x085u, "SUS2",                "SUSPENDED 2",       CT_sus2,         0, 6},
     {0x081u, "5",                   "POWER CHORD",       "5",             0, 6},
     {0x291u, "6",                   "MAJOR 6",           "6",             0, 4},
     {0x289u, CT_m "6",              "MINOR 6",           "6",             1, 3},
-    {0x449u, CT_m "7" CT_b "5",     "HALF DIMINISHED",   "\xd8" "7",      1, 5},
+    {0x449u, CT_m "7" CT_b "5",     "HALF DIMINISHED",   CT_hdim,         1, 5},
     {0x249u, "\xb0" "7",            "DIMINISHED 7",      "\xb0" "7",      1, 5},
-    {0x889u, CT_m "MAJ7",           "MINOR MAJOR 7",     "MAJ7",          1, 1},
-    {0x4A1u, "7SUS4",               "7 SUSPENDED 4",     "7SUS4",         0, 2},
+    {0x889u, CT_m "MAJ7",           "MINOR MAJOR 7",     CT_maj7,         1, 1},
+    {0x4A1u, "7SUS4",               "7 SUSPENDED 4",     "7" CT_sus4,     0, 2},
     {0x511u, "+7",                  "AUGMENTED 7",       "+7",            0, 2},
-    {0x911u, "+MAJ7",               "AUGMENTED MAJOR 7", "+MAJ7",         0, 4},
+    {0x911u, "+MAJ7",               "AUGMENTED MAJOR 7", "+" CT_maj7,     0, 4},
     {0x451u, "7" CT_b "5",          "7 FLAT 5",          "7" CT_b "5",    0, 2},
 };
 
@@ -167,6 +194,19 @@ static int ct_chord_fits(uint8_t root, uint8_t q)
     if (root > 11u || q >= CT_Q_COUNT) return 0;
     if (ct.scale == CT_SCALE_CHROM) return 1;
     return (ct_chord_pcs(root, q) & ~ct_scale_pcs()) == 0;
+}
+
+/* The chord of quality q on `root` as the key spells it, or 0xFF: q itself when it fits the scale. The model's six
+   output qualities have no diminished chord, so a minor triad / minor seventh that the key does not hold, on a root
+   where the key's own chord is diminished (vii in major, ii in minor, vi in dorian, iii in mixolydian), stands for
+   that diminished triad / half-diminished seventh, at the model's rank for the minor one (before this the vii was
+   never offered, and a key held on it sounded B major or Bm: ct_key_table fell through to the model's best at all). */
+static uint8_t ct_fit_q(uint8_t root, uint8_t q)
+{
+    if (ct_chord_fits(root, q)) return q;
+    if (q == CT_Q_MIN && ct_chord_fits(root, CT_Q_DIM)) return CT_Q_DIM;
+    if (q == CT_Q_M7 && ct_chord_fits(root, CT_Q_M7B5)) return CT_Q_M7B5;
+    return 0xFFu;
 }
 
 /* do extension e's tones sit in the scale (on this root)? */
@@ -340,7 +380,7 @@ static void ct_short(char *s)
 }
 
 /* the roman numeral in the key: the degree (flats a lower-case b), lower case for a minor 3rd,
-   then the quality's suffix: "I", "vi", "ii7", "bVII", "vii\xb0", "V7SUS4" */
+   then the quality's suffix, always lower case: "I", "vi", "ii7", "bVII", "vii\xb0", "viiø7", "IVmaj7", "V7", "imaj7" */
 static void ct_bar_roman(const ct_bar_t *b, char *out, uint32_t cap)
 {
     static const char *const RM[12] = {
@@ -437,7 +477,7 @@ UI_SMALL static void ct_preview_focus(void)
     ct.preview_off_ms = fm1_ms + 550u;
 }
 
-UI_SMALL static void canon_trk_init(void)
+UI_SMALL static void ct_trk_init(void)
 {
     uint32_t i;
     if (ct.inited) return;
@@ -480,10 +520,10 @@ static uint32_t ct_suggestions(uint32_t bar, uint8_t *roots, uint8_t *quals, uin
     }
     n = canon_m2_topk(hq, hs, (uint8_t)len, CT_K_MAX, tiv, tq);
     for (i = 0; i < n && out_n < cap; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)tiv[i]);
-        if (!ct_chord_fits(r, tq[i])) continue;
+        uint8_t r = ct_pc((int32_t)origin + (int32_t)tiv[i]), fq = ct_fit_q(r, tq[i]);
+        if (fq == 0xFFu) continue;
         roots[out_n] = r;
-        quals[out_n] = tq[i];
+        quals[out_n] = fq;
         out_n++;
     }
     return out_n;
@@ -552,10 +592,10 @@ UI_SMALL static void ct_key_table(void)
     n = canon_m2_topk(hq, hs, (uint8_t)len, CM_K, iv, q);
     for (pass = 0; pass < 2u; pass++)    /* best fitting the scale, else best at all */
         for (i = 0; i < n; i++) {
-            uint8_t r = ct_pc((int32_t)origin + (int32_t)iv[i]);
+            uint8_t r = ct_pc((int32_t)origin + (int32_t)iv[i]), fq = ct_fit_q(r, q[i]);
             if ((seen >> r) & 1u) continue;
-            if (pass == 0u && !ct_chord_fits(r, q[i])) continue;
-            kq[r] = q[i] < CT_QM ? q[i] : CT_Q_MAJ;
+            if (pass == 0u && fq == 0xFFu) continue;
+            kq[r] = pass == 0u ? fq : (q[i] < CT_QM ? q[i] : CT_Q_MAJ);
             seen |= (uint16_t)(1u << r);
         }
     for (i = 0; i < 12u; i++)
@@ -635,15 +675,15 @@ UI_SMALL static void ct_rec_build(uint32_t bar)
     /* Primary Safe / Color / Bold deck */
     n = canon_m2_deck(hq, hs, (uint8_t)len, div, dq, dtr);
     for (i = 0; i < n && ct.rec_pool_n < 16u; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)div[i]);
+        uint8_t r = ct_pc((int32_t)origin + (int32_t)div[i]), fq = ct_fit_q(r, dq[i]);
         int dup = 0;
-        if (!ct_chord_fits(r, dq[i])) continue;
-        if (ct.rec_og.root == r && ct.rec_og.quality == dq[i]) continue;
+        if (fq == 0xFFu) continue;
+        if (ct.rec_og.root == r && ct.rec_og.quality == fq) continue;
         for (j = 0; j < ct.rec_pool_n; j++)
-            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == dq[i]) { dup = 1; break; }
+            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == fq) { dup = 1; break; }
         if (dup) continue;
         ct.rec_pool_r[ct.rec_pool_n] = r;
-        ct.rec_pool_q[ct.rec_pool_n] = dq[i];
+        ct.rec_pool_q[ct.rec_pool_n] = fq;
         ct.rec_pool_t[ct.rec_pool_n] = (uint8_t)(dtr[i] + 1u); /* 1=S, 2=C, 3=B */
         ct.rec_pool_n++;
     }
@@ -651,15 +691,15 @@ UI_SMALL static void ct_rec_build(uint32_t bar)
     /* Remaining ranked top-K suggestions (deduplicated) */
     n = canon_m2_topk(hq, hs, (uint8_t)len, CT_K_MAX, tiv, tq);
     for (i = 0; i < n && ct.rec_pool_n < 16u; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)tiv[i]);
+        uint8_t r = ct_pc((int32_t)origin + (int32_t)tiv[i]), fq = ct_fit_q(r, tq[i]);
         int dup = 0;
-        if (!ct_chord_fits(r, tq[i])) continue;
-        if (ct.rec_og.root == r && ct.rec_og.quality == tq[i]) continue;
+        if (fq == 0xFFu) continue;
+        if (ct.rec_og.root == r && ct.rec_og.quality == fq) continue;
         for (j = 0; j < ct.rec_pool_n; j++)
-            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == tq[i]) { dup = 1; break; }
+            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == fq) { dup = 1; break; }
         if (dup) continue;
         ct.rec_pool_r[ct.rec_pool_n] = r;
-        ct.rec_pool_q[ct.rec_pool_n] = tq[i];
+        ct.rec_pool_q[ct.rec_pool_n] = fq;
         ct.rec_pool_t[ct.rec_pool_n] = (i < 3u) ? 1u : (i < 7u ? 2u : 3u);
         ct.rec_pool_n++;
     }
@@ -746,7 +786,7 @@ UI_SMALL static void ct_rec_step(int delta)
    the device never sets it) */
 static uint8_t ct_off;
 
-UI_SMALL static int canon_trk_active(void)
+CT_ENTRY UI_SMALL static int ct_trk_active(void)
 {
     if (ct_off) return 0;
     int at_home = ui.home || (cur_page()->scope == SC_TRK);
@@ -754,8 +794,8 @@ UI_SMALL static int canon_trk_active(void)
            !vis_shown() && !rec_wait && !ft_on && ui.layer == LY_PLAY && !ui.hold_kind;
 }
 
-UI_SMALL static int canon_trk_was_drawn(void) { return ct.was_drawn; }
-UI_SMALL static void canon_trk_clear_drawn(void) { ct.was_drawn = 0; ct.edit_mode = 0; ct.list_mode = 0; }
+CT_ENTRY UI_SMALL static int ct_trk_was_drawn(void) { return ct.was_drawn; }
+CT_ENTRY UI_SMALL static void ct_trk_clear_drawn(void) { ct.was_drawn = 0; ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; }
 
 /* Hear any chord on Track 1 for a moment (stopped only: playing, the sequencer has the track) */
 UI_SMALL static void ct_preview_chord(const ct_bar_t *b)
@@ -776,13 +816,18 @@ UI_SMALL static void ct_preview_chord(const ct_bar_t *b)
     ct.preview_off_ms = fm1_ms + 550u;
 }
 
-/* The SEL list: every chord the model ranks for the focused bar after the bars before it (the
-   same context as the key audition), most probable first: Safe -> Color -> Bold. In a key only
-   the chords that fit its scale; CHROM all 72 (12 roots x 6 qualities). */
+/* The SEL list: every option for the focused bar after the bars before it (the same context as the key audition),
+   in tiers, Safe -> Color -> Bold, each tier most probable first. Tiers are the deck picker's: a chord the deck
+   picked (canon_m2_deck) keeps its band; any other takes its band from its gap to the model's best chord (the
+   deck's own thresholds: <= CM_D_SAFE Safe, <= CM_D_COLOR_EXT Color, past that Bold). In a key the chords that
+   fit its scale (ct_fit_q: the key's diminished chord stands for the model's minor on its root); after the model's
+   own, every other chord of the editor's 19 qualities that the key holds, as Bold (the model has no word for them).
+   CHROM: the model's 72, and the rest while room lasts. */
 UI_SMALL static void ct_list_build(void)
 {
-    uint8_t hq[8], hs[8], hr[8], iv[CM_K], q[CM_K];
-    uint32_t len = 0, b = ct.focus, i, n, origin;
+    uint8_t hq[8], hs[8], hr[8], iv[CM_K], q[CM_K], div[5], dq[5], dtr[5], tr[CT_LIST_MAX], cr[CT_LIST_MAX], cq[CT_LIST_MAX];
+    int32_t lg[CM_K], lmax = -10000;
+    uint32_t len = 0, b = ct.focus, i, n, nd, origin, nt = 0, t, r;
     while (b > 0 && len < 8u) {
         b--;
         if (ct.bar[b].root == CT_NO_CHORD) continue;
@@ -799,33 +844,154 @@ UI_SMALL static void ct_list_build(void)
         for (i = 1; i < len; i++) hs[i] = ct_pc((int32_t)hr[i - 1u] - (int32_t)hr[i]);
         origin = hr[0];
     }
+    nd = canon_m2_deck(hq, hs, (uint8_t)len, div, dq, dtr);
+    canon_m2_scores(hq, hs, (uint8_t)len, lg);
+    for (i = 0; i < CM_K; i++)                      /* the best chord that is not the last one again, as the deck's */
+        if (!(i / CM_NQ == 0u && i % CM_NQ == hq[0] && hq[0] < CM_NQ) && lg[i] > lmax) lmax = lg[i];
     n = canon_m2_topk(hq, hs, (uint8_t)len, CM_K, iv, q);
-    ct.list_n = 0;
-    for (i = 0; i < n && ct.list_n < 72u; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)iv[i]);
-        if (q[i] >= CT_QM || !ct_chord_fits(r, q[i])) continue;
-        ct.list_r[ct.list_n] = r;
-        ct.list_q[ct.list_n] = q[i];
-        ct.list_n++;
+    for (i = 0; i < n && nt < CT_LIST_MAX; i++) {
+        uint8_t fq;
+        r = ct_pc((int32_t)origin + (int32_t)iv[i]);
+        fq = ct_fit_q((uint8_t)r, q[i]);
+        if (fq == 0xFFu) continue;
+        t = (uint32_t)(lmax - lg[iv[i] * CM_NQ + q[i]]);
+        t = t <= CM_D_SAFE ? 0u : (t <= CM_D_COLOR_EXT ? 1u : 2u);
+        for (b = 0; b < nd; b++)
+            if (div[b] == iv[i] && dq[b] == q[i]) { t = dtr[b]; break; }
+        cr[nt] = (uint8_t)r; cq[nt] = fq; tr[nt] = (uint8_t)t; nt++;
     }
-    if (ct.list_sel >= ct.list_n) ct.list_sel = 0;
+    ct.list_n = 0;
+    for (t = 0; t < 3u; t++)                        /* (a stable sort into the tiers) */
+        for (i = 0; i < nt; i++)
+            if (tr[i] == t) {
+                ct.list_r[ct.list_n] = cr[i]; ct.list_q[ct.list_n] = cq[i]; ct.list_t[ct.list_n] = (uint8_t)t;
+                ct.list_n++;
+            }
+    for (i = 0; i < CT_Q_COUNT; i++)                /* the rest of the editor's qualities the key holds: Bold */
+        for (r = 0; r < 12u; r++) {
+            uint8_t rr = ct_pc((int32_t)origin + (int32_t)r);
+            int have = 0;
+            if (ct.list_n >= CT_LIST_MAX || !ct_chord_fits(rr, (uint8_t)i)) continue;
+            for (b = 0; b < ct.list_n; b++)
+                if (ct.list_r[b] == rr && ct.list_q[b] == (uint8_t)i) { have = 1; break; }
+            if (have) continue;
+            ct.list_r[ct.list_n] = rr; ct.list_q[ct.list_n] = (uint8_t)i; ct.list_t[ct.list_n] = 2u;
+            ct.list_n++;
+        }
+    ct.list_sel = 0;                                /* the bar's own chord, if the list holds it */
+    for (i = 0; i < ct.list_n; i++)
+        if (ct.bar[ct.focus].root == ct.list_r[i] && ct.bar[ct.focus].quality == ct.list_q[i]) { ct.list_sel = (uint8_t)i; break; }
     ct.list_top = 0;
 }
 
-/* a list position's tier: the first 3 Safe, the next 4 Color, the rest Bold (as ct_rec_build bands
-   the ranked answers) */
-static uint32_t ct_list_tier(uint32_t i) { return i < 3u ? 0u : (i < 7u ? 1u : 2u); }
+/* a list position's tier: 0 Safe, 1 Color, 2 Bold (ct_list_build) */
+static uint32_t ct_list_tier(uint32_t i) { return i < ct.list_n ? ct.list_t[i] : 2u; }
 
-UI_SMALL static void canon_trk_toggle_list(void)
+UI_SMALL static void ct_list_close(void)
 {
-    if (!ct.inited) canon_trk_init();
-    if (ct.edit_mode) return;
-    ct.list_mode = (uint8_t)!ct.list_mode;
-    if (ct.list_mode) {
-        ct.list_sel = 0;
-        ct_list_build();
-    }
+    ct.list_mode = 0;
+    ct.list_sticky = 0;
+    ct.list_hide_ms = 0;
     ui.force = 1;
+}
+
+/* Reset the overlay auto-hide clock (sticky SEL lists ignore it). */
+UI_SMALL static void ct_list_touch(void)
+{
+    if (ct.list_mode && !ct.list_sticky)
+        ct.list_hide_ms = fm1_ms + CT_OPTS_HIDE_MS;
+}
+
+/* Open the OPTIONS list on the bar's current chord. sticky: SEL (no timeout); else KNOB 1/2. */
+UI_SMALL static void ct_list_open(int sticky)
+{
+    if (!ct.inited) ct_trk_init();
+    if (ct.edit_mode) return;
+    ct_list_build();                            /* (highlight starts on the bar's own chord) */
+    ct.list_mode = 1;
+    ct.list_sticky = sticky ? 1u : 0;
+    ct.list_hide_ms = 0;
+    if (!sticky) ct_list_touch();
+    ui.force = 1;
+}
+
+/* Write the highlighted option into the focused bar, now (not preview-then-confirm). Stopped, it also sounds. */
+UI_SMALL static void ct_list_apply_sel(void)
+{
+    ct_bar_t nb;
+    if (!ct.list_mode || !ct.list_n) return;
+    nb.root = ct.list_r[ct.list_sel % ct.list_n];
+    nb.quality = ct.list_q[ct.list_sel % ct.list_n];
+    nb.ext = CT_EXT_NONE;
+    nb.inv = CT_INV_ROOT;
+    ct.bar[ct.focus] = nb;
+    ct.rec_valid = 0;
+    ct_sync_anchor();
+    ct_sync_to_seq();
+    ct_preview_focus();                         /* (no-op while playing: the sequencer already has the bar) */
+    ui.force = 1;
+}
+
+/* KNOB 2 / SELECT: one step through the whole list (wraps), applied live. */
+UI_SMALL static void ct_list_step_all(int dir)
+{
+    int32_t ns;
+    if (!ct.list_n) return;
+    ns = (int32_t)ct.list_sel + (dir > 0 ? 1 : -1);
+    if (ns < 0) ns = (int32_t)ct.list_n - 1;
+    if (ns >= (int32_t)ct.list_n) ns = 0;
+    if ((uint32_t)ns != ct.list_sel) {
+        ct.list_sel = (uint8_t)ns;
+        ct_list_apply_sel();
+    }
+}
+
+/* The list index of the key's preferred quality on root r (the same order as KNOB 1's old PREF_Q). */
+static uint8_t ct_list_pref_at(uint8_t r)
+{
+    static const uint8_t PREF_Q[CT_QM + 2u] = {
+        CT_Q_MAJ, CT_Q_MIN, CT_Q_M7, CT_Q_7, CT_Q_MAJ7, CT_Q_SUS4,
+        CT_Q_DIM, CT_Q_M7B5
+    };
+    uint32_t qi, i;
+    for (qi = 0; qi < CT_QM + 2u; qi++) {
+        if (!ct_chord_fits(r, PREF_Q[qi])) continue;
+        for (i = 0; i < ct.list_n; i++)
+            if (ct.list_r[i] == r && ct.list_q[i] == PREF_Q[qi]) return (uint8_t)i;
+    }
+    for (i = 0; i < ct.list_n; i++)
+        if (ct.list_r[i] == r) return (uint8_t)i;
+    return 0xFFu;
+}
+
+/* KNOB 1: one step to the next/previous scale degree (wraps), landing on that root's preferred chord in the list. */
+UI_SMALL static void ct_list_step_diatonic(int dir)
+{
+    uint16_t sm = ct_scale_pcs();
+    uint8_t cur, nr, idx;
+    uint32_t tries;
+    int step = dir > 0 ? 1 : -1;
+    if (!ct.list_n) return;
+    cur = ct.list_sel < ct.list_n ? ct.list_r[ct.list_sel]
+        : (ct.bar[ct.focus].root != CT_NO_CHORD ? ct.bar[ct.focus].root : ct.key_root);
+    nr = cur;
+    for (tries = 0; tries < 12u; tries++) {
+        nr = ct_pc((int32_t)nr + step);
+        if (ct.scale == CT_SCALE_CHROM || ((sm >> nr) & 1u)) break;
+    }
+    idx = ct_list_pref_at(nr);
+    if (idx == 0xFFu || idx == ct.list_sel) return;
+    ct.list_sel = idx;
+    ct_list_apply_sel();
+}
+
+/* SEL: open a sticky list (no timeout), or dismiss immediately if it is already open (overlay or sticky). */
+CT_ENTRY UI_SMALL static void ct_trk_toggle_list(void)
+{
+    if (!ct.inited) ct_trk_init();
+    if (ct.edit_mode) return;
+    if (ct.list_mode) ct_list_close();
+    else ct_list_open(1);
 }
 
 /* EDIT in the list: the highlighted chord into the focused bar, then on to the next bar (its list) */
@@ -881,12 +1047,12 @@ UI_SMALL static int ct_apply_held(void)
 /* A tap of EDIT on the Canon track (ui_input.c layer_tap). A held key's chord, or the SEL list's
    highlight, goes into the bar; else the tap opens / closes the Chord Sculptor. A second tap within
    400 ms undoes the first and returns 0: the caller then runs SLOOP's own EDIT (its sound pages). */
-UI_SMALL static int canon_trk_edit_tap(void)
+CT_ENTRY UI_SMALL static int ct_trk_edit_tap(void)
 {
     static uint32_t last_ms;
     static uint8_t last_ok, prev_edit;
     static ct_bar_t prev_bar;
-    if (!ct.inited) canon_trk_init();
+    if (!ct.inited) ct_trk_init();
     if (ct_apply_held() || ct_apply_list()) { last_ok = 0; return 1; }
     if (last_ok && fm1_ms - last_ms < 400u) {          /* double tap: put the first tap back, SLOOP's EDIT */
         last_ok = 0;
@@ -902,19 +1068,19 @@ UI_SMALL static int canon_trk_edit_tap(void)
     prev_edit = ct.edit_mode;
     prev_bar = ct.bar[ct.focus];
     ct.edit_mode = (uint8_t)!ct.edit_mode;
-    ct.list_mode = 0;
+    ct_list_close();
     /* (an empty bar opens empty: ROOT "-"; K1, a key or another knob gives it a chord) */
     ui.force = 1;
     return 1;
 }
 
-UI_SMALL static void canon_trk_tick(void)
+CT_ENTRY UI_SMALL static void ct_trk_tick(void)
 {
     if (ct_off) { ct_klive = 0u; return; }
-    if (!ct.inited) canon_trk_init();
+    if (!ct.inited) ct_trk_init();
     if (trk[0].p[P_VOICE] != V_POLY) trk[0].p[P_VOICE] = V_POLY;
     /* Spine view: Track 1's keys audition Canon's chord for their root (seq.c key_down) */
-    if (canon_trk_active() && !ct.edit_mode) {
+    if (ct_trk_active() && !ct.edit_mode) {
         ct_key_table();
         ct_klive = 1u;
     } else {
@@ -922,41 +1088,47 @@ UI_SMALL static void canon_trk_tick(void)
     }
     if (ct.preview_off_ms && (int32_t)(fm1_ms - ct.preview_off_ms) >= 0)
         ct_preview_stop();
+    /* OPTIONS overlay: hide after CT_OPTS_HIDE_MS of no KNOB 1/2 (or SELECT) motion. Sticky SEL lists stay.
+       UI-thread only (the same tick that fills the key table): playback and the clock are untouched. */
+    if (ct.list_mode && !ct.list_sticky && ct.list_hide_ms &&
+        (int32_t)(fm1_ms - ct.list_hide_ms) >= 0)
+        ct_list_close();
 }
 
 /* Handle SELECT, KNOB 1..4, EDIT tap, and EDIT-mode keys when Track 1 Canon is active.
  * Returns 1 if it consumed the encoders/edit action. */
-UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io)
+CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
 {
     int32_t s;
     uint32_t k;
     (void)pressed_io;
-    if (!canon_trk_active()) {
+    if (!ct_trk_active()) {
         ct.edit_mode = 0;
-        ct.list_mode = 0;
+        if (ct.list_mode) ct_list_close();
         return 0;
     }
-    if (!ct.inited) canon_trk_init();
+    if (!ct.inited) ct_trk_init();
 
-    /* The SEL list: SELECT moves (and plays) the highlight; EDIT sets it, SEL closes (layer taps) */
+    /* OPTIONS list (SEL sticky, or KNOB 1/2 overlay): SELECT and KNOB 2 walk the whole list;
+       KNOB 1 walks the diatonic subset. Each detent writes the chord into the bar now. */
     if (ct.list_mode) {
         if ((s = panel_enc(EN_SELECT)) != 0 && ct.list_n) {
-            int32_t ns = (int32_t)ct.list_sel + (s > 0 ? 1 : -1);
-            if (ns < 0) ns = 0;
-            if (ns >= (int32_t)ct.list_n) ns = (int32_t)ct.list_n - 1;
-            if ((uint32_t)ns != ct.list_sel) {
-                ct_bar_t pb;
-                ct.list_sel = (uint8_t)ns;
-                pb.root = ct.list_r[ns]; pb.quality = ct.list_q[ns]; pb.ext = CT_EXT_NONE; pb.inv = CT_INV_ROOT;
-                ct_preview_chord(&pb);
-            }
-            ui.force = 1;
+            ct_list_step_all(s);
+            ct_list_touch();
         }
-        for (k = 0; k < 4u; k++) panel_enc(EN_K1 + k);
+        if ((s = panel_enc(EN_K1)) != 0) {
+            ct_list_step_diatonic(s);
+            ct_list_touch();
+        }
+        if ((s = panel_enc(EN_K2)) != 0) {
+            ct_list_step_all(s);
+            ct_list_touch();
+        }
+        for (k = 2; k < 4u; k++) panel_enc(EN_K1 + k);  /* KNOB 3/4 stay parked until the list closes */
         return 1;
     }
 
-    /* (EDIT taps come through canon_trk_edit_tap: ui_input.c strips the layer buttons from pressed) */
+    /* (EDIT taps come through ct_trk_edit_tap: ui_input.c strips the layer buttons from pressed) */
 
     /* EDIT mode: tapping any of the 27 chromatic keys sets the focused bar's root */
     if (ct.edit_mode) {
@@ -1015,37 +1187,15 @@ UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io)
             ct_sync_to_seq();
             ct_preview_focus();
         } else if (k == 0u) {
-            /* KNOB 1: step root to adjacent scale root (semitone in Chromatic) */
-            uint16_t sm = ct_scale_pcs();
-            uint8_t cur_r = ct.bar[ct.focus].root != CT_NO_CHORD ? ct.bar[ct.focus].root : ct.key_root;
-            uint8_t cur_q = ct.bar[ct.focus].root != CT_NO_CHORD ? ct.bar[ct.focus].quality : CT_Q_MAJ;
-            int step = s > 0 ? 1 : -1;
-            uint32_t tries;
-            uint8_t nr = cur_r, nq = cur_q;
-            for (tries = 0; tries < 12u; tries++) {
-                nr = ct_pc((int32_t)nr + step);
-                if ((sm >> nr) & 1u) break;
-            }
-            if (!ct_chord_fits(nr, nq)) {
-                static const uint8_t PREF_Q[CT_QM] = {
-                    CT_Q_MAJ, CT_Q_MIN, CT_Q_M7, CT_Q_7, CT_Q_MAJ7, CT_Q_SUS4
-                };
-                uint32_t qi;
-                for (qi = 0; qi < CT_QM; qi++) {
-                    if (ct_chord_fits(nr, PREF_Q[qi])) { nq = PREF_Q[qi]; break; }
-                }
-            }
-            ct.bar[ct.focus].root = nr;
-            ct.bar[ct.focus].quality = nq;
-            ct.bar[ct.focus].ext = CT_EXT_NONE;
-            ct.bar[ct.focus].inv = CT_INV_ROOT;
-            ct.rec_valid = 0;
-            ct_sync_anchor();
-            ct_sync_to_seq();
-            ct_preview_focus();
+            /* KNOB 1: OPTIONS overlay, then one diatonic step (applied live) */
+            ct_list_open(0);
+            ct_list_step_diatonic(s);
+            ct_list_touch();
         } else if (k == 1u) {
-            /* KNOB 2: ordered recommendations (OG -> Safe -> Color -> Bold, reversible!) */
-            ct_rec_step(s);
+            /* KNOB 2: OPTIONS overlay, then one step through the whole list (applied live) */
+            ct_list_open(0);
+            ct_list_step_all(s);
+            ct_list_touch();
         } else if (k == 2u) {
             /* KNOB 3: shuffle extensions / voicings keeping the same base chord */
             uint8_t rr[4], qq[4];
@@ -1135,9 +1285,10 @@ static void ct_card_val(int32_t x, int32_t y, const char *s, uint16_t c)
     cv_text(x, y + 8, &FONT_S, v, c);
 }
 
-/* The SEL list screen: the focused bar's every suggestion, safest first. 8 rows of 22 px scroll
-   with the highlight; each row: the tier (S / C / B, Canon's Safe / Colorful / Bold colours), the
-   chord in its quality's family colour, its numeral; the bar's current chord is marked NOW. */
+/* The SEL list screen: every option for the focused bar in context (the chord before it, the one after it, the
+   key), Safe -> Color -> Bold. 8 rows of 22 px scroll with the highlight, a bar down the edge says where in the
+   list; each row: the tier (S / C / B, Canon's Safe / Colorful / Bold colours), the chord in its quality's family
+   colour, its numeral; the bar's current chord is marked NOW. */
 UI_SMALL static void ct_draw_list(void)
 {
     static const char *const TL[3] = {"S", "C", "B"};
@@ -1149,7 +1300,7 @@ UI_SMALL static void ct_draw_list(void)
     for (band = 0; band < 2u; band++) {
         int32_t oy = (int32_t)band * 120;               /* (each band draws everything, clipped to its rows) */
         cv_begin(240, 120, C_BLACK);
-        cv_text(8, 6 - oy, &FONT_S, "SUGGESTIONS", C_WHITE);
+        cv_text(8, 6 - oy, &FONT_S, "OPTIONS", C_WHITE);
         {
             uint32_t bn = (uint32_t)ct.focus + 1u;
             char num[3] = {(char)(bn >= 10u ? '1' : '0' + bn), (char)(bn >= 10u ? '0' + bn - 10u : 0), 0};
@@ -1170,11 +1321,17 @@ UI_SMALL static void ct_draw_list(void)
             } else {
                 ct_cat(buf, "OPENING", sizeof buf);
             }
-            ct_cat(buf, "  ", sizeof buf);
+            if (ct.focus + 1u < CT_BARS && ct.bar[ct.focus + 1u].root != CT_NO_CHORD) {
+                ct_cat(buf, "  NEXT ", sizeof buf);
+                ct_bar_name(&ct.bar[ct.focus + 1u], nm, sizeof nm);
+                ct_cat(buf, nm, sizeof buf);
+            }
+            cv_text(8, 24 - oy, &FONT_S, buf, C_GRAY);
+            buf[0] = 0;
             ct_cat(buf, CT_PCNAME[ct.key_root % 12u], sizeof buf);
             ct_cat(buf, " ", sizeof buf);
             ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sizeof buf);
-            cv_text(8, 24 - oy, &FONT_S, buf, C_GRAY);
+            cv_text(112, 6 - oy, &FONT_S, buf, C_GRAY);
         }
         for (i = 0; i < rows && ct.list_top + i < ct.list_n; i++) {
             uint32_t li = ct.list_top + i, t = ct_list_tier(li);
@@ -1192,6 +1349,11 @@ UI_SMALL static void ct_draw_list(void)
             cv_text(112, y + 2, &FONT_S, rn, sel ? C_WHITE : C_GRAY);
             if (ct.bar[ct.focus].root == lb.root && ct.bar[ct.focus].quality == lb.quality)
                 cv_text(196, y + 2, &FONT_S, "NOW", TE_COL[0]);
+        }
+        if (ct.list_n > rows) {                          /* where in the list: a bar down the right edge */
+            int32_t th = (int32_t)(rows * rh) - 2, bh = th * (int32_t)rows / (int32_t)ct.list_n;
+            cv_rect(237, (int32_t)top_y - oy, 2, th, RGB(44, 48, 58));
+            cv_rect(237, (int32_t)top_y + th * (int32_t)ct.list_top / (int32_t)ct.list_n - oy, 2, bh < 4 ? 4 : bh, C_GRAY);
         }
         if (!ct.list_n) cv_text(8, (int32_t)top_y - oy, &FONT_S, "NO CHORD FITS THE SCALE", C_GRAY);
         {   /* position and keys */
@@ -1305,7 +1467,7 @@ UI_SMALL static void ct_draw_playing(const ct_bar_t *b, const uint8_t *nt, uint3
     cv_blit(0, 120);
 }
 
-UI_SMALL static void canon_trk_draw(void)
+CT_ENTRY UI_SMALL static void ct_trk_draw(void)
 {
     uint32_t play_bar = song.playing ? (trk[0].seq_idx % CT_BARS) : 0xFFu;
     uint32_t sig = (uint32_t)ct.focus * 7u + (uint32_t)ct.scale * 131u + (uint32_t)ct.edit_mode * 997u +
@@ -1334,7 +1496,7 @@ UI_SMALL static void canon_trk_draw(void)
         sig = sig * 31u + 7919u + (uint32_t)ab.root * 29u + (uint32_t)ab.quality * 89u + (uint32_t)ab.ext * 443u;
         for (i = 0; i < an; i++) sig = sig * 131u + ant[i];
     }
-    if (!ct.inited) canon_trk_init();
+    if (!ct.inited) ct_trk_init();
     if (!ui.force && ct.was_drawn && sig == ct.last_sig) return;
     ct.last_sig = sig;
     ct.was_drawn = 1;
@@ -1510,4 +1672,33 @@ UI_SMALL static void canon_trk_draw(void)
     ct_cat(buf, CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT], sizeof buf);
     cv_text(164, 92, &FONT_S, buf, ct.scale == CT_SCALE_CHROM ? TE_COL[2] : TE_COL[1]);
     cv_blit(0, 124);
+}
+
+/* ---- the entry points the rest of SLOOP calls (ui_draw.c, ui_input.c): in the app, never in the gap ---- */
+UI_SMALL static int canon_trk_active(void) { return canon_live ? ct_trk_active() : 0; }
+UI_SMALL static int canon_trk_was_drawn(void) { return canon_live ? ct_trk_was_drawn() : 0; }
+UI_SMALL static void canon_trk_clear_drawn(void)
+{
+    if (canon_live)
+        ct_trk_clear_drawn();
+}
+UI_SMALL static void canon_trk_toggle_list(void)
+{
+    if (canon_live)
+        ct_trk_toggle_list();
+}
+UI_SMALL static int canon_trk_edit_tap(void) { return canon_live ? ct_trk_edit_tap() : 0; }
+UI_SMALL static void canon_trk_tick(void)
+{
+#if FELUCCA_CANON_GAP
+    canon_gap_boot();                                 /* (once: the gap checked, canon_gap.c) */
+#endif
+    if (canon_live)
+        ct_trk_tick();
+}
+UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io) { return canon_live ? ct_trk_handle_input(pressed_io) : 0; }
+UI_SMALL static void canon_trk_draw(void)
+{
+    if (canon_live)
+        ct_trk_draw();
 }

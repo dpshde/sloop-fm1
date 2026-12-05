@@ -251,14 +251,20 @@ static void cv_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c)
 
 /* glyph index of a character: the screen shows capitals only (SLOOP 2.6: bold capitals read better on the
  * small screen), so lower case folds to upper case, Latin-1 too (\xfc -> \xdc; not the division sign, nor sharp
- * s and y diaeresis, which have none); anything missing (and C1 controls) draws as '?'; 127 (DEL) is SLOOP's flat sign (CH_FLAT) */
-#define CH_FLAT "\x7f"
+ * s and y diaeresis, which have none); anything missing (and C1 controls) draws as '?' */
+#if FELUCCA_CANON
+#define CH_FLAT "\x7f"           /* Canon: 127 (DEL) is the flat sign, 0x80..0x89 lower-case slots (gen_font.py) */
+#endif
 static uint32_t glyph(const felucca_font_t *f, uint32_t ch)
 {
     if ((ch >= 'a' && ch <= 'z') || (ch >= 0xE0u && ch <= 0xFEu && ch != 0xF7u))
         ch -= 32u;
-    if (ch < f->first || ch > f->last || (ch > 0x83u && ch < 160u))  /* (127: the flat sign; 0x80..0x83: a lower-case
-                                                                     * b, m, i, v, the Canon track's chord names; gen_font.py) */
+#if !FELUCCA_CANON
+    if (ch < f->first || ch > f->last || (ch >= 127u && ch < 160u))
+#else /* FELUCCA_CANON */
+    if (ch < f->first || ch > f->last || (ch > 0x89u && ch < 160u))  /* (127: the flat sign; 0x80..0x89: lower-case
+                                                                     * b m i v a j s u d and oslash, the Canon track's names and roman suffixes; gen_font.py) */
+#endif /* FELUCCA_CANON */
         ch = '?';
     return ch - f->first;
 }

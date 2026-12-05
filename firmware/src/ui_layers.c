@@ -548,7 +548,11 @@ UI_SMALL static void layer_knobs(uint32_t layer)
         case LY_SCALE:
             if (k == 0u) {
                 if (!is_drum(t))
+#if !FELUCCA_CANON
+                    t->p[P_CHORD] = (int16_t)clamp(t->p[P_CHORD] + s, 0, 5);
+#else /* FELUCCA_CANON */
                     t->p[P_CHORD] = (int16_t)clamp(t->p[P_CHORD] + s, 0, (int32_t)(sizeof N_CHORD / sizeof N_CHORD[0]) - 1);
+#endif /* FELUCCA_CANON */
             } else if (k == 1u) {
                 uint32_t i;
                 int16_t v = (int16_t)clamp(trk[0].p[P_SCALE] + s, 0, NSCALES - 1);
@@ -922,6 +926,7 @@ UI_SMALL static void layer_screen_draw(void)
         str_cpy(sub + 5, N_NOTE[root], 4);
         str_cpy(sub + str_len(sub), " ", 2);
         te_lower(sub + str_len(sub), N_SCALE[clamp(trk[0].p[P_SCALE], 0, NSCALES - 1)], 8);
+#if FELUCCA_CANON
         if (ch_last_n && ch_last_part == sel && !is_drum(t) && t->p[P_CHORD]) {   /* the chord played last on it */
             char nm[12], rn[12];
             cn_chord_name(ch_last_root, ch_last_pcs, 1, nm, sizeof nm);
@@ -934,11 +939,22 @@ UI_SMALL static void layer_screen_draw(void)
             cn_cat(sub, " ", sizeof sub);
             cn_cat(sub, rn, sizeof sub);
         }
+#endif /* FELUCCA_CANON */
         for (i = 0; i < 16u; i++) {
             uint32_t k = key_of_white(i), pc = (53u + k) % 12u, in = (mask >> ((pc + 12u - root) % 12u)) & 1u;
             if (!is_drum(t) && t->p[P_CHORD]) {       /* chord mode: the chord this key plays (the i chord lit) */
                 uint8_t c[4];
                 uint32_t n = kb_map(t, k), m;
+#if !FELUCCA_CANON
+                if (n != KB_SILENT && (m = chord_notes(t, n, c)) != 0u) {
+                    uint32_t third = m > 1u ? (uint32_t)(c[1] - c[0]) : 4u;
+                    str_cpy(tl[i].lab, N_NOTE[c[0] % 12u], 8);
+                    if (t->p[P_CHORD] == 5)
+                        str_cpy(tl[i].lab + str_len(tl[i].lab), "5", 2);
+                    else if (third == 3u)
+                        str_cpy(tl[i].lab + str_len(tl[i].lab), "m", 2);
+                    pc = c[0] % 12u;
+#else /* FELUCCA_CANON */
                 uint8_t lr = 0, lb = 3u;
                 uint16_t lp = 0;
                 if (n != KB_SILENT && (m = chord_key_notes_ui(t, n, chord_mods(), c, &lr, &lp, &lb)) != 0u) {
@@ -955,6 +971,7 @@ UI_SMALL static void layer_screen_draw(void)
                         else if (third == 3u)
                             str_cpy(tl[i].lab + str_len(tl[i].lab), "m", 2);
                     }
+#endif /* FELUCCA_CANON */
                     in = 1;
                 }
             } else {
@@ -964,13 +981,21 @@ UI_SMALL static void layer_screen_draw(void)
             tl[i].fg = pc == root ? C_BLACK : in ? C_WHITE : TE_G2;
         }
         lab[0] = "chord", lab[1] = "scale", lab[2] = "keys", lab[3] = "transp";
+#if !FELUCCA_CANON
+        te_lower(v[0], N_CHORD[clamp(t->p[P_CHORD], 0, 5)], 8);
+#else /* FELUCCA_CANON */
         te_lower(v[0], N_CHORD[clamp(t->p[P_CHORD], 0, (int32_t)(sizeof N_CHORD / sizeof N_CHORD[0]) - 1)], 8);
+#endif /* FELUCCA_CANON */
         te_lower(v[1], N_SCALE[clamp(trk[0].p[P_SCALE], 0, NSCALES - 1)], 8);
         te_lower(v[2], N_QUANT[clamp(t->p[P_QUANT], 0, 2)], 8);
         fmt_int(v[3], t->p[P_TRANS]);
         if (is_drum(t))
             v[0][0] = v[2][0] = v[3][0] = 0;
+#if !FELUCCA_CANON
+        ratio[0] = t->p[P_CHORD] * 200;
+#else /* FELUCCA_CANON */
         ratio[0] = t->p[P_CHORD] * 1000 / ((int32_t)(sizeof N_CHORD / sizeof N_CHORD[0]) - 1);
+#endif /* FELUCCA_CANON */
         ratio[1] = trk[0].p[P_SCALE] * 1000 / (NSCALES - 1);
         ratio[2] = t->p[P_QUANT] * 500;
         ratio[3] = (t->p[P_TRANS] + 24) * 1000 / 48;

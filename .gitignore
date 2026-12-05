@@ -1,4 +1,5 @@
 build/
+shots-out/
 .DS_Store
 __pycache__/
 .cloudflare/

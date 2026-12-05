@@ -18,6 +18,20 @@
  * everywhere in SLOOP. Integer only, no allocation; the tables are the scales already in
  * seq.c. The SEL page's keys (ui_layers.c LY_SCALE) label every key with its chord and stripe
  * the model's suggestions by band (cn_note_band). */
+/* FELUCCA_CANON_GAP (the FM-1 build, CANON-GAP.md): the Canon UI and the model live in the Canon gap, flash
+ * 0x93000..0x96FFF past the app slot, which the web installer writes after the update. canon_live says the gap holds
+ * this build's code (canon_gap.c checks it once, from the UI); until then, and for good when it is missing or stale,
+ * every path into it is closed and the FM-1 is the upstream SLOOP: CANON / CANON TOP play as TRIAD. The host builds
+ * (tests, the browser FM-1) have no gap: canon_live is always 1. */
+#ifndef FELUCCA_CANON_GAP
+#define FELUCCA_CANON_GAP 0
+#endif
+#if FELUCCA_CANON_GAP
+static volatile uint8_t canon_live;
+static void canon_gap_boot(void);
+#else
+#define canon_live 1
+#endif
 #include "canon_m2_1k.c"        /* the 996 B model and its Safe / Color / Bold deck picker */
 
 #define CANON_ROOT 6u                       /* P_CHORD values (params.c N_CHORD) */
@@ -217,6 +231,30 @@ static void cn_chord_name(uint32_t root, uint16_t pcs, int scr, char *o, uint32_
 }
 static void cn_chord_label(uint32_t root, uint16_t pcs, char *o, uint32_t sz) { cn_chord_name(root, pcs, 0, o, sz); }
 
+/* On-screen lower-case (gfx.c folds ASCII a-z; these C1 slots are the real glyphs, same as canon_track.c). */
+#define CN_b "\x80"
+#define CN_m "\x81"
+#define CN_i "\x82"
+#define CN_v "\x83"
+#define CN_a "\x84"
+#define CN_j "\x85"
+#define CN_s "\x86"
+#define CN_u "\x87"
+#define CN_d "\x88"
+#define CN_o "\x89"
+static void cn_cat_lower(char *o, const char *s, uint32_t sz)
+{
+    static const char FROM[] = "bmivajsud" "\xf8";
+    char tmp[16];
+    uint32_t i, n = 0, k;
+    for (i = 0; s[i] && n + 1u < sizeof tmp; i++) {
+        for (k = 0; FROM[k] && s[i] != FROM[k]; k++) {}
+        tmp[n++] = FROM[k] ? (char)(0x80u + k) : s[i];
+    }
+    tmp[n] = 0;
+    cn_cat(o, tmp, sz);
+}
+
 /* its roman numeral in the key (key: the key's root pitch class): the degree from the major scale, flats for
  * the lowered ones (bIII, bVI, bVII; scr: the screen's flat sign), #IV; scr 0 "ii7", "V7", "bVII", "vii\xb0";
  * scr 1 "II-7", "V7", "\x7fVII", "VII\xb0" */
@@ -230,13 +268,13 @@ static void cn_roman(uint32_t key, uint32_t root, uint16_t pcs, int scr, char *o
         char c = d[i];
         if (c == 'b')
             c = scr ? '\x7f' : 'b';
-        else if (!scr && q && q->minor)
-            c = c == 'I' ? 'i' : c == 'V' ? 'v' : c;
+        else if (q && q->minor)
+            c = c == 'I' ? (scr ? CN_i[0] : 'i') : c == 'V' ? (scr ? CN_v[0] : 'v') : c;
         o[i] = c;
     }
     o[i] = 0;
     if (q)
-        cn_cat(o, scr ? q->scr : q->rn, sz);
+        scr ? cn_cat_lower(o, q->rn, sz) : cn_cat(o, q->rn, sz);
 }
 
 /* the model's answers for one part and mode, built once per played chord (cn_ver: two forward
@@ -675,7 +713,7 @@ static uint32_t canon_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t *c, i
 static uint32_t chord_key_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t *c, int hist)
 {
     uint32_t k;
-    if ((uint32_t)t->p[P_CHORD] >= CANON_ROOT)
+    if ((uint32_t)t->p[P_CHORD] >= CANON_ROOT && canon_live)   /* (no gap: the shapes below, clamped to POWER) */
         return canon_notes(t, n, mods, c, hist);      /* sets cn_label_root and cn_label_pcs */
     k = hist == 2 ? chord_notes(t, n, c) : chord_play_notes(t, n, mods, c);
     cn_label_root = k ? (uint8_t)(c[0] % 12u) : 0;    /* the legacy shapes: the label carries m / 5 (ui_layers) */
@@ -699,7 +737,7 @@ static uint32_t chord_key_notes_ui(track_t *t, uint32_t n, uint32_t mods, uint8_
     if (pcs)
         *pcs = cn_label_pcs;
     if (band)
-        *band = (uint32_t)t->p[P_CHORD] >= CANON_ROOT ? cn_note_band(t, n) : 3u;
+        *band = (uint32_t)t->p[P_CHORD] >= CANON_ROOT && canon_live ? cn_note_band(t, n) : 3u;
     fm1_irq_on();
     return k;
 }

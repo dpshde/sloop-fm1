@@ -23,6 +23,7 @@
 #include "hostsim.c"
 #undef main
 #include <assert.h>
+#include <string.h>
 static uint16_t screen[240*240];
 static void lcd_sync(void) {}
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *p)
@@ -305,6 +306,193 @@ int main(int argc, char **argv)
         ct.edit_mode = 0; ct.list_mode = 0; ct_off = 1;
         trk[0] = keep0;
         check(ok, "Canon CHORD track: EDIT the Sculptor, double EDIT SLOOP's EDIT pages, SEL the suggestions list");
+    }
+    {   /* The Canon CHORD track and the diatonic diminished chord. The model's six qualities have no dim, so a key held
+         * on the 7th of a major key (2nd of minor, 6th of dorian, 3rd of mixolydian) sounded B major or Bm; now it is the
+         * key's own diminished triad (or half-diminished 7th), in the key audition, the suggestions, the shuffle pool and
+         * the OPTIONS list, in every key and after any bar. */
+        static const uint8_t SC[4] = {CT_SCALE_MAJ, CT_SCALE_MIN, CT_SCALE_DOR, CT_SCALE_MIX};
+        static const uint8_t DIMDEG[4] = {11, 2, 9, 4};           /* vii, ii, vi, iii above the tonic (key root 0) */
+        static const uint8_t KR[3] = {0, 5, 9};
+        uint32_t ok = 1, s, k, c, i, nsug = 0, listed_dim = 0, tier_ok = 1, fits_ok = 1, uniq_ok = 1;
+        static ct_bar_t keep_bar[CT_BARS];
+        uint8_t keep_scale = ct.scale, keep_root = ct.key_root, keep_focus = ct.focus;
+        for (i = 0; i < CT_BARS; i++) keep_bar[i] = ct.bar[i];
+        for (s = 0; s < 4u; s++)
+            for (k = 0; k < 3u; k++)
+                for (c = 0; c < 4u; c++) {
+                    uint8_t pc, tonic = KR[k], sug_r[12], sug_q[12];
+                    uint32_t n;
+                    ct.scale = SC[s]; ct.key_root = tonic;
+                    for (i = 0; i < CT_BARS; i++) { ct.bar[i].root = CT_NO_CHORD; ct.bar[i].quality = CT_Q_MAJ; ct.bar[i].ext = 0; ct.bar[i].inv = 0; }
+                    ct.focus = (uint8_t)(c < 2u ? c : 2u);                   /* nothing before it, after I, after V-I, after IV-V */
+                    if (c >= 1u) { ct.bar[0].root = c == 1u ? tonic : (uint8_t)((tonic + (c == 2u ? 7u : 5u)) % 12u); }
+                    if (c >= 2u) { ct.bar[1].root = c == 2u ? tonic : (uint8_t)((tonic + 7u) % 12u); }
+                    ct_key_table();
+                    pc = (uint8_t)((DIMDEG[s] + tonic) % 12u);
+                    ok &= ct_kq[pc] == CT_Q_DIM || ct_kq[pc] == CT_Q_M7B5;
+                    n = ct_suggestions(ct.focus, sug_r, sug_q, 12u);
+                    for (i = 0; i < n; i++) {
+                        ok &= ct_chord_fits(sug_r[i], sug_q[i]);          /* every suggestion is in the key... */
+                        if (sug_r[i] == pc) { nsug++; ok &= sug_q[i] == CT_Q_DIM || sug_q[i] == CT_Q_M7B5; }   /* ...and the dim one is a dim */
+                    }
+                    ct_rec_build(ct.focus);
+                    for (i = 0; i < ct.rec_pool_n; i++) {
+                        ok &= ct_chord_fits(ct.rec_pool_r[i], ct.rec_pool_q[i]);
+                        if (ct.rec_pool_r[i] == pc) ok &= ct.rec_pool_q[i] == CT_Q_DIM || ct.rec_pool_q[i] == CT_Q_M7B5;
+                    }
+                    ct_list_build();
+                    ok &= ct.list_n > 24u && ct.list_n <= CT_LIST_MAX;     /* the model's 17 + the diminished, and the rest of the key */
+                    for (i = 0; i < ct.list_n; i++) {
+                        uint32_t j;
+                        if (!ct_chord_fits(ct.list_r[i], ct.list_q[i])) fits_ok = 0;
+                        if (i && ct.list_t[i] < ct.list_t[i - 1u]) tier_ok = 0;     /* Safe, then Color, then Bold */
+                        for (j = 0; j < i; j++)
+                            if (ct.list_r[j] == ct.list_r[i] && ct.list_q[j] == ct.list_q[i]) uniq_ok = 0;
+                        if (ct.list_r[i] == pc && (ct.list_q[i] == CT_Q_DIM || ct.list_q[i] == CT_Q_M7B5) && ct.list_t[i] < 2u) listed_dim++;
+                    }
+                }
+        ok &= nsug > 0u && listed_dim > 0u;                               /* (the diminished chord is offered, ranked with the model's) */
+        check(ok && fits_ok && tier_ok && uniq_ok,
+              "Canon: the key's diminished chord (vii, ii, vi, iii by scale) in the key audition, suggestions, shuffle pool and OPTIONS list");
+        {   /* its numeral: vii, not bVII (the subtonic, a major chord a semitone lower) */
+            ct_bar_t d, f;
+            char nd[16], nf[16];
+            uint32_t l;
+            ct.key_root = 0;
+            d.root = 11; d.quality = CT_Q_DIM; d.ext = 0; d.inv = 0;
+            f.root = 10; f.quality = CT_Q_MAJ; f.ext = 0; f.inv = 0;
+            ct_bar_roman(&d, nd, sizeof nd); ct_bar_roman(&f, nf, sizeof nf);
+            l = (uint32_t)strlen(nd);
+            check(l >= 2u && (unsigned char)nd[l - 1u] == 0xb0u && strcmp(nd, nf) != 0 && strlen(nf) == 4u,
+                  "Canon: B diminished in C is vii-dim (lower case, degree sign); Bb major is bVII, not the same numeral");
+        }
+        {   /* roman quality suffixes are lower case, so "maj7" does not blend into I/V; letter names stay "FMAJ7" */
+            ct_bar_t b;
+            char r[16], nm[24];
+            uint32_t ok = 1;
+            ct.key_root = 0;
+            b.ext = 0; b.inv = 0;
+            b.root = 5; b.quality = CT_Q_MAJ7;
+            ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(r, "IV" CT_maj7) && strstr(nm, "MAJ7") != 0;
+            b.root = 0; b.quality = CT_Q_MAJ7;
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, "I" CT_maj7);
+            b.root = 0; b.quality = CT_Q_SUS4;
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, "I" CT_sus4);
+            b.root = 7; b.quality = CT_Q_7;
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, "V7");
+            b.root = 5; b.quality = CT_Q_MAJ;
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, "IV");
+            check(ok, "Canon: Fmaj7 / Cmaj7 in C are IVmaj7 / Imaj7 (lower-case suffix); IV, V7 and the name FMAJ7 unchanged");
+            ok = 1;
+            b.root = 9; b.quality = CT_Q_MIN;            /* Am: lowercase numeral already says minor, no m */
+            ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(r, CT_v CT_i) && strstr(nm, CT_m) != 0;
+            b.root = 9; b.quality = CT_Q_M7;             /* Am7 -> vi7, never vim7 */
+            ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(r, CT_v CT_i "7") && strstr(nm, CT_m "7") != 0;
+            b.root = 2; b.quality = CT_Q_M7;             /* Dm7 -> ii7 */
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, CT_i CT_i "7");
+            b.root = 4; b.quality = CT_Q_M7;             /* Em7 -> iii7 */
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, CT_i CT_i CT_i "7");
+            b.root = 11; b.quality = CT_Q_M7B5;          /* Bm7b5 -> viiø7; letter name stays m7b5 */
+            ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(r, CT_v CT_i CT_i CT_hdim) && strstr(nm, CT_m "7" CT_b "5") != 0;
+            b.root = 11; b.quality = CT_Q_DIM;           /* B° -> vii° */
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, CT_v CT_i CT_i "\xb0");
+            b.root = 11; b.quality = CT_Q_DIM7;          /* B°7 -> vii°7 */
+            ct_bar_roman(&b, r, sizeof r);
+            ok &= !strcmp(r, CT_v CT_i CT_i "\xb0" "7");
+            b.root = 0; b.quality = CT_Q_MMAJ7;          /* CmMAJ7 -> imaj7 (I vs i distinguishes Imaj7) */
+            ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(r, CT_i CT_maj7) && strstr(nm, "MAJ7") != 0;
+            check(ok, "Canon: standard roman analysis (vi/vi7/ii7/iii7, viiø7, vii°/vii°7, imaj7); letter names still m/m7/m7b5/MAJ7");
+        }
+        for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
+        ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
+        ct.rec_valid = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
+    }
+    {   /* OPTIONS overlay: KNOB 1/2 open it on the current chord, each detent writes the bar live, it hides
+         * CT_OPTS_HIDE_MS after the last turn; SEL opens a sticky list (no timeout) and dismisses immediately. */
+        uint8_t was_sel = song.sel;
+        uint32_t ok = 1, i;
+        static track_t keep0;
+        static ct_bar_t keep_bar[CT_BARS];
+        uint8_t keep_scale = ct.scale, keep_root = ct.key_root, keep_focus = ct.focus;
+        uint8_t r0, q0, sel0, r1, q1;
+        keep0 = trk[0];
+        for (i = 0; i < CT_BARS; i++) keep_bar[i] = ct.bar[i];
+        ct_off = 0;
+        song.sel = 0;
+        go_home(); frames(30);
+        ok &= canon_trk_active() && ct.list_mode == 0u;
+        /* highlight on open (SEL sticky): bar 1 is C major */
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = 0; ct.bar[0].inv = 0;
+        ct.focus = 0; ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.rec_valid = 0;
+        tap(B_SCL); frames(4);
+        ok &= ct.list_mode == 1u && ct.list_sticky == 1u && ct.list_n > 0u && ct.list_hide_ms == 0u;
+        ok &= ct.list_r[ct.list_sel] == 0u && ct.list_q[ct.list_sel] == CT_Q_MAJ;
+        /* sticky: still open after the overlay timeout */
+        frames(CT_OPTS_HIDE_MS / 16u + 20u);
+        ok &= ct.list_mode == 1u && ct.list_sticky == 1u;
+        /* SEL dismisses immediately */
+        tap(B_SCL); frames(4);
+        ok &= ct.list_mode == 0u && ct.list_sticky == 0u;
+        /* KNOB 2 opens the overlay (not sticky) and the first detent changes the bar live */
+        r0 = ct.bar[0].root; q0 = ct.bar[0].quality;
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_sticky == 0u && ct.list_hide_ms != 0u;
+        ok &= ct.bar[0].root == ct.list_r[ct.list_sel] && ct.bar[0].quality == ct.list_q[ct.list_sel];
+        ok &= ct.bar[0].root != r0 || ct.bar[0].quality != q0;
+        sel0 = ct.list_sel; r1 = ct.bar[0].root; q1 = ct.bar[0].quality;
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_sel != sel0;
+        ok &= ct.bar[0].root == ct.list_r[ct.list_sel] && ct.bar[0].quality == ct.list_q[ct.list_sel];
+        ok &= ct.bar[0].root != r1 || ct.bar[0].quality != q1;
+        /* auto-hide: still up just before the deadline, gone after it; the last chord stays on the bar */
+        r1 = ct.bar[0].root; q1 = ct.bar[0].quality;
+        {
+            uint32_t left = ct.list_hide_ms - fm1_ms;
+            ok &= left > 16u && left <= CT_OPTS_HIDE_MS + 32u;
+            frames((left - 16u) / 16u);
+            ok &= ct.list_mode == 1u;                 /* not yet */
+            frames(8);
+            ok &= ct.list_mode == 0u && ct.bar[0].root == r1 && ct.bar[0].quality == q1;
+        }
+        /* KNOB 1 opens the overlay and steps the diatonic subset: C -> Dm -> ... -> B° */
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = 0; ct.bar[0].inv = 0;
+        ct.focus = 0;
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_sticky == 0u;
+        ok &= ct.bar[0].root == 2u && ct.bar[0].quality == CT_Q_MIN;   /* Dm */
+        for (i = 0; i < 5u; i++) { encs[panel.enc[EN_K1]] = 1; frame(); }
+        ok &= ct.bar[0].root == 11u && (ct.bar[0].quality == CT_Q_DIM || ct.bar[0].quality == CT_Q_M7B5);
+        ok &= ct.list_mode == 1u && ct.list_r[ct.list_sel] == 11u;
+        tap(B_SCL); frames(2);                        /* dismiss; do not leave the overlay up for later pages */
+        ok &= ct.list_mode == 0u;
+        /* other screens: Track 2 on HOME uses KNOB 1 as SLOOP does; the overlay stays closed */
+        go_home(); frames(2);
+        song.sel = 1; frames(4);
+        ok &= !canon_trk_active();
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_mode == 0u;
+        song.sel = 0; frames(2);
+        go_home(); frames(2);
+        song.sel = was_sel;
+        for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
+        ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct_off = 1;
+        trk[0] = keep0;
+        check(ok, "Canon OPTIONS: KNOB 1/2 open the overlay and write the bar live, auto-hide, SEL dismisses, highlight on the current chord");
     }
     go_home(); frame();
     press(B_FX); frames(24); check(ui.layer == LY_FX && punch.hold, "FX held: the punch layer shows");   /* (2.8.3: after 0.35 s) */

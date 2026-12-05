@@ -20,6 +20,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -180,11 +181,14 @@ def build_loader():
 def build_app():
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_CDC", "FELUCCA_UART",
-                 "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_CPU1", "FELUCCA_LOGO_TEXT"):
+                 "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_CPU1", "FELUCCA_LOGO_TEXT", "FELUCCA_CANON"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/felucca.c
         if v in ("0", "1"):
             flags.append(f"-D{flag}={v}")
     flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
+    canon = os.environ.get("FELUCCA_CANON") == "1"
+    if canon:                       # the Canon fork: its overflow links into the Canon gap (CANON-GAP.md)
+        flags.append("-DFELUCCA_CANON_GAP=1")
     if VERSION:
         flags.append(f'-DFELUCCA_VERSION="{VERSION}"')
     tc_all(("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
@@ -193,8 +197,8 @@ def build_app():
            ("cc", "-c", FW / "hal" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"),
            ("cc", *flags, "-c", FW / "src" / "felucca.c", "-o", OUT / "felucca.o"))
     elf = OUT / "felucca.elf"
-    tc("pi32v2/bin/ld", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
-       OUT / "fm1_cpu1.o", OUT / "felucca.o", "-o", elf)
+    tc("pi32v2/bin/ld", "-T", canon_ld() if canon else FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o",
+       OUT / "fm1_isr.o", OUT / "fm1_cpu1.o", OUT / "felucca.o", "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
@@ -222,8 +226,59 @@ def build_app():
             img += b"\xff" * (load - APP_XIP - len(img))
             img += blob
     img += b"\xff" * (-len(img) % 4)
+    (OUT / "canon_gap.bin").unlink(missing_ok=True)
+    if canon:
+        img = canon_gap(elf, img, syms)
     (OUT / "felucca.bin").write_bytes(img)
     return bytes(img), syms, dis, rt
+
+
+CGAP_OFF, CGAP_SIZE, CGAP_HDR = 0x93000, 0x4000, 64      # firmware/canon_gap.ld, firmware/src/canon_gap.c
+
+
+def canon_ld():
+    """build/app_canon.ld: app.ld with firmware/canon_gap.ld's MEMORY lines and SECTIONS (ahead of .text, so that
+    its patterns take the fork's functions before app.ld's *(.text*)); app.ld stays as upstream has it"""
+    app, gap = (FW / "app.ld").read_text(), (FW / "canon_gap.ld").read_text()
+    mem = re.search(r"^MEMORY\s*\{(.*?)^\}", gap, re.M | re.S).group(1)
+    sec = re.search(r"^SECTIONS\s*\{(.*)^\}", gap, re.M | re.S).group(1)
+    out, n1 = re.subn(r"^(MEMORY\s*\{\n)", lambda m: m.group(1) + mem.strip("\n") + "\n", app, count=1, flags=re.M)
+    out, n2 = re.subn(r"^(SECTIONS\s*\{\n)", lambda m: m.group(1) + sec.strip("\n") + "\n", out, count=1, flags=re.M)
+    if n1 != 1 or n2 != 1:
+        raise SystemExit("canon gap: app.ld has no MEMORY / SECTIONS block to merge into")
+    dst = OUT / "app_canon.ld"
+    dst.write_text(out)
+    return dst
+
+
+def canon_gap(elf, img, syms):
+    """FELUCCA_CANON=1: the .canon_gap section -> build/canon_gap.bin (64-byte header + code, for flash 0x93000),
+    its length and CRC written into the app (canon_gap_want) so that the FM-1 runs only this build's gap"""
+    gap = OUT / "canon_gap.code"
+    gap.unlink(missing_ok=True)
+    tc("common/bin/objcopy", "-O", "binary", "-j", ".canon_gap", elf, gap)
+    code = gap.read_bytes() if gap.exists() else b""
+    code += b"\xff" * (-len(code) % 4)
+    m = re.search(r"^([0-9a-f]+) .*\s_cg_start$", syms, re.M)
+    load = int(m.group(1), 16) if m else 0
+    if load != APP_XIP - 0x120 + CGAP_OFF - 0x4000 + CGAP_HDR:
+        raise SystemExit(f"canon gap: linked at {load:#x}, not after its header at flash {CGAP_OFF:#x}")
+    if len(code) > CGAP_SIZE - CGAP_HDR:
+        raise SystemExit(f"canon gap: {len(code)} B, over its {CGAP_SIZE - CGAP_HDR} B")
+    crc = zlib.crc32(code) & 0xFFFFFFFF
+    marker = struct.pack("<II", 0x50474E43, 0x544E4157)
+    at = img.find(marker)
+    if at < 0 or img.find(marker, at + 1) >= 0 or img[at + 8:at + 16] != b"\xff" * 8:
+        raise SystemExit("canon gap: canon_gap_want not found once in the image")
+    img[at + 8:at + 16] = struct.pack("<II", len(code), crc)
+    hdr = struct.pack("<4sHHIII", b"CNGP", 1, CGAP_HDR, load, len(code), crc)
+    hdr += b"SLOOP Canon gap, flash 0x93000; CANON-GAP.md"
+    hdr += b"\xff" * (CGAP_HDR - len(hdr))
+    (OUT / "canon_gap.bin").write_bytes(hdr + code)
+    gap.unlink()
+    print(f"canon gap: {len(code)} B of {CGAP_SIZE - CGAP_HDR} at flash {CGAP_OFF:#x}+{CGAP_HDR} "
+          f"({CGAP_SIZE - CGAP_HDR - len(code)} B free), CRC {crc:08x} -> {OUT / 'canon_gap.bin'}")
+    return img
 
 
 def check(img, syms, dis, rt):
@@ -338,7 +393,8 @@ def main():
         img, syms, dis, rt = build_app()
     except SystemExit:
         # (2.7) the flash is full: the boot logo as text ("S" and "LOOP" in the tracks' colours, splash.c) gives 4.6 KB
-        if "overflow" not in LAST_ERR or os.environ.get("FELUCCA_LOGO_TEXT") == "1":
+        if "overflow" not in LAST_ERR or os.environ.get("FELUCCA_LOGO_TEXT") == "1" or \
+                os.environ.get("FELUCCA_CANON") == "1":   # (the Canon build keeps the bitmap logo: CANON-GAP.md)
             raise
         print("build: the flash is full: building again with the boot logo as text (FELUCCA_LOGO_TEXT=1, 4.6 KB less)")
         os.environ["FELUCCA_LOGO_TEXT"] = "1"

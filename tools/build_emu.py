@@ -8,6 +8,7 @@ After Felucca's web/emu/build.sh (Hügelton Instruments, GPL-3.0).
 """
 from pathlib import Path
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -24,10 +25,12 @@ def main():
     if not (GEN / 'felucca_tables.h').exists():
         sys.exit('Run python3 tools/build_preview.py once first (build/gen).')
     # The emulator draws the screen, so it also needs the UI headers that only tools/build.py made (Pillow).
+    # (the font always, with the Canon fork's lower-case slots: a flag-off firmware build may have left upstream's)
     for script, header in [('gen_font.py', 'felucca_font.h'), ('gen_icons.py', 'felucca_icons.h'),
                            ('gen_logo.py', 'sloop_logo.h')]:
-        if not (GEN / header).exists():
-            subprocess.run([sys.executable, str(ROOT / 'tools' / script), str(GEN / header)], cwd=ROOT, check=True)
+        if header == 'felucca_font.h' or not (GEN / header).exists():
+            subprocess.run([sys.executable, str(ROOT / 'tools' / script), str(GEN / header)], cwd=ROOT, check=True,
+                           env={**os.environ, 'FELUCCA_CANON': '1'})
     emcc = shutil.which('emcc')
     if not emcc and not (shutil.which('clang') and shutil.which('wasm-ld')):
         sys.exit('Install Emscripten (macOS: brew install emscripten), or clang and lld (wasm-ld).')
