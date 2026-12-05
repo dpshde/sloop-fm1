@@ -63,7 +63,9 @@ for (let engine = 0; engine < 12; engine++) {
   const sample = Int16Array.from({length: 4096}, (_, i) => Math.round(10000 * Math.sin(i / 16)));
   const {hdr, data} = E.buildSlot('LOCAL', [{s: sample, root: 60}]);
   const flash = m.state.smp[0].flash; flash.set(hdr); flash.set(data, 512);
-  m.state.tracks[0].engine = 4; m.state.tracks[0].p[63] = 8; m.state.tracks[0].p[17] = 0;
+  // SET: the first user slot comes after the built-in sets (SMP_NSETS, build/gen: 5 since the Canon build, was 8)
+  const nsets = +(/#define SMP_NSETS (\d+)/.exec(readFileSync(new URL('../build/gen/felucca_samples.h', import.meta.url), 'utf8')) || [0, 8])[1];
+  m.state.tracks[0].engine = 4; m.state.tracks[0].p[63] = nsets; m.state.tracks[0].p[17] = 0;
   dsp.sync(E.previewSnapshot(m.state, true)); render(dsp, 8192);
   dsp.w.preview_note(0, 60, 1); assert(render(dsp).energy > 0.01, 'uploaded sample must be audible');
   m.stop();

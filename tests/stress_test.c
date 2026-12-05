@@ -55,6 +55,7 @@ static void font_ref_build(void)
         assert(o <= sizeof big_data);
     }
     FONT_L2X = FONT_L;
+    FONT_L2X.last = 95;                               /* (the reference holds 32..95; FONT_L goes on to 255) */
     FONT_L2X.sh = 0;
     FONT_L2X.bits = 0;                                /* (the reference: 4-bit, stored at 2x) */
     FONT_L2X.off = big_off;
@@ -69,7 +70,12 @@ static void t_font(void)
     font_ref_build();
     scheck(FONT_L.data == FONT_S.data && FONT_L.sh == 1u && FONT_L.h == 2u * FONT_S.h && FONT_L.first == FONT_S.first,
            "font: FONT_L draws FONT_S's bitmaps at 2x");
-    for (c = 32; c < 128u; c++) {                     /* every character, lower case folding to capitals */
+    uint32_t nc = 0;
+    for (c = 32; c < 127u; c++) {                     /* every character the old 2x font had (32..95), lower case folding
+                                                       * to capitals; ` { | } ~ and the flat sign (127) were '?' there and
+                                                       * are drawn now that FONT_L spans S's range (font_test.c) */
+        if (c > 95u && (c < 'a' || c > 'z')) continue;
+        nc++;
         s[0] = (char)c; s[1] = 0;
         cv_begin(40, 40, C_BLACK); cv_text(6, 3, &FONT_L2X, s, C_HI);
         memcpy(a, cv_px, sizeof(uint16_t) * 40u * 40u);
@@ -78,7 +84,7 @@ static void t_font(void)
         scheck(text_w(&FONT_L, s) == text_w(&FONT_L2X, s) && text_w(&FONT_L, s) == 2 * text_w(&FONT_S, c < 'a' || c > 'z' ? s : "A"),
                "font: L advance = 2 x S");
     }
-    printf("font: %u characters, %u pixels compared, %u different\n", 96u, n, bad);
+    printf("font: %u characters, %u pixels compared, %u different\n", nc, n, bad);
     scheck(bad == 0, "font: FONT_L from S at 2x = the stored 2x font, pixel for pixel");
     for (i = 0; i < 20000u; i++) {                    /* random text anywhere, partly or wholly off the canvas */
         uint32_t len = rn(40), k, w = 1u + rn(240), h = 1u + rn(124);

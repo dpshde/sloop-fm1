@@ -2233,6 +2233,51 @@ static void midi_fx(uint32_t note, int on)
     }
 }
 
+/* The Canon CHORD track's key audition (canon_track.c fills it from the main loop; builds without that track leave
+ * ct_klive at 0). On the Spine screen a Track 1 key plays the chord Canon ranks first for that root, given the bars
+ * before the focused one, and a colour for it: per root pitch class, ct_kq its quality (canon_track.c CT_Q_*) and
+ * ct_kno options: ct_kext the extension (CT_EXT[]: 0 the plain chord, then the tensions that suit it and the scale)
+ * with its ct_kn tones as semitones above the root, ascending (a 9th is 14: an octave up). Each press picks one at
+ * random, never the one the root played last, so the same key varies (plain, 9, 11, 13...). The key's chord goes to
+ * ct_aud_* for the screen, held while ct_aud_keys has a bit. */
+#define CT_KOPT 4u
+static volatile uint8_t ct_klive;
+static volatile uint8_t ct_kq[12], ct_kno[12], ct_kext[12][CT_KOPT], ct_kn[12][CT_KOPT], ct_kiv[12][CT_KOPT][4];
+static uint8_t ct_klast[12];                          /* (ISR only) the option each root played last */
+static uint32_t ct_krng = 0x2545F491u;
+static volatile uint8_t ct_aud_root, ct_aud_q, ct_aud_ext, ct_aud_seq, ct_aud_n, ct_aud_nt[4];   /* (+ the notes) */
+static volatile uint32_t ct_aud_keys;
+
+static uint32_t ct_key_chord(uint32_t k, uint32_t n, uint8_t *c)   /* (audio ISR) root position, root = the key */
+{
+    uint32_t r = n % 12u, no = ct_kno[r] < CT_KOPT ? ct_kno[r] : CT_KOPT, o = 0, nn, i;
+    int32_t sh = 0;
+    if (no > 1u) {                                    /* a different option than last time on this root */
+        ct_krng ^= ct_krng << 13; ct_krng ^= ct_krng >> 17; ct_krng ^= ct_krng << 5;
+        o = (ct_klast[r] + 1u + ct_krng % (no - 1u)) % no;
+    }
+    ct_klast[r] = (uint8_t)o;
+    nn = no ? (ct_kn[r][o] < 4u ? ct_kn[r][o] : 4u) : 0u;
+    if (!nn) {                                        /* (no table yet: the root alone) */
+        c[0] = (uint8_t)n;
+        nn = 1u;
+    } else {
+        while ((int32_t)n + (int32_t)ct_kiv[r][o][nn - 1u] + sh > 127)
+            sh -= 12;                                 /* (the top of the range: octaves lower) */
+        for (i = 0; i < nn; i++)
+            c[i] = (uint8_t)((int32_t)n + (int32_t)ct_kiv[r][o][i] + sh);
+    }
+    ct_aud_root = (uint8_t)r;
+    ct_aud_q = ct_kq[r];
+    ct_aud_ext = no ? ct_kext[r][o] : 0u;
+    ct_aud_n = (uint8_t)nn;
+    for (i = 0; i < nn; i++)
+        ct_aud_nt[i] = c[i];
+    ct_aud_keys |= 1u << k;
+    ct_aud_seq++;
+    return nn;
+}
+
 static void key_down(uint32_t k)
 {
     uint32_t layer = layer_now(), sel = song.sel % NTRK, i, mc;
@@ -2334,7 +2379,10 @@ static void key_down(uint32_t k)
         kb_kind[k] = KS_NOTE;
         kb_root[k] = (uint8_t)n;
         kb_oct[k] = (int8_t)song.octave;
-        if (t->p[P_CHORD]) {
+        if (sel == 0u && ct_klive) {          /* the Canon CHORD track (canon_track.c): Canon's pick for this root,
+                                                     * in the focused bar's context, on screen while the key is held */
+            kb_n[k] = (uint8_t)ct_key_chord(k, n, kb_nt[k]);
+        } else if (t->p[P_CHORD]) {
             kb_n[k] = (uint8_t)chord_key_notes(t, n, chord_mods(), kb_nt[k], 1);   /* (the modifiers held, voiced) */
             if (kb_n[k] > 1u && t->p[P_VOICE] != V_POLY && !t->p[P_AMODE])    /* (an arp plays one at a time: fine) */
                 chord_mono_hint |= (uint8_t)(1u << (sel & 7u));
@@ -2403,6 +2451,7 @@ static void key_up(uint32_t k)
                 roll_end(i);
         return;
     case KS_NOTE:
+        ct_aud_keys &= ~(1u << k);                  /* (a Canon audition chord: its screen goes when no key holds one) */
         mc = trk_midi_ch(kb_trk[k] % NTRK);
         for (i = 0; i < kb_n[k]; i++) {
             uint32_t n = kb_nt[k][i];

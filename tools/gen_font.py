@@ -26,7 +26,8 @@ FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 # SLOOP 2.6: Terminus Bold (the same 8 x 16 cell and advances as the regular one: no layout moves), drawn in
 # capitals only (gfx.c glyph); the regular ter-u16n.bdf stays for the web editor's font (gen_webfont.py)
 SIZES = [("S", "ter-u16b.bdf", 16, 1, True, 32, 255),   # Latin-1 (Hügelton needs the umlaut)
-         ("L", "ter-u16b.bdf", 16, 2, True, 32, 95)]   # values / titles: digits, signs, capitals
+         ("L", "ter-u16b.bdf", 16, 2, True, 32, 255)]  # values / titles: S's bitmaps at 2x (so the whole
+                                                        # range costs only its advance / width bytes, 2 a glyph)
 PAD = 2
 
 
@@ -92,6 +93,10 @@ def render_bdf(path, scale, first, last):
                 ".XX.....", ".XXXXX..", ".XXX.XX.", ".XX..XX.", ".XX..XX.", ".XX.XX..",   # none), Bold's 2-pixel stem
                 ".XXXX...", ".XXX....", "........", "........"]
         glyphs[127] = (cw, [15 if FLAT[y][x] == "X" else 0 for y in range(ch) for x in range(cw)])
+    if 0x83 <= last and all(ord(c) in glyphs for c in "bmiv"):   # the Canon CHORD track's chord names: a real
+        for slot, c in zip(range(0x80, 0x84), "bmiv"):   # lower-case b (flats: "Eb"), m (minor: "Am7"), i and v (minor
+            glyphs[slot] = glyphs[ord(c)]              # numerals: "iii", "vii") in Latin-1's unused C1 slots (gfx.c
+                                                       # glyph: every other letter stays a capital)
     missing = [chr(c) for c in range(first, min(last, 126) + 1) if c not in glyphs]
     if missing:
         print(f"font {path.name}: no glyph for {''.join(missing)!r} (drawn as '?')")
