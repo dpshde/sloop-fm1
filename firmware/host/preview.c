@@ -139,11 +139,108 @@ void preview_hit(uint32_t kit, uint32_t lane, uint32_t velocity)
     drum_on(LANE_NOTE[lane], (uint8_t)clamp(velocity, 1, 127));
     TDRUM->p[P_E0] = old;
 }
+/* the chords the browser's keys played, per track: a note down builds its chord as key_down does
+ * (chord mode, CANON included: chord_key_notes), and its up releases the notes that chord sounded */
+static struct { uint8_t note, n, notes[4]; } pv_pend[NTRK][4];
+/* the chord a track last played: its notes and its name ("Dm7"), read back by preview_chord */
+static struct { uint8_t n, notes[4]; char lab[12], rn[12]; } pv_chord[NTRK];
+
+/* names the chord chord_key_notes just built, as the SEL page does (CANON: the model's label,
+ * the legacy shapes: the root with m / 5) */
+static void pv_chord_name(track_t *t, uint32_t note, const uint8_t *c, uint32_t m)
+{
+    uint32_t part = (uint32_t)(t - trk);
+    char *lab;
+    if (part >= NTRK) return;
+    lab = pv_chord[part].lab;
+    pv_chord[part].rn[0] = 0;
+    pv_chord[part].n = (uint8_t)m;
+    memcpy(pv_chord[part].notes, c, m < 4u ? m : 4u);
+    if (!m) {
+        str_cpy(lab, N_NOTE[note % 12u], sizeof pv_chord[part].lab);
+        pv_chord[part].n = 1u;
+        pv_chord[part].notes[0] = (uint8_t)note;
+    } else if ((uint32_t)t->p[P_CHORD] >= CANON_ROOT) {
+        cn_chord_label(cn_label_root, cn_label_pcs, lab, sizeof pv_chord[part].lab);
+        cn_roman(cn_pc(t->p[P_ROOT]), cn_label_root, cn_label_pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
+    } else {
+        str_cpy(lab, N_NOTE[c[0] % 12u], sizeof pv_chord[part].lab);
+        if (t->p[P_CHORD] == 5)
+            str_cpy(lab + str_len(lab), "5", 2);
+        else if (m > 1u && c[1] - c[0] == 3u)
+            str_cpy(lab + str_len(lab), "m", 2);
+        {   /* its roman numeral, from the notes it sounds */
+            uint16_t pcs = 0;
+            uint32_t i;
+            for (i = 0; i < m; i++)
+                pcs |= (uint16_t)(1u << (c[i] % 12u));
+            cn_roman(cn_pc(t->p[P_ROOT]), note % 12u, pcs, 0, pv_chord[part].rn, sizeof pv_chord[part].rn);
+        }
+    }
+}
+
 void preview_note(uint32_t k, uint32_t note, uint32_t on)
 {
+    track_t *t;
+    uint32_t s, i;
     if (k >= NTRK || note > 127) return;
-    if (on) input_on(&trk[k], note, 100);
-    else input_off(&trk[k], note);
+    t = &trk[k];
+    if (on) {
+        if (!is_drum(t) && t->p[P_CHORD]) {      /* chord mode: as the keys voice it (seq.c key_down) */
+            uint8_t c[4];
+            uint32_t m;
+            for (s = 0; s < 4u; s++)
+                if (pv_pend[k][s].n && pv_pend[k][s].note == (uint8_t)note)
+                    return;                      /* already held: this chord sounds */
+            m = chord_key_notes(t, note, chord_mods(), c, 1);
+            for (s = 0; s < 4u && pv_pend[k][s].n; s++)
+                ;
+            if (s == 4u) {                       /* too many held: let the oldest go first */
+                s = 0;
+                for (i = 0; i < pv_pend[k][s].n; i++)
+                    input_off(t, pv_pend[k][s].notes[i]);
+            }
+            pv_pend[k][s].note = (uint8_t)note;
+            pv_pend[k][s].n = (uint8_t)m;
+            memcpy(pv_pend[k][s].notes, c, m);
+            pv_chord_name(t, note, c, m);
+            for (i = 0; i < m; i++) {
+                in_chord = m > 1u ? c : 0;       /* (strum, as trk_note_chord hears it) */
+                in_chord_n = m;
+                in_chord_i = i;
+                input_on(t, c[i], 100);
+                in_chord = 0;
+            }
+            return;
+        }
+        input_on(t, note, 100);
+        pv_chord[k].n = 1u;                      /* no chord: the note itself */
+        pv_chord[k].rn[0] = 0;
+        pv_chord[k].notes[0] = (uint8_t)note;
+        str_cpy(pv_chord[k].lab, N_NOTE[note % 12u], sizeof pv_chord[k].lab);
+        return;
+    }
+    for (s = 0; s < 4u; s++)
+        if (pv_pend[k][s].n && pv_pend[k][s].note == (uint8_t)note) {
+            for (i = 0; i < pv_pend[k][s].n; i++)
+                input_off(t, pv_pend[k][s].notes[i]);
+            pv_pend[k][s].n = 0;
+            return;
+        }
+    input_off(t, note);
+}
+/* the chord a track last played, for the browser's readout: transfer = [n, notes[0..3], the label (12 bytes,
+ * NUL-terminated), its roman numeral in the key (12 bytes, NUL-terminated; Latin-1)]; returns transfer */
+uint8_t *preview_chord(uint32_t k)
+{
+    memset(transfer, 0, 32);
+    if (k < NTRK) {
+        transfer[0] = pv_chord[k].n;
+        memcpy(transfer + 1, pv_chord[k].notes, 4);
+        memcpy(transfer + 5, pv_chord[k].lab, sizeof pv_chord[k].lab);
+        memcpy(transfer + 17, pv_chord[k].rn, sizeof pv_chord[k].rn);
+    }
+    return transfer;
 }
 void preview_play(uint32_t on) { transport_req = on ? 1 : 2; }
 int32_t preview_position(uint32_t k)
@@ -155,6 +252,8 @@ void preview_panic(void)
 {
     transport_req = 2;
     panic_req = 15;
+    memset(pv_pend, 0, sizeof pv_pend);          /* the chords the browser's keys played: gone too */
+    memset(pv_chord, 0, sizeof pv_chord);        /* and the display with them */
     /* ARP HOLD must also release when the browser loses focus. */
     for (uint32_t k = 0; k < NPART; k++) {
         trk[k].nheld = trk[k].arp_phys = trk[k].latched = 0;

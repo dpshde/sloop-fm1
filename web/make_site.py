@@ -10,6 +10,8 @@
   webapp/editor/sloop-editor.html  the editor in one file, for offline use (SLOOP 2.6): its icon font inlined,
                               its links to the installer and the font licence online; opened from the disk in
                               Chrome / Edge (file:// is a secure context: Web MIDI asks for permission)
+  webapp/try/                 the browser FM-1: the whole firmware in WebAssembly (tools/build_emu.py; only when built)
+  webapp/sim/index.html       the FM-1 simulator: keys and the chord modes on the editor's audio engine (sim.html)
   webapp/sw.js, webapp/sloop.webmanifest, webapp/icon-*.png  the site without internet (SLOOP 2.6): an app to
                               install; opened once online, the installer, the editor and the firmware are kept
                               by the browser and work offline, still on https (on Android a downloaded file opens
@@ -159,6 +161,20 @@ def main(pkg, version, out):
         shutil.copy(dsp, ed / dsp.name)
     elif (ed / dsp.name).exists():
         (ed / dsp.name).unlink()  # never serve an old audio build as the current one
+    # The FM-1 simulator (keys + chord modes, the editor's audio engine) beside the editor
+    sim = out / "webapp" / "sim"
+    if dsp.exists():                 # (it plays through the editor's sloop-preview.wasm)
+        sim.mkdir(parents=True, exist_ok=True)
+        shutil.copy(HERE / "sim.html", sim / "index.html")
+    elif sim.exists():
+        shutil.rmtree(sim)
+    # The browser FM-1 (/try/: the whole firmware), built separately (tools/build_emu.py), checked against its
+    # native build (tests/run_emu_tests.sh); never an old one
+    emu, tr = HERE.parent / "build" / "emu", out / "webapp" / "try"
+    if tr.exists():
+        shutil.rmtree(tr)
+    if (emu / "sloop-emu.wasm").exists():
+        shutil.copytree(emu, tr, ignore=shutil.ignore_patterns("*.o"))
     app_files(out, version, name)
     (out / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>SLOOP</title>'

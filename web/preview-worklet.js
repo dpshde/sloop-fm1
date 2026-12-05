@@ -76,7 +76,22 @@ if (typeof registerProcessor === 'function') {
       this.port.onmessage = ({ data }) => {
         try {
           if (data.type === 'state') this.dsp.sync(data.state);
-          else if (data.type === 'note') this.dsp.w.preview_note(data.track, data.note, data.on ? 1 : 0);
+          else if (data.type === 'param') this.dsp.w.preview_param(data.track, data.id, data.value);
+          else if (data.type === 'note') {
+            this.dsp.w.preview_note(data.track, data.note, data.on ? 1 : 0);
+            const p = this.dsp.w.preview_chord(data.track), b = this.dsp.bytes;
+            const n = b[p], str = (from) => {             /* NUL-terminated Latin-1 (no TextDecoder in a worklet) */
+              let end = from;
+              while (end < from + 12 && b[end]) end++;
+              return String.fromCharCode(...b.subarray(from, end));
+            };
+            this.port.postMessage({
+              chord: {
+                track: data.track, n, notes: Array.from(b.subarray(p + 1, p + 1 + n)),
+                label: str(p + 5), roman: str(p + 17),
+              },
+            });
+          }
           else if (data.type === 'play') this.dsp.w.preview_play(data.on ? 1 : 0);
           else if (data.type === 'panic') this.dsp.w.preview_panic();
           else if (data.type === 'hit') this.dsp.w.preview_hit(data.kit, data.lane, data.velocity);

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Dylan Shade */
 /* A calibrated <1 KB next-chord neural model + Safe/Color/Bold deck picker.
  *
- * Model data (canon_m2_1k.h): 965 bytes (924 B packed int4 weights + 41 B int8
+ * Model data (canon_m2_1k.h): 996 bytes (954 B packed int4 weights + 42 B int8
  * biases, 0 codebook bytes). Factored 12x6 ChordMixer covering 72 chords
  * (12 root intervals x {M, m, 7, m7, maj7, sus4}) over all 8 history slots.
  *
@@ -10,7 +10,8 @@
  * (16 units = 1.0 nat) stay calibrated down into the Color and Bold tail.
  * canon_m2_deck() slices those logits by integer log-probability gap into
  * Safe -> Color -> Bold with root-diversity deduplication (no float, no exp,
- * no heap allocation). See CANON-M2-1K.md. */
+ * no heap allocation). Wired into the CANON / CANON TOP chord modes by
+ * canon_harm.c (included from seq.c); see CANON-M2-1K.md and GUIDE.md. */
 #include "canon_m2_1k.h"
 
 #define CM_BAND_SAFE  0u

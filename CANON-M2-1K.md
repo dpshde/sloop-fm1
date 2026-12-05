@@ -13,6 +13,27 @@ Bold** distribution picker in **996 bytes of model data**:
   [canon_m2_1k_vec.h](file:///Users/dylanshade/Developer/sloop-fm1/tests/canon_m2_1k_vec.h):
   256 bit-exact deck parity vectors verified under ASan + UBSan.
 
+## In the firmware
+
+[canon_harm.c](file:///Users/dylanshade/Developer/sloop-fm1/firmware/src/canon_harm.c) includes this
+runtime and powers the two CANON chord modes (`P_CHORD` 6 and 7, the SEL page's CHORD values):
+
+- **History**: up to 8 chords per track, newest first, as the trainer encodes them — the input quality
+  bucket of each chord, and the root motion to the chord that came after it (semitones up; slot 0
+  holds 12). A played chord appends to it; the first chord of a track has none and uses Canon's rules.
+- **The answers, cached per played chord**: `canon_m2_deck()` for the Safe → Color → Bold suggestions,
+  and `canon_m2_topk()` for every pitch class's chord — in CANON the deck suggestion on the played root
+  (else its best-ranked chord), in CANON TOP the first suggestion holding the played note (else the
+  best ranked one that is not the chord before). Two forward passes per played chord; both the played
+  chord and the SEL page read the same cache, so a key sounds exactly what its label says.
+- **The page**: every key labelled with its chord ("Am", "Dm7", "Fmaj7"); the deck's suggestions carry
+  a 3-px top strip — Safe bright grey, Color yellow, Bold white. Playing a striped key takes it.
+- **Voice leading**: with VLEAD on, CANON TOP keeps the played note as the top and moves the tones
+  under it to the octaves nearest the last chord on the track.
+
+Tests: `tests/canon_test.c` (the sample decks below, exact, plus the history encoding, the strips and
+the voice leading) and `tests/canon_m2_1k_test.c` (the 256 vectors). Both run under ASan + UBSan.
+
 ## Architecture: separated model + novelty-aware picker
 
 1. **Calibrated 996 B model (`cm_forward`):**

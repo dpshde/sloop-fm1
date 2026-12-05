@@ -156,6 +156,10 @@ run "update loader: other app -> this build" "$OUT/ldr_test" "$OUT/old.fwsc" bui
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/hostsim" tests/hostsim.c -lm
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/scale_test" tests/scale_test.c -lm
 run "scales: white-key mapping and note lifecycle" "$OUT/scale_test"
+$CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/canon_test" tests/canon_test.c -lm
+run "canon: CANON / CANON TOP chord modes (the 996 B model: deck, history, voice leading)" "$OUT/canon_test"
+$CC -O2 -w -Ifirmware/src -o "$OUT/canon_m2_1k_test" tests/canon_m2_1k_test.c
+run "canon m2 1k: a next-chord model under 1 KB (C decoder vs Canon vectors)" "$OUT/canon_m2_1k_test"
 run "DSP render (ANALOG preset 0)" "$OUT/hostsim" 0 0 1 "$OUT/render.wav"
 mkdir -p build/tracks_demo
 run "TRACKS: 4-track pattern, live recording (lengths, swing), voice budget, engine switch, cost" env TRACKS=build/tracks_demo "$OUT/hostsim" 0 0 1 "$OUT/tracks.wav"

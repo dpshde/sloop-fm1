@@ -43,9 +43,12 @@ UI_SMALL static void draw_head(void)
     uint32_t i;
     int32_t x;
     uint32_t rec = (song.rec >> song.sel) & 1u ? 2u : song.rec != 0u;   /* 2 the selected track armed, 1 another */
+    char tg[24];
+    uint32_t tag = ch_last_tag(tg, sizeof tg);       /* the chord played last on this track, kept on the right */
     uint32_t sig = (uint32_t)song.playing * 3u + rec * 5u + (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
                    (ui.msg_t ? str_hash(7u, ui.msg) : 0u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
-                   (uint32_t)batt_shown() * 7777u + (usb.config && !usb.suspended) * 99991u + mlu.on * 7919u;
+                   (uint32_t)batt_shown() * 7777u + (usb.config && !usb.suspended) * 99991u + mlu.on * 7919u +
+                   (tag ? str_hash(11u, tg) : 0u);
     if (!ui.force && sig == ui.head_sig)
         return;
     ui.head_sig = sig;
@@ -77,6 +80,21 @@ UI_SMALL static void draw_head(void)
         fmt_int(b + str_len(b), song.octave);
         cv_text(x + 12, 1, &FONT_S, "OCT", C_GRAY);
         cv_text(x + 40, 1, &FONT_S, b, C_HI);
+    }
+    if (tag) {                                        /* the chord played last, before the track's badge: only if it
+                                                       * fits clear of the BPM, the octave / MIDI LEARN and the tape */
+        int32_t w = text_w(&FONT_S, tg), used = x, tx;
+        if (mlu.on) {
+            str_cpy(b, "", sizeof b);
+            used = x + 12 + text_w(&FONT_S, "LEARN");
+        } else if (song.octave) {
+            str_cpy(b, song.octave > 0 ? "+" : "", 4);
+            fmt_int(b + str_len(b), song.octave);
+            used = x + 40 + text_w(&FONT_S, b);
+        }
+        tx = 150 - w;
+        if (tx > used + 8)
+            cv_text(tx, 1, &FONT_S, tg, TE_COL[song.sel & 3u]);
     }
     if (FELUCCA_ICONS) {                              /* the selected track: tape + number */
         cv_icon(156, 2, ICON_TAPE, C_GRAY);

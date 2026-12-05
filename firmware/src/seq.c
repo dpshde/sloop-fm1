@@ -391,6 +391,7 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
     }
     return k;
 }
+#include "canon_harm.c"        /* SLOOP: the CANON / CANON TOP chord modes (after chord_play_notes) */
 
 /* ------------------------------------------------------------- grid --- */
 /* units an odd step starts late: the track's + the global SWING (MPC: 0 = 50 %, 100 = 75 %) */
@@ -1847,6 +1848,31 @@ static int kh_any(const track_t *t)
  * Melodee's live_held by Kerem Kilic, GPL-3.0) */
 static uint32_t live_held[NTRK][4];
 static uint32_t mi_trk_held[NTRK][4];
+static volatile uint8_t ch_last_root, ch_last_part, ch_last_n, ch_last_seq;   /* the chord a key played last in a chord */
+static volatile uint16_t ch_last_pcs;              /* mode: its root, track, notes, pitch classes; seq: bumped by each
+                                                    * (ui_input shows it, ui_layers' KEY page keeps it) */
+/* the chord played last on the selected track, in a chord mode: "D-7 II-7" (the screen's names); 0 and "" when
+ * there is none -- a drum track, no chord mode, or the track another one played it on (the headers draw it, kept) */
+static uint32_t ch_last_tag(char *b, uint32_t sz)
+{
+    char rn[12];
+    track_t *t = &trk[song.sel % NTRK];
+    uint8_t r, n, part;
+    uint16_t pcs;
+    fm1_irq_off();                                 /* one chord's fields (key_down writes them in the audio ISR) */
+    r = ch_last_root, n = ch_last_n, part = ch_last_part, pcs = ch_last_pcs;
+    fm1_irq_on();
+    b[0] = 0;
+    if (!n || part != song.sel || is_drum(t) || !t->p[P_CHORD])
+        return 0;
+    cn_chord_name(r, pcs, 1, b, sz);
+    cn_roman(cn_pc(t->p[P_ROOT]), r, pcs, 1, rn, sizeof rn);
+    cn_cat(b, " ", sz);
+    cn_cat(b, rn, sz);
+    return str_len(b);
+}
+static volatile uint8_t chord_mono_hint;           /* a chord-mode key played on a sound that is not POLY (MONO, LEGATO,
+                                                    * UNISON: one note sounds, not the chord), bit per track (ui_input) */
 static volatile uint8_t mono_hint;                 /* (2.8.3) a key played over a held one on a MONO / LEGATO sound while
                                                      * recording: the screen says how to hold both (ui_input.c, once) */                /* (2.8.3) of them, the ones a MIDI note-on holds */
 static void live_set(const track_t *t, uint32_t note, int on)
@@ -2135,7 +2161,7 @@ static void chord_revoice(uint32_t sel)
         uint32_t nn;
         if (kb_kind[k] != KS_NOTE || kb_trk[k] != sel || !t->p[P_CHORD] || is_drum(t))
             continue;
-        nn = chord_play_notes(t, kb_root[k], mods, nw);
+        nn = chord_key_notes(t, kb_root[k], mods, nw, 0);
         for (i = 0; i < kb_n[k]; i++) {             /* the notes it loses */
             for (j = 0; j < nn && nw[j] != kb_nt[k][i]; j++)
                 ;
@@ -2243,7 +2269,7 @@ static void key_down(uint32_t k)
             uint32_t n = kb_map(t, k);
             if (n == KB_SILENT)
                 return;
-            kb_n[k] = (uint8_t)(t->p[P_CHORD] ? chord_notes(t, n, kb_nt[k]) : 1u);
+            kb_n[k] = (uint8_t)(t->p[P_CHORD] ? chord_key_notes(t, n, chord_mods(), kb_nt[k], 2) : 1u);
             if (!t->p[P_CHORD])
                 kb_nt[k][0] = (uint8_t)n;
             for (i = 0; i < kb_n[k]; i++)
@@ -2295,7 +2321,20 @@ static void key_down(uint32_t k)
         kb_root[k] = (uint8_t)n;
         kb_oct[k] = (int8_t)song.octave;
         if (t->p[P_CHORD]) {
-            kb_n[k] = (uint8_t)chord_play_notes(t, n, chord_mods(), kb_nt[k]);   /* (the modifiers held, voiced) */
+            kb_n[k] = (uint8_t)chord_key_notes(t, n, chord_mods(), kb_nt[k], 1);   /* (the modifiers held, voiced) */
+            if (kb_n[k] > 1u && t->p[P_VOICE] != V_POLY && !t->p[P_AMODE])    /* (an arp plays one at a time: fine) */
+                chord_mono_hint |= (uint8_t)(1u << (sel & 7u));
+            if (kb_n[k]) {                          /* the chord played, as it sounds (the modifiers in it): the root is
+                                                     * the model's in CANON (its top is not it), else the key's note */
+                uint16_t m = 0;
+                for (i = 0; i < kb_n[k]; i++)
+                    m |= (uint16_t)(1u << (kb_nt[k][i] % 12u));
+                ch_last_root = (uint8_t)((uint32_t)t->p[P_CHORD] >= CANON_ROOT ? cn_label_root : n % 12u);
+                ch_last_pcs = m;
+                ch_last_n = kb_n[k];
+                ch_last_part = (uint8_t)sel;
+                ch_last_seq++;
+            }
         } else {
             kb_nt[k][0] = (uint8_t)n;
             kb_n[k] = 1;

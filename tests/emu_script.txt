@@ -1,0 +1,47 @@
+# The browser FM-1's parity script (tests/run_emu_tests.sh): the same panel input into the native build
+# (tests/emu_native.c) and the WebAssembly one (tests/emu_test.mjs); every "snap" prints the screen's and the
+# audio's hashes, and the two outputs must be identical. Buttons by label bit (panel.c: FX 0, SEL 1, ENV 2 ...),
+# keys by bit (F3 = 0 .. G5 = 26; C4 = 7, D4 = 9), encoders by role (SELECT 0, ALGORITHM 1, PRESETS 2, KNOB 1..4 = 3..6).
+ms 2000
+snap home
+enc 1 1
+ms 300
+btn 2
+ms 80
+btn 0
+ms 300
+snap sel-page
+enc 4 1
+ms 60
+enc 6 6
+ms 400
+snap canon-on
+keys 128
+ms 250
+keys 0
+ms 250
+keys 512
+ms 120
+snap chord-banner
+keys 0
+ms 1500
+snap chord-kept
+btn 2
+ms 700
+snap key-layer
+btn 0
+ms 300
+keys 16
+ms 250
+keys 0
+ms 300
+midi 144 64 100
+ms 200
+midi 128 64 0
+ms 300
+snap midi-note
+btn 4
+ms 80
+btn 0
+ms 500
+snap env-page

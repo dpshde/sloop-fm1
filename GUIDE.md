@@ -433,7 +433,7 @@ A held step that you edited with a knob is **kept** when you let go (only a plai
 | Control | Does |
 | --- | --- |
 | **SEL + any key** | sets the **key of the song**: the root of all three synth tracks (*KEY D*) |
-| **SEL + KNOB 1** | **CHORD** of the selected synth track: OFF, TRIAD, 7TH, 9TH, SUS4, POWER |
+| **SEL + KNOB 1** | **CHORD** of the selected synth track: OFF, TRIAD, 7TH, 9TH, SUS4, POWER, CANON, CANON TOP |
 | **SEL + KNOB 2** | **SCALE** of all three synth tracks: 16 scales |
 | **SEL + KNOB 3** | **KEYS**: OFF, SNAP, WHITE |
 | **SEL + KNOB 4** | **TRANSPOSE** the selected track, ±24 semitones |
@@ -554,8 +554,34 @@ Hold **SEL** and turn **KNOB 1 CHORD** on the selected synth track:
 | **9TH** | 1-3-7-9 (the lo-fi / R&B voicing) |
 | **SUS4** | 1-4-5 |
 | **POWER** | 1-5-8 (root, fifth, octave) |
+| **CANON** | the note is the chord's **root**; the model chooses the chord (below) |
+| **CANON TOP** | the note is the chord's **top**; the model chooses the chord under it (below). The SEL column shows **CN TOP** |
 
-With a chord on, **the white keys walk the scale from C4**: C4 plays the chord of the key's I, D4 the II, E4 the III… and the keys below C4 carry on downwards. Every chord is built from the scale, so it always fits the song. With SCALE on CHR, the chords come from the minor scale. One finger plays the whole chord, and it is recorded as a chord.
+With a chord on, **the white keys walk the scale from C4**: C4 plays the chord of the key's I, D4 the II, E4 the III… and the keys below C4 carry on downwards. In the fixed shapes (TRIAD through POWER) every chord is built from the scale, so it always fits the song; the CANON modes take theirs from the model instead and may leave the key. With SCALE on CHR, the chords come from the minor scale. One finger plays the whole chord, and it is recorded as a chord.
+
+### CANON: the chord that fits the song
+
+The two CANON modes play the chord at once, like the other modes; there is nothing to accept. The choice is a **996-byte chord model trained on tens of thousands of human progressions** (Canon's ChordMixer, github.com/dpshde/canon): it learns what chord players actually play next, from the up to 8 chords you played last on that track.
+
+- **CANON**: play a note and it becomes the chord's **root**; the model picks its quality. The key's own chord wins; a note outside the key takes the chord borrowed from the parallel mode (in C major, E♭ plays E♭ major), and if the key has neither, a plain major chord.
+- **CANON TOP**: play a note and it stays the chord's **top**; the model picks the chord under it. The same note can be the third of one chord or the fifth of another, and the chord before it decides: after a C played with G on top, an E on top takes A minor, not C major again. It prefers chords where your note is the **third, seventh or another colour tone** over chords built on it, so a melody is harmonised from under it instead of dragging one block chord shape along (after C, an F on top takes Dm7, F its third, rather than F major). The chord on your note still comes when the model is sure of it, and a tune that starts on the key's own note starts on the key's own chord.
+- **The chord you play is named on the screen and stays there**, in any chord mode, with its roman numeral in the key: **D-7  II-7**, **G7  V7**, **A#  ♭VII**. The header of every page keeps the last chord of the selected track (in that track's colour, until another chord is played on it or its chord mode is turned off; an octave shift or MIDI LEARN there makes it step aside). The screen has capitals only, so a minus is minor (D-7 = D minor 7), MA7 is major 7, ° diminished, Ø7 half-diminished. Hold SEL and the key's line keeps the last chord ("C MAJ  D-7 II-7"); the keys' labels use the same names.
+- **With the arpeggiator on**, the chord's notes are what it plays: hold a key and CANON's chord is arpeggiated (an arp plays one note at a time, so it works on a MONO or LEGATO sound too).
+- **A chord needs a POLY sound.** On a MONO, LEGATO or UNISON sound one note of the chord sounds; the screen says **CHORD: SET VOICE POLY** (once a session for each track). The bass sounds of the default project are LEGATO; track 2's Rhodes is POLY.
+- **Your scale is favoured.** The model learned progressions, not keys, so CANON makes each chord pay for its notes outside the track's SCALE: in C minor, C plays C minor and F plays F minor; in harmonic minor, G plays G major (its V). Where none of the model's chords fits the key on a root (D in C minor wants D diminished), the scale's own chord plays. A borrowed chord still comes when the model is sure of it. With SCALE on CHR there is no key, and nothing is favoured.
+- **The same note again plays the same chord again**, in either mode and in any octave: repeating a chord is not a new step, so the chord keeps its quality and the model's history does not move (a modifier still applies to it). Its key carries no suggestion stripe.
+
+**The suggestions on the SEL page.** With a chord mode on, open the SEL page and every key is labelled with the chord it plays — "Am", "Dm7", "Fmaj7". When CANON or CANON TOP is on, the model's next-chord suggestions are striped along the top of their keys, in three bands:
+
+| Strip | Band | What it is |
+| --- | --- | --- |
+| bright grey | **Safe** | the most likely next chords, confident (G and F after C) |
+| yellow | **Color** | the colorful ones: a 7th, a maj7, or a borrowed chord (Dm7 or B♭ after C) |
+| white | **Bold** | a chord on a root you have not played recently (A minor after C) |
+
+Play the striped key to take that suggestion — the key sounds exactly the chord its label says. Keys without a strip still play the model's best chord for their root, so any note works. The suggestions follow the last chord you played on that track: play one and the stripes move on. The **first** chord of a track has nothing before it to learn from, so it comes from the key's own scale (like TRIAD).
+
+The key is the track's own ROOT and SCALE (as chord mode already uses it). CHORD+'s black keys still apply; in CANON TOP a modifier never takes the played note out of the chord. VLEAD voices CANON nearest the last chord; **CANON TOP keeps the played note on top and moves the tones under it nearest the last chord** (the played note stays the highest either way).
 
 ### CHORD+: the black keys change the chord
 
@@ -707,7 +733,7 @@ Tap a button to open its first page (or the last one you used); **tap it again**
 | | **INSERT 2** (2.6) | MIX: dry / wet | — | — | — |
 | | **DLY** (global) | TIME: 1/4, 1/8, 1/16, 1/32, 8T, 16T, 1/8D, 1/16D, 1/4D (2.6; at 60 BPM and below it stops at 1.49 s) | FDBK feedback | COLR colour (tone of the repeats) | MIX |
 | | **REV/CHO** (global) | SIZE reverb size | DAMP reverb damping | CRT chorus rate | CDP chorus depth |
-| **SEL** | **SEL** | ROOT (the track's key) | SCL: the track's scale (SEL + KNOB 2 sets all three) | QNT keys: OFF, SNAP, WHITE | CHORD: OFF, TRIAD, 7TH, 9TH, SUS4, POWER |
+| **SEL** | **SEL** | ROOT (the track's key) | SCL: the track's scale (SEL + KNOB 2 sets all three) | QNT keys: OFF, SNAP, WHITE | CHORD: OFF, TRIAD, 7TH, 9TH, SUS4, POWER, CANON, CANON TOP |
 | | **SEL 2** | TRN transpose ±24 | STRUM ±60 ms | VLEAD: OFF / ON | — |
 | **EDIT** | **EDIT 1** | engine parameter 1 | 2 | 3 | 4 (see [the engines](#the-twelve-engines)) |
 | | **EDIT 2** | engine parameter 5 | 6 | 7 | 8 |

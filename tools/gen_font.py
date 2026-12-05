@@ -87,6 +87,11 @@ def render_bdf(path, scale, first, last):
             for x in range(cw):
                 cell[(top + 1) * cw + x] = 0
             glyphs[0xDC] = (dw, cell)
+    if 127 <= last and cw == 8 and ch == 16:           # SLOOP: a flat sign in DEL's slot ("\x7f": the chords' roman
+        FLAT = ["........", "........", ".XX.....", ".XX.....", ".XX.....", ".XX.....",   # numerals, bVII; Terminus has
+                ".XX.....", ".XXXXX..", ".XXX.XX.", ".XX..XX.", ".XX..XX.", ".XX.XX..",   # none), Bold's 2-pixel stem
+                ".XXXX...", ".XXX....", "........", "........"]
+        glyphs[127] = (cw, [15 if FLAT[y][x] == "X" else 0 for y in range(ch) for x in range(cw)])
     missing = [chr(c) for c in range(first, min(last, 126) + 1) if c not in glyphs]
     if missing:
         print(f"font {path.name}: no glyph for {''.join(missing)!r} (drawn as '?')")

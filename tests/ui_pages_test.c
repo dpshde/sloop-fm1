@@ -762,6 +762,41 @@ int main(int argc, char **argv)
         check((keys_lit() & (1u << 7)) == 0, "NOTES on: the release turns the key off");
         trk[0].v[0].active = 0;
         check((lights_word() >> 8 & 1u) == 1u, "NOTES: saved with the light settings");
+        {   /* the SEL page in the two CANON modes: every key labelled from the model (canon_harm.c),
+             * the deck's suggestions striped; the draw itself must stay in bounds (ASan / UBSan) */
+            track_t *t = &trk[0];
+            int16_t ch = t->p[P_CHORD], sc = t->p[P_SCALE];
+            uint32_t k;
+            song.sel = 0;
+            t->p[P_SCALE] = 1; t->p[P_ROOT] = 0; t->p[P_QUANT] = 0;
+            t->p[P_CHORD] = CANON_ROOT;
+            key(key_of_white(4));                               /* C4: the first chord, the rules' */
+            cn_label_pcs = 0;
+            press(B_SCL); frames(24);                           /* the SEL layer: its page draws */
+            k = cn_label_pcs;
+            check(cn_label_root < 12u && k != 0u && (k & ~0x0FFFu) == 0u,
+                  "SEL page, CANON: every key labelled from the model (a root, its pitch classes)");
+            t->p[P_CHORD] = CANON_TOP;
+            cn_label_pcs = 0;
+            frames(4);
+            check(cn_label_pcs != 0u, "SEL page, CANON TOP: labelled too (each note's chord under it)");
+            release(B_SCL); frames(4);
+            {   /* the chord played last, kept: named with its roman numeral in the headers, per track,
+                 * and gone without a chord mode (ch_last_tag, seq.c) */
+                char b[24];
+                t->p[P_CHORD] = CANON_ROOT;
+                key(key_of_white(4));
+                frames(50);                                 /* the banner's 40 frames pass: the tag stays */
+                check(!ui.msg_t && ch_last_tag(b, sizeof b) != 0u && !strcmp(b, "C I"),
+                      "the last chord stays on screen: \"C I\" in C major");
+                song.sel = 1;                               /* another track played no chord */
+                check(ch_last_tag(b, sizeof b) == 0u, "the tag follows the track: none on track 2 yet");
+                song.sel = 0;
+                t->p[P_CHORD] = 0;
+                check(ch_last_tag(b, sizeof b) == 0u, "no chord mode: no tag");
+            }
+            t->p[P_CHORD] = ch; t->p[P_SCALE] = sc;
+        }
         ui.menu = 1; ui.menu_sel = MI_USB; ui.force = 1; frame(); ppm("menu-usb");
         usb_full = 0;
         encs[panel.enc[EN_K1 + mi_row(ui.menu_sel)]] = 1; frame();

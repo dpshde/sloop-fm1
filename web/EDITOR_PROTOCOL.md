@@ -470,6 +470,24 @@ fill bar…) are sent once, never repeated on a timeout. The notes are not SysEx
 the tracks' channels (GLO > MIDI; OTHER = SEL: a free channel on the selected track; DR MAP for the drums). A device
 before 2.7 does not answer `LIVE`: the page keeps its mixer and keys (TRACK_MIX, TRACK_PARAM, SET, notes).
 
+## CHORD values 6 and 7: CANON (SLOOP, `canon_harm.c`)
+
+`P_CHORD` (id 49) keeps its five values and gains two; the parameter, its storage and the protocol are
+otherwise unchanged, so an editor that only knows the five still reads and writes the old ones.
+
+| Value | Name | A played key |
+| --- | --- | --- |
+| 6 | CANON | the note is the chord's root; the model (`canon_m2_1k.c`, a 996 B ChordMixer trained on human progressions) picks the quality — a deck suggestion on that root (the SEL page's Safe / Color / Bold suggestion) or its best-ranked chord otherwise |
+| 7 | CANON TOP | the note stays the chord's top; the first Safe / Color / Bold suggestion holding it (else the best ranked one) is voiced under it |
+
+Both play at once (no suggestion to accept). Every chord after the first on a part is the model's; the
+first has no history to condition it and comes from the key scale's own chords (Canon's `rules()`: the
+key's own chords 10, borrowed 4, secondary 3, times the root motion from the last chord). The key is the
+track's own `ROOT` / `SCL`, as chord mode already maps it; CHR plays the major scale. `CHORD+`'s black-key
+modifiers still apply, and in CANON TOP one never takes the played note out of the chord. `VLEAD` chooses
+the nearest inversion in CANON and moves the tones under the played note in CANON TOP; the played note
+stays the top. There is no new command or reply.
+
 ## Notes for the editor
 
 - **One request at a time.** Wait for the reply, about 10–50 ms, before sending the next.

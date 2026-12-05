@@ -1,0 +1,264 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     The FM-1 simulator: the firmware's own audio engine (sloop-preview.wasm) behind a
+     device-like page -- keys, CHORD mode (CANON / CANON TOP included), VLEAD, ROOT / SCL.
+     No editor, no FM-1 needed. Open it from a secure context (localhost or https): the
+     audio engine is an AudioWorklet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM-1 simulator</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0b0d; --fg:#e8e8ec; --dim:#8a8a94; --s1:#17171b; --s2:#222228;
+          --hi:#f2f2f2; --trk:#1ECC70; --c1:#287CFF; --c2:#1ECC70; --c3:#FFC618; --c4:#FF621A; --red:#ff5a48; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 18px 20px 40px; }
+  header { display: flex; align-items: center; gap: 14px; padding: 6px 0 16px; flex-wrap: wrap; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  h1 span { color: var(--dim); font-weight: 400; }
+  .grow { flex: 1; }
+  button { background: var(--s1); color: var(--fg); border: 1px solid #2c2c33; border-radius: 8px;
+           padding: 8px 14px; font: inherit; cursor: pointer; }
+  button:hover { background: var(--s2); }
+  button.pri { background: var(--hi); color: #000; border-color: transparent; font-weight: 600; }
+  button.pri:hover { filter: brightness(.93); }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { color: var(--dim); min-height: 1.4em; }
+  #status.bad { color: var(--red); }
+  .panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 18px; }
+  .ctl { background: var(--s1); border: 1px solid #232329; border-radius: 10px; padding: 10px 12px; }
+  .ctl label { display: block; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+  select { width: 100%; background: #101014; color: var(--fg); border: 1px solid #2c2c33; border-radius: 7px;
+           padding: 7px 8px; font: inherit; }
+  .tog { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--fg); }
+  .tog input { width: 18px; height: 18px; accent-color: var(--trk); }
+  .tracks { display: flex; gap: 8px; }
+  .tracks button { flex: 1; }
+  .tracks button[aria-pressed="true"] { background: var(--s2); box-shadow: inset 0 -2px var(--c1); }
+  .now { display: flex; align-items: baseline; gap: 18px; background: var(--s1); border: 1px solid #232329;
+         border-radius: 10px; padding: 14px 18px; margin: 0 0 14px; min-height: 74px; }
+  .now .cap { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  #nowname { font-size: 34px; font-weight: 600; letter-spacing: .01em; min-width: 3.5em; }
+  #nownote { color: var(--dim); font-size: 15px; letter-spacing: .06em; }
+  #nowroman { font-size: 24px; color: var(--c3); font-family: Georgia, "Times New Roman", serif; min-width: 3em; }
+  .keys { position: relative; height: 220px; margin-top: 6px; touch-action: none; user-select: none; }
+  .wk { position: absolute; bottom: 0; height: 100%; background: #f3f3f0; color: #333; border: 1px solid #b9b9b2;
+        border-radius: 0 0 8px 8px; display: flex; align-items: flex-end; justify-content: center;
+        padding-bottom: 10px; font-size: 11px; cursor: pointer; }
+  .wk.on { background: var(--trk); color: #00170a; }
+  .bk { position: absolute; top: 0; height: 62%; background: #1a1a1e; color: #ccc; border: 1px solid #000;
+        border-radius: 0 0 6px 6px; z-index: 1; display: flex; align-items: flex-end; justify-content: center;
+        padding-bottom: 8px; font-size: 10px; cursor: pointer; }
+  .bk.on { background: var(--trk); color: #00170a; }
+  .row { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+  input[type=range] { accent-color: var(--trk); width: 160px; }
+  .hint { color: var(--dim); font-size: 12px; margin-top: 10px; }
+  code { color: var(--fg); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FM-1 · <span>simulator</span></h1>
+    <span class="grow"></span>
+    <button id="audio" class="pri">Enable audio</button>
+    <button id="panic" title="All notes off">All off</button>
+  </header>
+  <div id="status">The firmware audio engine in the browser. No FM-1 needed.</div>
+
+  <section class="panel">
+    <div class="ctl">
+      <label>Track the keys play</label>
+      <div class="tracks" id="tracks"></div>
+    </div>
+    <div class="ctl">
+      <label>CHORD</label>
+      <select id="chord"></select>
+      <div class="tog"><input type="checkbox" id="vlead"><span>VLEAD (voice leading)</span></div>
+    </div>
+    <div class="ctl">
+      <label>ROOT</label>
+      <select id="root"></select>
+    </div>
+    <div class="ctl">
+      <label>SCL</label>
+      <select id="scale"></select>
+    </div>
+    <div class="ctl">
+      <label>Volume</label>
+      <input type="range" id="vol" min="0" max="400" value="250">
+    </div>
+  </section>
+
+  <div class="now">
+    <span class="cap">Playing</span>
+    <span id="nowname">—</span>
+    <span id="nowroman" title="Roman numeral in the key"></span>
+    <span class="grow"></span>
+    <span id="nownote"></span>
+  </div>
+
+  <div class="keys" id="keys"></div>
+  <div class="row">
+    <span class="hint" id="modehint"></span>
+  </div>
+  <div class="hint">
+    Keys play notes C3–C5. With <code>CANON</code> the played note is the chord's <b>root</b>; with
+    <code>CANON TOP</code> it is the chord's <b>top</b> note. The first chord of the session comes from the
+    scale; after that the 996 B model picks, from the chords you played before — try C then D: D sounds Dm7.
+  </div>
+</main>
+
+<script type="module">
+import { LocalPreview } from "../editor/preview.js?v=chord8";
+
+/* param ids (firmware/src/core.h): P_ROOT 25, P_SCALE 26, P_CHORD 49, P_VLEAD 51 */
+const P_ROOT = 25, P_SCALE = 26, P_CHORD = 49, P_VLEAD = 51;
+const CHORDS = ["OFF", "TRIAD", "7TH", "9TH", "SUS4", "POWER", "CANON", "CN TOP"];
+const SCALES = ["CHR", "MAJ", "MIN", "DOR", "MIX", "PEN", "MPEN", "HARM", "PHRY", "LYD", "LOC", "MEL",
+                "BLUES", "WHOLE", "DIMHW", "DIMWH"];
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const MODEHINT = ["", "TRIAD: the key scale's triad", "7TH: 1-3-5-7",
+                  "9TH: 1-3-7-9", "SUS4: 1-4-5", "POWER: 1-5-8",
+                  "CANON: the played note is the chord's root; the model picks the chord",
+                  "CANON TOP: the played note stays the top; the model picks the chord under it"];
+
+const $ = (id) => document.getElementById(id);
+const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
+
+let track = 0, started = false, local = null;
+const held = new Map();                          /* pointer id -> { note, key } */
+const lastChord = new Map();                     /* track -> the chord it last played */
+
+const noteName = (m) => NOTES[m % 12] + (Math.floor(m / 12) - 1);
+function showChord(c) {
+  $("nowname").textContent = c && c.label ? c.label : "—";
+  $("nowroman").textContent = c && c.roman ? c.roman.replace(/^b/, "\u266d").replace(/^#/, "\u266f") : "";
+  $("nownote").textContent = c && c.notes.length ? c.notes.map(noteName).join("  ") : "";
+}
+
+const chordSel = $("chord"), rootSel = $("root"), scaleSel = $("scale");
+CHORDS.forEach((n, v) => chordSel.append(new Option(n, v)));
+NOTES.forEach((n, v) => rootSel.append(new Option(n, v)));
+SCALES.forEach((n, v) => scaleSel.append(new Option(n, v)));
+chordSel.value = "0";
+scaleSel.value = "1";                            /* MAJ */
+
+function sendParam(id, value) { local?.param(track, id, value); }
+chordSel.addEventListener("change", () => {
+  sendParam(P_CHORD, +chordSel.value);
+  $("modehint").textContent = MODEHINT[+chordSel.value] || "";
+});
+$("vlead").addEventListener("change", () => sendParam(P_VLEAD, $("vlead").checked ? 1 : 0));
+rootSel.addEventListener("change", () => sendParam(P_ROOT, +rootSel.value));
+scaleSel.addEventListener("change", () => sendParam(P_SCALE, +scaleSel.value));
+
+/* the tracks */
+const tracksBox = $("tracks");
+[0, 1, 2].forEach((k) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = String(k + 1);
+  b.setAttribute("aria-pressed", String(k === track));
+  b.addEventListener("click", () => {
+    releaseAll();
+    track = k;
+    for (const x of tracksBox.children) x.setAttribute("aria-pressed", String(x === b));
+    showChord(lastChord.get(k));
+  });
+  tracksBox.append(b);
+});
+$("panic").addEventListener("click", () => {
+  releaseAll();
+  local?.panic();
+  lastChord.clear();
+  showChord(null);
+});
+
+/* the keys: C3 (48) to C5 (72) */
+const keysBox = $("keys");
+const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK = [[1, 0], [3, 1], [6, 3], [8, 4], [10, 5]];
+const whites = [], blacks = [];
+for (let o = 0; o < 2; o++) {
+  WHITE.forEach((s, i) => whites.push({ midi: 48 + o * 12 + s, x: o * 7 + i }));
+  BLACK.forEach(([s, i]) => blacks.push({ midi: 48 + o * 12 + s, x: o * 7 + i }));
+}
+whites.push({ midi: 72, x: 14 });
+const COLUMN = 100 / 15;
+function place(btn, k, black) {
+  if (black) {
+    btn.style.left = ((k.x + 1) * COLUMN - COLUMN * 0.31) + "%";
+    btn.style.width = (COLUMN * 0.62) + "%";
+  } else {
+    btn.style.left = (k.x * COLUMN) + "%";
+    btn.style.width = COLUMN + "%";
+  }
+}
+function makeKey(k, black) {
+  const b = document.createElement("div");
+  b.className = black ? "bk" : "wk";
+  const name = NOTES[k.midi % 12] + (Math.floor(k.midi / 12) - 1);
+  if (!black || k.midi % 12 === 1 || k.midi % 12 === 6) b.textContent = name;
+  place(b, k, black);
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!started) return status("Press Enable audio first.", true);
+    b.setPointerCapture?.(e.pointerId);
+    b.classList.add("on");
+    held.set(e.pointerId, { note: k.midi, key: b });
+    local.note(track, k.midi, true);
+  });
+  const up = (e) => {
+    const h = held.get(e.pointerId);
+    if (!h) return;
+    held.delete(e.pointerId);
+    h.key.classList.remove("on");
+    local?.note(track, h.note, false);
+  };
+  b.addEventListener("pointerup", up);
+  b.addEventListener("pointercancel", up);
+  b.addEventListener("lostpointercapture", up);
+  return b;
+}
+function releaseAll() {
+  for (const [id, h] of held) { h.key.classList.remove("on"); local?.note(track, h.note, false); held.delete(id); }
+}
+keysBox.append(...whites.map((k) => makeKey(k, false)), ...blacks.map((k) => makeKey(k, true)));
+$("modehint").textContent = MODEHINT[0];
+
+/* the audio engine (firmware/host/preview.c -> sloop-preview.wasm, in ../editor/) */
+async function enableAudio() {
+  if (!window.isSecureContext)
+    return status("This page needs a secure context for its audio engine: use localhost (an SSH tunnel) or https.", true);
+  if (!window.AudioWorkletNode)
+    return status("This browser has no AudioWorklet (Safari 14.1+, Chrome, Edge, Firefox 76+).", true);
+  $("audio").disabled = true;
+  try {
+    local = local || new LocalPreview(() => null, (e) => status(e.message, true),
+      undefined, undefined);                    /* no device state: the engine keeps its defaults */
+    local.limit = true;                         /* up to 4x, limited: the engine alone is quiet */
+    local.onChord = (c) => {                    /* the chord a track last played (worklet thread) */
+      lastChord.set(c.track, c);
+      if (c.track === track) showChord(c);
+    };
+    await local.start();                        /* inside the click: the autoplay policy */
+    started = true;
+    local.setVolume(+$("vol").value / 100);
+    for (const [id, v] of [[P_CHORD, +chordSel.value], [P_VLEAD, $("vlead").checked ? 1 : 0],
+                           [P_ROOT, +rootSel.value], [P_SCALE, +scaleSel.value]]) {
+      local.param(track, id, v);
+    }
+    $("audio").textContent = "Audio on";
+    status("Local audio · ready. Press the keys.");
+  } catch (e) {
+    $("audio").disabled = false;
+    status(e.message, true);
+  }
+}
+$("audio").addEventListener("click", enableAudio);
+$("vol").addEventListener("input", () => local?.setVolume(+$("vol").value / 100));
+</script>
+</body>
+</html>

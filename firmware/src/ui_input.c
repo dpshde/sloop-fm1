@@ -626,6 +626,22 @@ static uint8_t mi_ok;                                     /* the last frame reac
 UI_SMALL static uint32_t midi_held(void) { return mi_held[0] | mi_held[1] | mi_held[2] | mi_held[3]; }
 UI_SMALL static void midi_entry(void)                              /* (top of ui_input: every frame) */
 {
+    {   /* a chord mode: the chord a key just played, by name and roman numeral in the key ("D-7  II-7") */
+        static uint8_t seen;
+        uint8_t q, r, part;
+        uint16_t pcs;
+        fm1_irq_off();                                /* one chord's fields (key_down writes them in the audio ISR) */
+        q = ch_last_seq, r = ch_last_root, part = ch_last_part, pcs = ch_last_pcs;
+        fm1_irq_on();
+        if (q != seen) {
+            char a[24], b[12];
+            seen = q;
+            cn_chord_name(r, pcs, 1, a, sizeof a);
+            cn_roman(cn_pc(trk[part % NTRK].p[P_ROOT]), r, pcs, 1, b, sizeof b);
+            cn_cat(a, "  ", sizeof a);
+            ui_say(a, b);
+        }
+    }
     {   /* (2.8.3) recording on a MONO / LEGATO sound, a key over a held one: it replaces it. Said once a session */
         static uint8_t mono_said;
         if (mono_hint && !mono_said) {
@@ -633,6 +649,15 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
             ui_message("MONO: SET VOICE POLY");
         }
         mono_hint = 0;
+    }
+    {   /* a chord mode on a sound that is not POLY: the chord is built, one note of it sounds. Said once a session a track */
+        static uint8_t chord_said;
+        uint8_t h = chord_mono_hint;
+        chord_mono_hint = 0;
+        if (h & (uint8_t)~chord_said) {
+            chord_said |= h;
+            ui_message("CHORD: SET VOICE POLY");
+        }
     }
     track_t *t = TSEL;
     int on_page = mi_ok && song.seq_mode && cur_page()->scope == SC_STEP && !is_drum(t) && !song.rec && !rec_wait && !ft_on;
@@ -732,7 +757,7 @@ UI_SMALL static void seq_entry(uint32_t pressed)
                 m = kb_n[k] > 4u ? 4u : kb_n[k];
                 memcpy(c, kb_nt[k], m);
             } else {
-                m = chord_notes(t, note, c);
+                m = chord_key_notes_ui(t, note, chord_mods(), c, 0, 0, 0);   /* (the audio ISR held off) */
             }
             for (j = 0; j < m && st->n < 4u; j++)
                 st->note[st->n++] = c[j];

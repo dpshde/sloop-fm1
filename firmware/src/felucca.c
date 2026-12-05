@@ -199,4 +199,5 @@ static void ota_commit(const uint8_t *parm)
 #include "recovery.c"        /* early, polled USB updater; no synth or settings */
 #endif
 #include "splash.c"          /* SLOOP boot logo (build/gen/sloop_logo.h) */
+#include "power_on.c"        /* felucca_init: the power-on song state (the browser FM-1 includes it too) */
 #include "main.c"
