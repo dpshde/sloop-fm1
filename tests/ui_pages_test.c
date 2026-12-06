@@ -334,9 +334,10 @@ int main(int argc, char **argv)
             if (!n && seq[i].root == seq[0].root && seq[i].quality == seq[0].quality && seq[i].ext == seq[0].ext)
                 n = i;                                /* (back round to the start: the list's length) */
         }
-        ok &= n >= 2u && n <= 20u;
+        ok &= n >= 2u && n <= 20u && ct.list_mode == 1u && ct.list_kind == CT_LK_VAR;   /* (in the list modal) */
         for (i = n + 1u; i < 24u; i++)                /* the same order every time round */
             ok &= seq[i].root == seq[i - n].root && seq[i].quality == seq[i - n].quality && seq[i].ext == seq[i - n].ext;
+        ct_list_close();                              /* (closed: the next turn opens the list on the bar's chord) */
         ct.bar[0] = seq[0];
         encs[panel.enc[EN_K3]] = 1; frame();
         encs[panel.enc[EN_K3]] = -1; frame();
@@ -348,7 +349,7 @@ int main(int argc, char **argv)
         song.sel = was_sel;
         ct_off = 1;
         trk[0] = keep0;
-        check(ok, "Canon CHORD track: KNOB 3 steps the variations in list order (down, round, and back up), no shuffle");
+        check(ok, "Canon CHORD track: KNOB 3 steps VARIATIONS in the list modal, in order (down, round, and back up), no shuffle");
     }
     {   /* The Canon CHORD track and the diatonic diminished chord. The model's six qualities have no dim, so a key held
          * on the 7th of a major key (2nd of minor, 6th of dorian, 3rd of mixolydian) sounded B major or Bm; now it is the
@@ -384,20 +385,27 @@ int main(int argc, char **argv)
                         ok &= ct_chord_fits(ct.rec_pool_r[i], ct.rec_pool_q[i]);
                         if (ct.rec_pool_r[i] == pc) ok &= ct.rec_pool_q[i] == CT_Q_DIM || ct.rec_pool_q[i] == CT_Q_M7B5;
                     }
-                    ct_list_build();
-                    ok &= ct.list_n > 24u && ct.list_n <= CT_LIST_MAX;     /* the model's 17 + the diminished, and the rest of the key */
+                    ct_list_build();                                       /* SUGGEST: the model's own, capped per tier */
+                    ok &= ct.list_n > 0u && ct.list_n <= 3u * CT_SUG_PER;
                     for (i = 0; i < ct.list_n; i++) {
                         uint32_t j;
                         if (!ct_chord_fits(ct.list_r[i], ct.list_q[i])) fits_ok = 0;
                         if (i && ct.list_t[i] < ct.list_t[i - 1u]) tier_ok = 0;     /* Safe, then Color, then Bold */
                         for (j = 0; j < i; j++)
                             if (ct.list_r[j] == ct.list_r[i] && ct.list_q[j] == ct.list_q[i]) uniq_ok = 0;
-                        if (ct.list_r[i] == pc && (ct.list_q[i] == CT_Q_DIM || ct.list_q[i] == CT_Q_M7B5) && ct.list_t[i] < 2u) listed_dim++;
+                    }
+                    ct_list_build_all();                                   /* BROWSE: every chord the key holds */
+                    for (i = 0; i < ct.list_n; i++) {
+                        uint32_t j;
+                        if (!ct_chord_fits(ct.list_r[i], ct.list_q[i])) fits_ok = 0;
+                        for (j = 0; j < i; j++)
+                            if (ct.list_r[j] == ct.list_r[i] && ct.list_q[j] == ct.list_q[i]) uniq_ok = 0;
+                        if (ct.list_r[i] == pc && (ct.list_q[i] == CT_Q_DIM || ct.list_q[i] == CT_Q_M7B5)) listed_dim++;
                     }
                 }
         ok &= nsug > 0u && listed_dim > 0u;                               /* (the diminished chord is offered, ranked with the model's) */
         check(ok && fits_ok && tier_ok && uniq_ok,
-              "Canon: the key's diminished chord (vii, ii, vi, iii by scale) in the key audition, suggestions, shuffle pool and OPTIONS list");
+              "Canon: the key's diminished chord (vii, ii, vi, iii by scale) in the key audition, suggestions, shuffle pool and BROWSE list");
         {   /* its numeral: vii, not bVII (the subtonic, a major chord a semitone lower) */
             ct_bar_t d, f;
             char nd[16], nf[16];
@@ -500,7 +508,9 @@ int main(int argc, char **argv)
         ct.focus = 0; ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.rec_valid = 0;
         tap(B_SCL); frames(4);
         ok &= ct.list_mode == 1u && ct.list_sticky == 1u && ct.list_n > 0u && ct.list_hide_ms == 0u;
-        ok &= ct.list_r[ct.list_sel] == 0u && ct.list_q[ct.list_sel] == CT_Q_MAJ;
+        ok &= ct.list_kind == CT_LK_SUG && ct.list_n <= 3u * CT_SUG_PER &&   /* SEL: SUGGEST, the model's own, capped */
+              (ct.list_sel == 0xFFu || (ct.list_r[ct.list_sel] == 0u && ct.list_q[ct.list_sel] == CT_Q_MAJ));   /* (the
+                                                       * bar's chord highlighted only if the model suggests it) */
         /* sticky: still open after the overlay timeout */
         frames(CT_OPTS_HIDE_MS / 16u + 20u);
         ok &= ct.list_mode == 1u && ct.list_sticky == 1u;
@@ -511,6 +521,8 @@ int main(int argc, char **argv)
         r0 = ct.bar[0].root; q0 = ct.bar[0].quality;
         encs[panel.enc[EN_K2]] = 1; frame();
         ok &= ct.list_mode == 1u && ct.list_sticky == 0u && ct.list_hide_ms != 0u;
+        ok &= ct.list_kind == CT_LK_ALL && ct.bar[0].root == 0u && ct.bar[0].quality == CT_Q_MAJ7;   /* BROWSE: C, then
+                                                       * C's next quality the key holds (C7, Cm7 do not fit): Cmaj7 */
         ok &= ct.bar[0].root == ct.list_r[ct.list_sel] && ct.bar[0].quality == ct.list_q[ct.list_sel];
         ok &= ct.bar[0].root != r0 || ct.bar[0].quality != q0;
         sel0 = ct.list_sel; r1 = ct.bar[0].root; q1 = ct.bar[0].quality;
@@ -528,15 +540,40 @@ int main(int argc, char **argv)
             frames(8);
             ok &= ct.list_mode == 0u && ct.bar[0].root == r1 && ct.bar[0].quality == q1;
         }
-        /* KNOB 1 opens the overlay and steps the diatonic subset: C -> Dm -> ... -> B° */
+        /* KNOB 1 opens SUGGEST and steps it one row per detent, in its order (Safe, then Color, then Bold) */
         ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = 0; ct.bar[0].inv = 0;
         ct.focus = 0;
         encs[panel.enc[EN_K1]] = 1; frame();
-        ok &= ct.list_mode == 1u && ct.list_sticky == 0u;
-        ok &= ct.bar[0].root == 2u && ct.bar[0].quality == CT_Q_MIN;   /* Dm */
-        for (i = 0; i < 5u; i++) { encs[panel.enc[EN_K1]] = 1; frame(); }
-        ok &= ct.bar[0].root == 11u && (ct.bar[0].quality == CT_Q_DIM || ct.bar[0].quality == CT_Q_M7B5);
-        ok &= ct.list_mode == 1u && ct.list_r[ct.list_sel] == 11u;
+        ok &= ct.list_mode == 1u && ct.list_sticky == 0u && ct.list_kind == CT_LK_SUG;
+        ok &= ct.list_n > 0u && ct.list_n <= 3u * CT_SUG_PER && ct.list_sel < ct.list_n;
+        ok &= ct.bar[0].root == ct.list_r[ct.list_sel] && ct.bar[0].quality == ct.list_q[ct.list_sel];
+        for (i = 1; i < ct.list_n; i++) ok &= ct.list_t[i] >= ct.list_t[i - 1u];
+        sel0 = ct.list_sel;
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_sel == (sel0 + 1u) % ct.list_n;            /* one row, never a jump */
+        encs[panel.enc[EN_K1]] = -1; frame();
+        ok &= ct.list_sel == sel0;
+        /* KNOB 3 swaps in VARIATIONS, KNOB 2 BROWSE: the modal stays up, its list changes; BROWSE holds the key's B° */
+        encs[panel.enc[EN_K3]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_VAR;
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_ALL;
+        {
+            uint32_t dim = 0;
+            for (i = 0; i < ct.list_n; i++)
+                dim |= ct.list_r[i] == 11u && (ct.list_q[i] == CT_Q_DIM || ct.list_q[i] == CT_Q_M7B5);
+            ok &= dim != 0u;
+        }
+        {   /* KNOB 4: the scales in the same modal, one row per detent; it sets the scale, the bars stay */
+            ct_bar_t b0 = ct.bar[0];
+            uint8_t sc0 = ct.scale;
+            encs[panel.enc[EN_K4]] = 1; frame();
+            ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_SCALE && ct.list_n == CT_SCALE_COUNT;
+            ok &= ct.scale == (sc0 + 1u) % CT_SCALE_COUNT && ct.list_sel == ct.scale;
+            ok &= ct.bar[0].root == b0.root && ct.bar[0].quality == b0.quality && ct.bar[0].ext == b0.ext;
+            encs[panel.enc[EN_K4]] = -1; frame();
+            ok &= ct.scale == sc0;
+        }
         tap(B_SCL); frames(2);                        /* dismiss; do not leave the overlay up for later pages */
         ok &= ct.list_mode == 0u;
         /* other screens: Track 2 on HOME uses KNOB 1 as SLOOP does; the overlay stays closed */
@@ -553,7 +590,7 @@ int main(int argc, char **argv)
         ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
         ct_off = 1;
         trk[0] = keep0;
-        check(ok, "Canon OPTIONS: KNOB 1/2 open the overlay and write the bar live, auto-hide, SEL dismisses, highlight on the current chord");
+        check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE, 3 VARIATIONS, 4 SCALE in one modal, one row per detent, live, auto-hide, SEL dismisses");
     }
 #endif /* FELUCCA_CANON */
     go_home(); frame();

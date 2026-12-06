@@ -21,7 +21,9 @@
 #define CT_NO_CHORD 0xFFu
 #define CT_K_MAX 12u
 #define CT_LIST_MAX 96u
-#define CT_OPTS_HIDE_MS 1300u  /* OPTIONS overlay hides this many ms after the last KNOB 1/2 (or SELECT) turn; SEL stays */
+#define CT_OPTS_HIDE_MS 1300u  /* a knob's list hides this many ms after its last turn (or SELECT's); SEL's stays */
+#define CT_SUG_PER 4u          /* SUGGEST: at most this many Safe, Color and Bold chords each */
+enum { CT_LK_SUG, CT_LK_ALL, CT_LK_VAR, CT_LK_SCALE };   /* the list modal's four lists: KNOB 1, 2, 3, 4 */
 
 /* Chord qualities: the first CT_QM are the model's 6 output qualities, in its order (canon_m2_1k:
    M, m, 7, m7, maj7, sus4), so a suggestion's quality index is a CT_Q_* as is. The rest let the
@@ -58,14 +60,20 @@ typedef struct {
     uint32_t last_sig;
     uint8_t was_drawn;
 
-    /* OPTIONS list: SEL opens it sticky (no timeout); KNOB 1/2 open it as an overlay that
-       hides CT_OPTS_HIDE_MS after the last turn. Each detent moves the highlight and writes
-       the chord into the bar (audible when stopped). */
+    /* The list modal, one per knob (list_kind): KNOB 1 SUGGEST (the model's chords, Safe / Color / Bold, at most
+       CT_SUG_PER of each), KNOB 2 BROWSE (every chord the key holds, by root from the key's tonic, then by quality),
+       KNOB 3 VARIATIONS (the base chord's relatives and colour tones), KNOB 4 the scales (it sets the scale, not
+       the bar). SEL opens SUGGEST sticky (no timeout); a
+       knob opens its own as an overlay that hides CT_OPTS_HIDE_MS after the last turn. Each detent moves the
+       highlight one row (wrapping) and writes the chord into the bar (audible when stopped). */
     uint8_t list_mode;
+    uint8_t list_kind;      /* CT_LK_* */
     uint8_t list_sticky;    /* 1: opened by SEL, no auto-hide */
     uint8_t list_n, list_sel, list_top;
     uint32_t list_hide_ms;  /* 0: none; else hide when (int32_t)(fm1_ms - list_hide_ms) >= 0 */
-    uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B */
+    uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B /
+                                                                                 * 3 none (BROWSE) */
+    uint8_t list_e[CT_LIST_MAX];                    /* the colour tone (VARIATIONS; CT_EXT_NONE in the others) */
 
     /* Reversible history tape for KNOB 2 (slot 0 = pinned OG, 1..31 = generated S/C/B,
      * turning right past the end generates infinitely while preserving history back to OG) */
@@ -856,27 +864,93 @@ UI_SMALL static void ct_list_build(void)
         cr[nt] = (uint8_t)r; cq[nt] = fq; tr[nt] = (uint8_t)t; nt++;
     }
     ct.list_n = 0;
-    for (t = 0; t < 3u; t++)                        /* (a stable sort into the tiers) */
-        for (i = 0; i < nt; i++)
-            if (tr[i] == t) {
+    for (t = 0; t < 3u; t++)                        /* (a stable sort into the tiers, the first CT_SUG_PER of each) */
+        for (i = 0, r = 0; i < nt; i++)
+            if (tr[i] == t && r < CT_SUG_PER) {
                 ct.list_r[ct.list_n] = cr[i]; ct.list_q[ct.list_n] = cq[i]; ct.list_t[ct.list_n] = (uint8_t)t;
                 ct.list_n++;
+                r++;
             }
-    for (i = 0; i < CT_Q_COUNT; i++)                /* the rest of the editor's qualities the key holds: Bold */
-        for (r = 0; r < 12u; r++) {
-            uint8_t rr = ct_pc((int32_t)origin + (int32_t)r);
-            int have = 0;
-            if (ct.list_n >= CT_LIST_MAX || !ct_chord_fits(rr, (uint8_t)i)) continue;
-            for (b = 0; b < ct.list_n; b++)
-                if (ct.list_r[b] == rr && ct.list_q[b] == (uint8_t)i) { have = 1; break; }
-            if (have) continue;
-            ct.list_r[ct.list_n] = rr; ct.list_q[ct.list_n] = (uint8_t)i; ct.list_t[ct.list_n] = 2u;
+}
+
+/* BROWSE (KNOB 2): every chord the key holds, by root up from the key's tonic, each root's qualities in the
+   editor's order (the model's six first). CHROM: the model's six and the diminished on all twelve roots. */
+UI_SMALL static void ct_list_build_all(void)
+{
+    uint32_t r, q;
+    ct.list_n = 0;
+    for (r = 0; r < 12u; r++)
+        for (q = 0; q < CT_Q_COUNT && ct.list_n < CT_LIST_MAX; q++) {
+            uint8_t rr = ct_pc((int32_t)ct.key_root + (int32_t)r);
+            if (ct.scale == CT_SCALE_CHROM && q >= CT_QM && q != CT_Q_DIM) continue;
+            if (!ct_chord_fits(rr, (uint8_t)q)) continue;
+            ct.list_r[ct.list_n] = rr; ct.list_q[ct.list_n] = (uint8_t)q; ct.list_t[ct.list_n] = 3u;
             ct.list_n++;
         }
-    ct.list_sel = 0;                                /* the bar's own chord, if the list holds it */
-    for (i = 0; i < ct.list_n; i++)
-        if (ct.bar[ct.focus].root == ct.list_r[i] && ct.bar[ct.focus].quality == ct.list_q[i]) { ct.list_sel = (uint8_t)i; break; }
+}
+
+/* VARIATIONS (KNOB 3): the base chord's relatives that fit the key (major: M, maj7, 7 and the relative m7; minor:
+   m, m7 and the relative maj7; sus: sus4, M, 7, maj7), each plain (Safe) then with each colour tone it holds
+   (Color). The base stays as it was when the list opened, so the list does not move under the knob. */
+UI_SMALL static void ct_list_build_var(void)
+{
+    uint8_t rr[4], qq[4];
+    uint32_t rn, i, e;
+    if (ct.bar[ct.focus].root == CT_NO_CHORD) {
+        ct.base_root = ct.key_root;
+        ct.base_kind = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? 1u : 0u;
+        ct.base_valid = 1u;
+    } else if (!ct.base_valid) {
+        ct_sync_anchor();
+    }
+    for (i = 0; i < 4u; i++) rr[i] = ct.base_root;
+    if (ct.base_kind == 0u) {
+        qq[0] = CT_Q_MAJ; qq[1] = CT_Q_MAJ7; qq[2] = CT_Q_7; qq[3] = CT_Q_M7;
+        rr[3] = (uint8_t)((ct.base_root + 9u) % 12u);
+        rn = 4u;
+    } else if (ct.base_kind == 1u) {
+        qq[0] = CT_Q_MIN; qq[1] = CT_Q_M7; qq[2] = CT_Q_MAJ7;
+        rr[2] = (uint8_t)((ct.base_root + 8u) % 12u);
+        rn = 3u;
+    } else {
+        qq[0] = CT_Q_SUS4; qq[1] = CT_Q_MAJ; qq[2] = CT_Q_7; qq[3] = CT_Q_MAJ7;
+        rn = 4u;
+    }
+    ct.list_n = 0;
+    for (i = 0; i < rn; i++) {
+        if (!ct_chord_fits(rr[i], qq[i])) continue;
+        for (e = 0; e < CT_EXT_SINGLE && ct.list_n < CT_LIST_MAX; e++) {
+            if (e > CT_EXT_NONE && !ct_ext_fits(rr[i], e)) continue;
+            ct.list_r[ct.list_n] = rr[i]; ct.list_q[ct.list_n] = qq[i];
+            ct.list_e[ct.list_n] = (uint8_t)e; ct.list_t[ct.list_n] = e ? 1u : 0u;
+            ct.list_n++;
+        }
+    }
+}
+
+/* the list `kind` built for the focused bar, the highlight on the bar's own chord (VARIATIONS: with its colour
+   tone), or on none (0xFF: the first turn lands on the first or the last row) */
+UI_SMALL static void ct_list_fill(uint32_t kind)
+{
+    uint32_t i;
+    const ct_bar_t *b = &ct.bar[ct.focus];
+    ct.list_kind = (uint8_t)kind;
     ct.list_top = 0;
+    if (kind == CT_LK_SCALE) {                      /* KNOB 4: the scales, the highlight on the current one */
+        for (i = 0; i < CT_SCALE_COUNT; i++) { ct.list_r[i] = (uint8_t)i; ct.list_t[i] = 3u; }
+        ct.list_n = CT_SCALE_COUNT;
+        ct.list_sel = ct.scale;
+        return;
+    }
+    if (kind == CT_LK_ALL) ct_list_build_all();
+    else if (kind == CT_LK_VAR) ct_list_build_var();
+    else ct_list_build();
+    ct.list_sel = 0xFFu;
+    for (i = 0; i < ct.list_n; i++)
+        if (b->root == ct.list_r[i] && b->quality == ct.list_q[i] && (kind != CT_LK_VAR || b->ext == ct.list_e[i])) {
+            ct.list_sel = (uint8_t)i;
+            break;
+        }
 }
 
 /* a list position's tier: 0 Safe, 1 Color, 2 Bold (ct_list_build) */
@@ -897,12 +971,17 @@ UI_SMALL static void ct_list_touch(void)
         ct.list_hide_ms = fm1_ms + CT_OPTS_HIDE_MS;
 }
 
-/* Open the OPTIONS list on the bar's current chord. sticky: SEL (no timeout); else KNOB 1/2. */
-UI_SMALL static void ct_list_open(int sticky)
+/* Open the list `kind` on the bar's current chord. sticky: SEL (no timeout); else a knob's overlay. A knob turned
+   while another knob's list is up swaps the list in (the modal stays as it was opened). */
+UI_SMALL static void ct_list_open(int sticky, uint32_t kind)
 {
     if (!ct.inited) ct_trk_init();
     if (ct.edit_mode) return;
-    ct_list_build();                            /* (highlight starts on the bar's own chord) */
+    if (ct.list_mode) {
+        if (ct.list_kind != kind) { ct_list_fill(kind); ui.force = 1; }
+        return;
+    }
+    ct_list_fill(kind);                         /* (highlight starts on the bar's own chord) */
     ct.list_mode = 1;
     ct.list_sticky = sticky ? 1u : 0;
     ct.list_hide_ms = 0;
@@ -914,69 +993,32 @@ UI_SMALL static void ct_list_open(int sticky)
 UI_SMALL static void ct_list_apply_sel(void)
 {
     ct_bar_t nb;
-    if (!ct.list_mode || !ct.list_n) return;
-    nb.root = ct.list_r[ct.list_sel % ct.list_n];
-    nb.quality = ct.list_q[ct.list_sel % ct.list_n];
-    nb.ext = CT_EXT_NONE;
-    nb.inv = CT_INV_ROOT;
+    uint32_t i = ct.list_sel;
+    if (!ct.list_mode || i >= ct.list_n) return;
+    if (ct.list_kind == CT_LK_SCALE) {              /* (KNOB 4: the scale; the bars stay as they are) */
+        ct.scale = ct.list_r[i];
+        ct.rec_valid = 0;
+        ui.force = 1;
+        return;
+    }
+    nb.root = ct.list_r[i];
+    nb.quality = ct.list_q[i];
+    nb.ext = ct.list_kind == CT_LK_VAR ? ct.list_e[i] : CT_EXT_NONE;
+    nb.inv = ct.list_kind == CT_LK_VAR ? ct.bar[ct.focus].inv : CT_INV_ROOT;   /* (a variation keeps the voicing) */
     ct.bar[ct.focus] = nb;
     ct.rec_valid = 0;
-    ct_sync_anchor();
+    if (ct.list_kind != CT_LK_VAR) ct_sync_anchor();   /* (VARIATIONS: the base stays, the list with it) */
     ct_sync_to_seq();
     ct_preview_focus();                         /* (no-op while playing: the sequencer already has the bar) */
     ui.force = 1;
 }
 
-/* KNOB 2 / SELECT: one step through the whole list (wraps), applied live. */
+/* any knob / SELECT in the list: one row down (clockwise) or up, wrapping; from no highlight, the first or the last
+   row. Applied live. */
 UI_SMALL static void ct_list_step_all(int dir)
 {
-    int32_t ns;
     if (!ct.list_n) return;
-    ns = (int32_t)ct.list_sel + (dir > 0 ? 1 : -1);
-    if (ns < 0) ns = (int32_t)ct.list_n - 1;
-    if (ns >= (int32_t)ct.list_n) ns = 0;
-    if ((uint32_t)ns != ct.list_sel) {
-        ct.list_sel = (uint8_t)ns;
-        ct_list_apply_sel();
-    }
-}
-
-/* The list index of the key's preferred quality on root r (the same order as KNOB 1's old PREF_Q). */
-static uint8_t ct_list_pref_at(uint8_t r)
-{
-    static const uint8_t PREF_Q[CT_QM + 2u] = {
-        CT_Q_MAJ, CT_Q_MIN, CT_Q_M7, CT_Q_7, CT_Q_MAJ7, CT_Q_SUS4,
-        CT_Q_DIM, CT_Q_M7B5
-    };
-    uint32_t qi, i;
-    for (qi = 0; qi < CT_QM + 2u; qi++) {
-        if (!ct_chord_fits(r, PREF_Q[qi])) continue;
-        for (i = 0; i < ct.list_n; i++)
-            if (ct.list_r[i] == r && ct.list_q[i] == PREF_Q[qi]) return (uint8_t)i;
-    }
-    for (i = 0; i < ct.list_n; i++)
-        if (ct.list_r[i] == r) return (uint8_t)i;
-    return 0xFFu;
-}
-
-/* KNOB 1: one step to the next/previous scale degree (wraps), landing on that root's preferred chord in the list. */
-UI_SMALL static void ct_list_step_diatonic(int dir)
-{
-    uint16_t sm = ct_scale_pcs();
-    uint8_t cur, nr, idx;
-    uint32_t tries;
-    int step = dir > 0 ? 1 : -1;
-    if (!ct.list_n) return;
-    cur = ct.list_sel < ct.list_n ? ct.list_r[ct.list_sel]
-        : (ct.bar[ct.focus].root != CT_NO_CHORD ? ct.bar[ct.focus].root : ct.key_root);
-    nr = cur;
-    for (tries = 0; tries < 12u; tries++) {
-        nr = ct_pc((int32_t)nr + step);
-        if (ct.scale == CT_SCALE_CHROM || ((sm >> nr) & 1u)) break;
-    }
-    idx = ct_list_pref_at(nr);
-    if (idx == 0xFFu || idx == ct.list_sel) return;
-    ct.list_sel = idx;
+    ct.list_sel = (uint8_t)ct_wrap(ct.list_sel < ct.list_n ? (int)ct.list_sel : -1, dir, (int)ct.list_n);
     ct_list_apply_sel();
 }
 
@@ -986,25 +1028,20 @@ CT_ENTRY UI_SMALL static void ct_trk_toggle_list(void)
     if (!ct.inited) ct_trk_init();
     if (ct.edit_mode) return;
     if (ct.list_mode) ct_list_close();
-    else ct_list_open(1);
+    else ct_list_open(1, CT_LK_SUG);
 }
 
-/* EDIT in the list: the highlighted chord into the focused bar, then on to the next bar (its list) */
+/* EDIT in the list: the highlighted chord into the focused bar (as a knob's detent does), then on to the next bar
+   (its list) */
 UI_SMALL static int ct_apply_list(void)
 {
-    ct_bar_t nb;
     if (!ct.list_mode || !ct.list_n) return 0;
-    nb.root = ct.list_r[ct.list_sel % ct.list_n];
-    nb.quality = ct.list_q[ct.list_sel % ct.list_n];
-    nb.ext = CT_EXT_NONE;
-    nb.inv = CT_INV_ROOT;
-    ct.bar[ct.focus] = nb;
-    ct.rec_valid = 0;
-    ct_sync_to_seq();
+    if (ct.list_kind == CT_LK_SCALE) { ct_list_close(); return 1; }   /* (the scale is set as the knob turns) */
+    if (ct.list_sel >= ct.list_n) ct.list_sel = 0;
+    ct_list_apply_sel();
     ct.focus = (uint8_t)((ct.focus + 1u) % CT_BARS);
     ct_sync_anchor();
-    ct.list_sel = 0;
-    ct_list_build();
+    ct_list_fill(ct.list_kind);
     ui.force = 1;
     return 1;
 }
@@ -1104,22 +1141,19 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
     }
     if (!ct.inited) ct_trk_init();
 
-    /* OPTIONS list (SEL sticky, or KNOB 1/2 overlay): SELECT and KNOB 2 walk the whole list;
-       KNOB 1 walks the diatonic subset. Each detent writes the chord into the bar now. */
+    /* The list modal (SEL sticky, or a knob's overlay): SELECT steps the list on screen; KNOB 1 / 2 / 3 swap in
+       their own list (SUGGEST / BROWSE / VARIATIONS / SCALE) and step it. Each detent applies now. */
     if (ct.list_mode) {
         if ((s = panel_enc(EN_SELECT)) != 0 && ct.list_n) {
             ct_list_step_all(s);
             ct_list_touch();
         }
-        if ((s = panel_enc(EN_K1)) != 0) {
-            ct_list_step_diatonic(s);
-            ct_list_touch();
-        }
-        if ((s = panel_enc(EN_K2)) != 0) {
-            ct_list_step_all(s);
-            ct_list_touch();
-        }
-        for (k = 2; k < 4u; k++) panel_enc(EN_K1 + k);  /* KNOB 3/4 stay parked until the list closes */
+        for (k = 0; k < 4u; k++)
+            if ((s = panel_enc(EN_K1 + k)) != 0) {
+                ct_list_open(0, k);                   /* (KNOB k+1's list, CT_LK_SUG + k) */
+                ct_list_step_all(s);
+                ct_list_touch();
+            }
         return 1;
     }
 
@@ -1181,73 +1215,11 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
             else { b->inv = (uint8_t)ct_wrap((int)b->inv, s, CT_INV_COUNT); }
             ct_sync_to_seq();
             ct_preview_focus();
-        } else if (k == 0u) {
-            /* KNOB 1: OPTIONS overlay, then one diatonic step (applied live) */
-            ct_list_open(0);
-            ct_list_step_diatonic(s);
-            ct_list_touch();
-        } else if (k == 1u) {
-            /* KNOB 2: OPTIONS overlay, then one step through the whole list (applied live) */
-            ct_list_open(0);
+        } else {
+            /* KNOB 1 / 2 / 3 / 4: its list (SUGGEST / BROWSE / VARIATIONS / SCALE) as an overlay, then one row (live) */
+            ct_list_open(0, k);
             ct_list_step_all(s);
             ct_list_touch();
-        } else if (k == 2u) {
-            /* KNOB 3: step through the base chord's variations in list order (each fitting chord, then its
-             * colour tones), clockwise down, anticlockwise up, wrapping; the focused bar's place in the list
-             * is where the step starts */
-            uint8_t rr[4], qq[4];
-            uint8_t cr[20], cq[20], ce[20];
-            uint32_t rn = 0, cn = 0, i, e, pick;
-            int cur = -1;
-            if (ct.bar[ct.focus].root == CT_NO_CHORD) {
-                ct.base_root = ct.key_root;
-                ct.base_kind = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? 1u : 0u;
-                ct.base_valid = 1u;
-            } else if (!ct.base_valid) {
-                ct_sync_anchor();
-            }
-            if (ct.base_kind == 0u) {
-                rr[0] = ct.base_root; qq[0] = CT_Q_MAJ;
-                rr[1] = ct.base_root; qq[1] = CT_Q_MAJ7;
-                rr[2] = ct.base_root; qq[2] = CT_Q_7;
-                rr[3] = (uint8_t)((ct.base_root + 9u) % 12u); qq[3] = CT_Q_M7;
-                rn = 4u;
-            } else if (ct.base_kind == 1u) {
-                rr[0] = ct.base_root; qq[0] = CT_Q_MIN;
-                rr[1] = ct.base_root; qq[1] = CT_Q_M7;
-                rr[2] = (uint8_t)((ct.base_root + 8u) % 12u); qq[2] = CT_Q_MAJ7;
-                rn = 3u;
-            } else {
-                rr[0] = ct.base_root; qq[0] = CT_Q_SUS4;
-                rr[1] = ct.base_root; qq[1] = CT_Q_MAJ;
-                rr[2] = ct.base_root; qq[2] = CT_Q_7;
-                rr[3] = ct.base_root; qq[3] = CT_Q_MAJ7;
-                rn = 4u;
-            }
-            for (i = 0; i < rn; i++) {
-                if (!ct_chord_fits(rr[i], qq[i])) continue;
-                for (e = 0; e < CT_EXT_SINGLE && cn < 20u; e++) {
-                    if (e > CT_EXT_NONE && !ct_ext_fits(rr[i], e)) continue;
-                    if (ct.bar[ct.focus].root == rr[i] &&
-                        ct.bar[ct.focus].quality == qq[i] &&
-                        ct.bar[ct.focus].ext == (uint8_t)e)
-                        cur = (int)cn;                /* (the bar's own chord: its place in the list) */
-                    cr[cn] = rr[i]; cq[cn] = qq[i]; ce[cn] = (uint8_t)e;
-                    cn++;
-                }
-            }
-            if (cn) {
-                pick = (uint32_t)ct_wrap(cur, s, (int)cn);   /* (off the list, cur -1: the first or the last) */
-                ct.bar[ct.focus].root = cr[pick];
-                ct.bar[ct.focus].quality = cq[pick];
-                ct.bar[ct.focus].ext = ce[pick];
-                ct_sync_to_seq();
-                ct_preview_focus();
-            }
-        } else {
-            /* KNOB 4: toggle scale (CHROMATIC includes all chords) */
-            ct.scale = (uint8_t)ct_wrap((int)ct.scale, s, CT_SCALE_COUNT);
-            ct.rec_valid = 0;
         }
         ui.force = 1;
     }
@@ -1307,14 +1279,15 @@ UI_SMALL static void ct_draw_list(void)
 {
     static const char *const TL[3] = {"S", "C", "B"};
     char nm[24], rn[16], buf[28];
-    uint32_t band, i;
+    uint32_t band, i, cs = ct.list_sel < ct.list_n ? ct.list_sel : 0u;
     const uint32_t rows = 8u, top_y = 46u, rh = 22u;
-    if (ct.list_sel < ct.list_top) ct.list_top = ct.list_sel;
-    if (ct.list_sel >= ct.list_top + rows) ct.list_top = (uint8_t)(ct.list_sel - rows + 1u);
+    if (cs < ct.list_top) ct.list_top = (uint8_t)cs;
+    if (cs >= ct.list_top + rows) ct.list_top = (uint8_t)(cs - rows + 1u);
     for (band = 0; band < 2u; band++) {
         int32_t oy = (int32_t)band * 120;               /* (each band draws everything, clipped to its rows) */
         cv_begin(240, 120, C_BLACK);
-        cv_text(8, 6 - oy, &FONT_S, "OPTIONS", C_WHITE);
+        cv_text(8, 6 - oy, &FONT_S, ct.list_kind == CT_LK_ALL ? "ALL" : (ct.list_kind == CT_LK_VAR ? "VARY" :
+                (ct.list_kind == CT_LK_SCALE ? CT_SCALE_NAME[ct.scale % CT_SCALE_COUNT] : "SUGGEST")), C_WHITE);
         ct_bar_str(buf, sizeof buf, "BAR ");
         cv_text(232 - text_w(&FONT_S, buf), 6 - oy, &FONT_S, buf, TE_COL[0]);
         {   /* the context: the chord before it */
@@ -1344,15 +1317,24 @@ UI_SMALL static void ct_draw_list(void)
             ct_bar_t lb;
             int sel = li == ct.list_sel;
             uint16_t tc = t == 0u ? RGB(47, 211, 154) : (t == 1u ? RGB(255, 176, 32) : RGB(255, 77, 58));
-            lb.root = ct.list_r[li]; lb.quality = ct.list_q[li]; lb.ext = CT_EXT_NONE; lb.inv = CT_INV_ROOT;
+            lb.root = ct.list_r[li]; lb.quality = ct.list_q[li];
+            lb.ext = ct.list_kind == CT_LK_VAR ? ct.list_e[li] : CT_EXT_NONE; lb.inv = CT_INV_ROOT;
             if (sel) cv_rect(4, y, 232, (int32_t)rh - 2, RGB(44, 48, 58));
-            cv_rect(8, y + 2, 16, 16, tc);
-            cv_text(12, y + 2, &FONT_S, TL[t], C_BLACK);
+            if (ct.list_kind == CT_LK_SCALE) {           /* (KNOB 4: a scale per row) */
+                cv_text(32, y + 2, &FONT_S, CT_SCALE_NAME[ct.list_r[li] % CT_SCALE_COUNT], sel ? C_WHITE : C_GRAY);
+                if (ct.list_r[li] == ct.scale) cv_text(196, y + 2, &FONT_S, "NOW", TE_COL[0]);
+                continue;
+            }
+            if (t < 3u) {                                /* (BROWSE: no tier) */
+                cv_rect(8, y + 2, 16, 16, tc);
+                cv_text(12, y + 2, &FONT_S, TL[t], C_BLACK);
+            }
             ct_bar_name(&lb, nm, sizeof nm);
             cv_text(32, y + 2, &FONT_S, nm, CT_FAM_RGB(ct_qfam(lb.quality)));
             ct_bar_roman(&lb, rn, sizeof rn);
             cv_text(112, y + 2, &FONT_S, rn, sel ? C_WHITE : C_GRAY);
-            if (ct.bar[ct.focus].root == lb.root && ct.bar[ct.focus].quality == lb.quality)
+            if (ct.bar[ct.focus].root == lb.root && ct.bar[ct.focus].quality == lb.quality &&
+                (ct.list_kind != CT_LK_VAR || ct.bar[ct.focus].ext == lb.ext))
                 cv_text(196, y + 2, &FONT_S, "NOW", TE_COL[0]);
         }
         if (ct.list_n > rows) {                          /* where in the list: a bar down the right edge */
@@ -1470,7 +1452,8 @@ CT_ENTRY UI_SMALL static void ct_trk_draw(void)
                    (uint32_t)ct.bar[ct.focus].quality * 53u + (uint32_t)ct.bar[ct.focus].ext * 211u +
                    (uint32_t)ct.bar[ct.focus].inv * 401u + (uint32_t)trk[0].preset * 1009u +
                    (uint32_t)ct.rec_valid * 311u + (uint32_t)ct.rec_pos * 73u +
-                   (uint32_t)ct.list_mode * 7907u + (uint32_t)ct.list_sel * 61u + (uint32_t)ct.list_n * 2203u;
+                   (uint32_t)ct.list_mode * 7907u + (uint32_t)ct.list_sel * 61u + (uint32_t)ct.list_n * 2203u +
+                   (uint32_t)ct.list_kind * 389u;
     char nm[20], rn[16], buf[24];
     uint32_t i;
     /* A Track 1 key held on the Spine view (seq.c key_down): the now-playing screen */
