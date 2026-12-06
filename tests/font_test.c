@@ -9,7 +9,7 @@
 #if !FELUCCA_CANON
 #define FONT_S_HASH 0x1c34aa9cu         /* Terminus Bold, capitals (2.6) */
 #else /* FELUCCA_CANON */
-#define FONT_S_HASH 0x83f39252u         /* Terminus Bold, capitals (2.6); + the flat sign (127), the Canon
+#define FONT_S_HASH 0xe6418075u         /* Terminus Bold, capitals (2.6); + the flat sign (127), the Canon
                                          * track's lower-case b, m, i, v, a, j, s, u, d, oslash (0x80..0x89) and Δ (0x8A) */
 #endif /* FELUCCA_CANON */
 #define FONT_L_HASH 0x730ceccbu
@@ -118,10 +118,10 @@ int main(int argc, char **argv)
             }
             check(got && wrong_lc == 0, "C1 0x80..0x89 draw Terminus lower-case b,m,i,v,a,j,s,u,d and oslash (roman suffixes)");
         }
-        {   /* jazz Δ (0x8A): Terminus Bold's box, 7-wide like A, for the header's FΔ7 / CΔ9 */
+        {   /* jazz Δ (0x8A): x-height outline on the baseline, 1px apex and stroke, steps 1-2-2-1, for FΔ7 / CΔ9 */
             static const char *const D[16] = {
-                "........", "........", "...XX...", "..X..X..", "..X..X..", ".X....X.", ".X....X.",
-                ".X....X.", "X.....X.", "X.....X.", "XXXXXXX.", "XXXXXXX.",
+                "........", "........", "........", "........", "........", "...X....", "..X.X...",
+                "..X.X...", ".X...X..", ".X...X..", "X.....X.", "XXXXXXX.",
                 "........", "........", "........", "........"
             };
             uint32_t x, y, wrong_d = 0;
@@ -133,7 +133,7 @@ int main(int argc, char **argv)
                     int on = x >= FONT_PAD && x < FONT_PAD + 8u && D[y][x - FONT_PAD] == 'X';
                     wrong_d += (cv_px[y * 12u + x] != 0) != on;
                 }
-            check(wrong_d == 0, "C1 0x8A draws the jazz Δ (Terminus Bold box, 7-wide)");
+            check(wrong_d == 0, "C1 0x8A draws the jazz Δ (x-height outline, 7-wide)");
             cv_begin(24, 32, 0);
             s[0] = (char)0x8Au;
             cv_text(FONT_L.pad, 0, &FONT_L, s, 0xFFFFu);
