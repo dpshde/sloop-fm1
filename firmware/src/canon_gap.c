@@ -154,7 +154,7 @@ UI_SMALL static int ed_cgap_handle(uint32_t cmd, const uint8_t *a, uint32_t na)
         canon_gap_open = 0;
         fm1_irq_off();                                    /* (the XIP cache: the gap as written, not as it was) with */
         fl_inval(CGAP_OFF, CGAP_SIZE);                    /* the audio ISR held off, as editor.c ed_smp_inval: it must */
-        fm1_irq_on();                                     /* not fetch through the cache mid-flush (the 2026-12-05 crash) */
+        fm1_irq_on();                                     /* not fetch through the cache mid-flush */
         canon_gap_state = (uint8_t)canon_gap_verify();    /* checked only: the gap opens at the next power-on, through
                                                            * canon_gap_boot's trial, never under a running session */
         ed_b(canon_gap_state);

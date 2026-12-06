@@ -157,20 +157,25 @@ The updater and the loader are unchanged. For a flag-off build they write exactl
 
 ## Hardware status
 
-**2026-12-05, first run on an FM-1 (commit 3356cad): the device crashed at `END`.** The app installed and ran; the
-gap was erased and written; the FM-1 never answered `END` and needed USB rescue (recovered with the flag-off 2.8.5
-build). Back then `END` flushed the gap's 512 cache lines with interrupts *on*, from code running out of XIP (every
-upstream `fl_inval` runs with interrupts off), and then set `canon_live` under the running session. The host
-reproduces neither (`fl_inval` is a stub there; a mid-session switch to live under ASan + UBSan, 3000 random frames,
-ran clean), so the cause is on the hardware side: the unguarded flush is the prime suspect, executing from the plain
-XIP window (1 below) the other. Fixed since: the flush runs with interrupts off, `END` no longer opens the gap, and
-the power-on trial above turns any later gap crash into one plain-SLOOP boot instead of a rescue.
+**Root cause of both crashes on the FM-1 (2026-12-05 at `END`, 2026-12-06 at the first power-on): the PC limit.**
+SLOOP arms a hardware guard (`hal/fm1_guard.h`) that faults any instruction fetch outside [0x02000120, `_etext`] and
+the RAM code window. The gap's code is linked at 0x0208F040..`_cg_end`, past `_etext` (0x0208C89C in 3356cad), so
+the first call into it faulted (DBG bit 12) and the fault handler rebooted. On 12-05 `END` opened the gap under the
+running session and the next frame's `ct_trk_tick` faulted (no reply to `END`; USB rescue, recovered with the
+flag-off build). On 12-06 `END` only checked it; the power-on that opened it faulted at once, and the power-on trial
+did its job: the next boot came up as plain SLOOP by itself (state 8, unsafe), no rescue. The host could not see it:
+it has no PC limit (a mid-session switch to live under ASan + UBSan, 3000 random frames, ran clean).
+
+Fixed: in Canon builds the guard's code window ends at `_cg_end - 1` (`FM1_PC_TOP`; the flag-off build is
+unchanged, byte for byte), and `tools/build.py` fails the build if the guard does not load that bound (checked: it
+fails with the fix reverted). Kept from the first round, though not the cause: `END` flushes with interrupts off as
+upstream does, opens the gap only at power-on, and the power-on trial.
 
 Still unproven on hardware:
 
-1. executing code from the plain (unencrypted) XIP window at 0x0208F000+, including from the audio interrupt (above),
-   and how long the model's deck takes to build there;
-2. the gap upload: erase and write ran (2026-12-05), the check after it did not (above);
+1. executing code from the plain (unencrypted) XIP window at 0x0208F000+ (never reached before the PC limit fix),
+   including from the audio interrupt (above), and how long the model's deck takes to build there;
+2. the gap upload: proven (2026-12-06: erase, write, `END` check, the power-on trial);
 3. the web installer's gap step on a real WebMIDI port;
 4. whether anything in the stock bootloader / VM-region handling (`fm1pkg_make`'s region entry at 0x93000)
    touches 0x93000–0x96FFF on install. SLOOP's own data at 0x97000+ survives installs, but the gap sectors

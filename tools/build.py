@@ -306,6 +306,14 @@ def check(img, syms, dis, rt):
                 errors.append(f"reference to ROM address {val:#010x}")
     if len(img) > APP_SLOT:
         errors.append(f"image {len(img)} B exceeds the app slot")
+    mcg = re.search(r"^([0-9a-f]+) .*\s_cg_end$", syms, re.M)
+    if mcg:                         # the Canon gap runs past _etext: the PC limit (hal/fm1_guard.h) must reach it
+        top = int(mcg.group(1), 16) - 1
+        if not re.search(rf"= {top} <", dis):
+            errors.append(f"PC limit does not cover the Canon gap (no load of _cg_end - 1 = {top:#x}): "
+                          "its first call would fault (2026-12-06)")
+        else:
+            notes.append(f"PC limit covers the Canon gap (to {top:#x})")
 
     def sym(name):
         mm = re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M)

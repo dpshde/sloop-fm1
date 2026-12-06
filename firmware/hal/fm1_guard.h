@@ -14,7 +14,7 @@
  *                     attached; fm1_guard_unlock_top() reopens it.
  *   bus-invalid       fetch/read/write of unmapped space (NULL page, XIP
  *                     writes) -> DBG_MSG bits 4, 5, 16..21.
- *   PC limit          instruction fetch outside [0x02000120, _etext]
+ *   PC limit          instruction fetch outside [0x02000120, _etext] (Canon build: up to the gap's end)
  *                     -> DBG_MSG bit 12. The PC limits apply to the second core
  *                     too (fm1_cpu1.h): fm1_guard_pc_open() while it starts.
  */
@@ -36,6 +36,15 @@
 #define FM1_EMU_USP_L (*(volatile uint32_t *)0x1EEF0E4u)
 
 extern char _guard0[], _ustack_lo[], _guard1[], _sstack_lo[], _sstack_top[], _etext[];
+/* the top of the code window: the app's text, or in the Canon build (FELUCCA_CANON_GAP, CANON-GAP.md) the end of the
+ * Canon gap's code, linked at XIP 0x0208F040.. past the app slot (firmware/canon_gap.ld _cg_end). Without it the
+ * first call into the gap faults (PC limit, DBG bit 12): the 2026-12-05 and 2026-12-06 crashes on the FM-1 */
+#if FELUCCA_CANON_GAP
+extern char _cg_end[];
+#define FM1_PC_TOP ((uint32_t)(uintptr_t)_cg_end - 1u)
+#else
+#define FM1_PC_TOP ((uint32_t)(uintptr_t)_etext)
+#endif
 extern uint32_t _rt_start[], _rt_end[];
 
 enum { FM1_GUARD_STACK = 1, FM1_GUARD_WRITE = 2, FM1_GUARD_BUS = 4, FM1_GUARD_PC = 8 };
@@ -75,11 +84,11 @@ static void fm1_guard_enable(uint32_t which)
         FM1_DBG_EN |= (0x3Fu << 16) | (0x3u << 4);
     if (which & FM1_GUARD_PC) {
         FM1_PC_LIMIT0_L = 0x02000120u;
-        FM1_PC_LIMIT0_H = (uint32_t)(uintptr_t)_etext;
+        FM1_PC_LIMIT0_H = FM1_PC_TOP;
         {   /* RAM code (.ram_text); with none, repeat the XIP window */
             volatile uint32_t rs = (uint32_t)(uintptr_t)_rt_start, re = (uint32_t)(uintptr_t)_rt_end;
             FM1_PC_LIMIT1_L = re > rs ? rs : 0x02000120u;
-            FM1_PC_LIMIT1_H = re > rs ? re - 1u : (uint32_t)(uintptr_t)_etext;
+            FM1_PC_LIMIT1_H = re > rs ? re - 1u : FM1_PC_TOP;
         }
     }
     fm1__dbg_lock();
