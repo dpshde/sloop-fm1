@@ -71,8 +71,8 @@ typedef struct {
     uint8_t list_sticky;    /* 1: opened by SEL, no auto-hide */
     uint8_t list_n, list_sel, list_top;
     uint32_t list_hide_ms;  /* 0: none; else hide when (int32_t)(fm1_ms - list_hide_ms) >= 0 */
-    uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B /
-                                                                                 * 3 none (BROWSE) */
+    uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B
+                                                                                 * (SCALE: 3, none) */
     uint8_t list_e[CT_LIST_MAX];                    /* the colour tone (VARIATIONS; CT_EXT_NONE in the others) */
 
     /* Reversible history tape for KNOB 2 (slot 0 = pinned OG, 1..31 = generated S/C/B,
@@ -373,20 +373,17 @@ static void ct_fit(char *s, const felucca_font_t *f, int32_t maxw)
     }
 }
 
-/* A cell's short forms for a name that does not fit (standard ones): MAJ7 -> M7 ("mM7", "+M7"; the
-   lower-case m keeps minor apart), 7SUS4 -> 7SUS. */
+/* A cell's short form for a name that does not fit: 7sus4 -> 7sus (maj7 is already the short Δ7, cn_qual). */
 static void ct_short(char *s)
 {
-    static const char *const LONG[2] = {"MAJ7", "7SUS4"}, *const SHORT[2] = {"M7", "7SUS"};
-    uint32_t k, i, j, n;
-    for (k = 0; k < 2u; k++) {
-        for (i = 0; s[i]; i++) {
-            for (n = 0; LONG[k][n] && s[i + n] == LONG[k][n]; n++) {}
-            if (LONG[k][n]) continue;
-            for (j = 0; SHORT[k][j]; j++) s[i + j] = SHORT[k][j];
-            for (n = i + n, i += j; (s[i] = s[n]) != 0; i++, n++) {}
-            return;
-        }
+    static const char LONG[] = "7" CT_sus4, SHORT[] = "7" CT_s CT_u CT_s;
+    uint32_t i, j, n;
+    for (i = 0; s[i]; i++) {
+        for (n = 0; LONG[n] && s[i + n] == LONG[n]; n++) {}
+        if (LONG[n]) continue;
+        for (j = 0; SHORT[j]; j++) s[i + j] = SHORT[j];
+        for (n = i + n, i += j; (s[i] = s[n]) != 0; i++, n++) {}
+        return;
     }
 }
 
@@ -826,7 +823,22 @@ UI_SMALL static void ct_preview_chord(const ct_bar_t *b)
    fit its scale (ct_fit_q: the key's diminished chord stands for the model's minor on its root); after the model's
    own, every other chord of the editor's 19 qualities that the key holds, as Bold (the model has no word for them).
    CHROM: the model's 72, and the rest while room lasts. */
-UI_SMALL static void ct_list_build(void)
+/* a chord's band, 0 Safe / 1 Color / 2 Bold: the deck's own when the deck picked it (iv, mq), else its gap d to
+   the model's best (CM_D_SAFE, CM_D_COLOR_EXT) */
+static uint32_t ct_band(int32_t d, uint32_t iv, uint32_t mq, const uint8_t *div, const uint8_t *dq, const uint8_t *dtr,
+                        uint32_t nd)
+{
+    uint32_t b;
+    for (b = 0; b < nd; b++)
+        if (div[b] == iv && dq[b] == mq) return dtr[b];
+    return d <= CM_D_SAFE ? 0u : (d <= CM_D_COLOR_EXT ? 1u : 2u);
+}
+
+/* all 0: SUGGEST (above). all 1: BROWSE, every chord the key holds, by root up from the key's tonic, each root's
+   qualities in the editor's order (CHROM: the model's six and the diminished), each with the model's band for it
+   as SUGGEST shows it (the diminished and half-diminished as the minor and m7 on their root, ct_fit_q; a quality
+   the model has no word for: Bold). */
+UI_SMALL static void ct_list_build(int all)
 {
     uint8_t hq[8], hs[8], hr[8], iv[CM_K], q[CM_K], div[5], dq[5], dtr[5], tr[CT_LIST_MAX], cr[CT_LIST_MAX], cq[CT_LIST_MAX];
     int32_t lg[CM_K], lmax = -10000;
@@ -852,18 +864,30 @@ UI_SMALL static void ct_list_build(void)
     for (i = 0; i < CM_K; i++)                      /* the best chord that is not the last one again, as the deck's */
         if (!(i / CM_NQ == 0u && i % CM_NQ == hq[0] && hq[0] < CM_NQ) && lg[i] > lmax) lmax = lg[i];
     n = canon_m2_topk(hq, hs, (uint8_t)len, CM_K, iv, q);
+    ct.list_n = 0;
+    if (all) {
+        for (r = 0; r < 12u; r++)
+            for (i = 0; i < CT_Q_COUNT && ct.list_n < CT_LIST_MAX; i++) {
+                uint8_t rr = ct_pc((int32_t)ct.key_root + (int32_t)r);
+                uint32_t mq = i < CT_QM ? i : (i == CT_Q_DIM ? CT_Q_MIN : (i == CT_Q_M7B5 ? CT_Q_M7 : 0xFFu));
+                uint32_t ri = ct_pc((int32_t)rr - (int32_t)origin);
+                if (ct.scale == CT_SCALE_CHROM && i >= CT_QM && i != CT_Q_DIM) continue;
+                if (!ct_chord_fits(rr, (uint8_t)i)) continue;
+                ct.list_r[ct.list_n] = rr; ct.list_q[ct.list_n] = (uint8_t)i;
+                ct.list_t[ct.list_n] = (uint8_t)(mq == 0xFFu ? 2u :
+                                       ct_band(lmax - lg[ri * CM_NQ + mq], ri, mq, div, dq, dtr, nd));
+                ct.list_n++;
+            }
+        return;
+    }
     for (i = 0; i < n && nt < CT_LIST_MAX; i++) {
         uint8_t fq;
         r = ct_pc((int32_t)origin + (int32_t)iv[i]);
         fq = ct_fit_q((uint8_t)r, q[i]);
         if (fq == 0xFFu) continue;
-        t = (uint32_t)(lmax - lg[iv[i] * CM_NQ + q[i]]);
-        t = t <= CM_D_SAFE ? 0u : (t <= CM_D_COLOR_EXT ? 1u : 2u);
-        for (b = 0; b < nd; b++)
-            if (div[b] == iv[i] && dq[b] == q[i]) { t = dtr[b]; break; }
-        cr[nt] = (uint8_t)r; cq[nt] = fq; tr[nt] = (uint8_t)t; nt++;
+        cr[nt] = (uint8_t)r; cq[nt] = fq; nt++;
+        tr[nt - 1u] = (uint8_t)ct_band(lmax - lg[iv[i] * CM_NQ + q[i]], iv[i], q[i], div, dq, dtr, nd);
     }
-    ct.list_n = 0;
     for (t = 0; t < 3u; t++)                        /* (a stable sort into the tiers, the first CT_SUG_PER of each) */
         for (i = 0, r = 0; i < nt; i++)
             if (tr[i] == t && r < CT_SUG_PER) {
@@ -871,22 +895,6 @@ UI_SMALL static void ct_list_build(void)
                 ct.list_n++;
                 r++;
             }
-}
-
-/* BROWSE (KNOB 2): every chord the key holds, by root up from the key's tonic, each root's qualities in the
-   editor's order (the model's six first). CHROM: the model's six and the diminished on all twelve roots. */
-UI_SMALL static void ct_list_build_all(void)
-{
-    uint32_t r, q;
-    ct.list_n = 0;
-    for (r = 0; r < 12u; r++)
-        for (q = 0; q < CT_Q_COUNT && ct.list_n < CT_LIST_MAX; q++) {
-            uint8_t rr = ct_pc((int32_t)ct.key_root + (int32_t)r);
-            if (ct.scale == CT_SCALE_CHROM && q >= CT_QM && q != CT_Q_DIM) continue;
-            if (!ct_chord_fits(rr, (uint8_t)q)) continue;
-            ct.list_r[ct.list_n] = rr; ct.list_q[ct.list_n] = (uint8_t)q; ct.list_t[ct.list_n] = 3u;
-            ct.list_n++;
-        }
 }
 
 /* VARIATIONS (KNOB 3): the base chord's relatives that fit the key (major: M, maj7, 7 and the relative m7; minor:
@@ -942,9 +950,8 @@ UI_SMALL static void ct_list_fill(uint32_t kind)
         ct.list_sel = ct.scale;
         return;
     }
-    if (kind == CT_LK_ALL) ct_list_build_all();
-    else if (kind == CT_LK_VAR) ct_list_build_var();
-    else ct_list_build();
+    if (kind == CT_LK_VAR) ct_list_build_var();
+    else ct_list_build(kind == CT_LK_ALL);
     ct.list_sel = 0xFFu;
     for (i = 0; i < ct.list_n; i++)
         if (b->root == ct.list_r[i] && b->quality == ct.list_q[i] && (kind != CT_LK_VAR || b->ext == ct.list_e[i])) {
@@ -1148,13 +1155,7 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
             ct_list_step_all(s);
             ct_list_touch();
         }
-        for (k = 0; k < 4u; k++)
-            if ((s = panel_enc(EN_K1 + k)) != 0) {
-                ct_list_open(0, k);                   /* (KNOB k+1's list, CT_LK_SUG + k) */
-                ct_list_step_all(s);
-                ct_list_touch();
-            }
-        return 1;
+        goto knobs;                                   /* (the knobs as below: edit mode is off while a list is up) */
     }
 
     /* (EDIT taps come through ct_trk_edit_tap: ui_input.c strips the layer buttons from pressed) */
@@ -1189,6 +1190,7 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
     }
 
     /* KNOB 1..4 */
+knobs:
     for (k = 0; k < 4u; k++) {
         if ((s = panel_enc(EN_K1 + k)) == 0) continue;
         if (ct.edit_mode) {
@@ -1320,15 +1322,12 @@ UI_SMALL static void ct_draw_list(void)
             lb.root = ct.list_r[li]; lb.quality = ct.list_q[li];
             lb.ext = ct.list_kind == CT_LK_VAR ? ct.list_e[li] : CT_EXT_NONE; lb.inv = CT_INV_ROOT;
             if (sel) cv_rect(4, y, 232, (int32_t)rh - 2, RGB(44, 48, 58));
-            if (ct.list_kind == CT_LK_SCALE) {           /* (KNOB 4: a scale per row) */
+            if (ct.list_kind == CT_LK_SCALE) {           /* (KNOB 4: a scale per row; the highlight is the scale) */
                 cv_text(32, y + 2, &FONT_S, CT_SCALE_NAME[ct.list_r[li] % CT_SCALE_COUNT], sel ? C_WHITE : C_GRAY);
-                if (ct.list_r[li] == ct.scale) cv_text(196, y + 2, &FONT_S, "NOW", TE_COL[0]);
                 continue;
             }
-            if (t < 3u) {                                /* (BROWSE: no tier) */
-                cv_rect(8, y + 2, 16, 16, tc);
-                cv_text(12, y + 2, &FONT_S, TL[t], C_BLACK);
-            }
+            cv_rect(8, y + 2, 16, 16, tc);
+            cv_text(12, y + 2, &FONT_S, TL[t], C_BLACK);
             ct_bar_name(&lb, nm, sizeof nm);
             cv_text(32, y + 2, &FONT_S, nm, CT_FAM_RGB(ct_qfam(lb.quality)));
             ct_bar_roman(&lb, rn, sizeof rn);

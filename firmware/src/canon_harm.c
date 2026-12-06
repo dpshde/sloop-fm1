@@ -303,10 +303,11 @@ static uint32_t cn_qual(uint32_t rel, uint32_t fl, char *o, uint32_t sz)
                 t = fl & CNQ_SCR ? "\x89" : "/o";        /* (Terminus lower-case oslash; ASCII: RomanText's /o) */
             else if (c == '+' && !(fl & (CNQ_SCR | CNQ_RN)))
                 t = "aug";
-            else if (c >= 'a' && (fl & CNQ_SCR)) {      /* the screen: the lower-case slots (a numeral's figure, a
-                                                         * flat), else capitals ("SUS4"); maj7 is Δ, below */
+            else if (c >= 'a' && (fl & CNQ_SCR)) {      /* the screen: the font's lower-case slots (every letter a
+                                                         * quality spells: m, sus, add, b), a capital only for one
+                                                         * without a slot; maj7 is Δ, below */
                 for (j = 0; "bmivajsud"[j] && "bmivajsud"[j] != c; j++) {}
-                b[0] = (char)((fl & CNQ_RN) || c == 'b' ? 0x80u + j : (uint32_t)c - 32u);
+                b[0] = (char)("bmivajsud"[j] ? 0x80u + j : (uint32_t)c - 32u);
             }
             cn_cat(o, t, sz);
         }

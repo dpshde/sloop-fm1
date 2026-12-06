@@ -385,7 +385,7 @@ int main(int argc, char **argv)
                         ok &= ct_chord_fits(ct.rec_pool_r[i], ct.rec_pool_q[i]);
                         if (ct.rec_pool_r[i] == pc) ok &= ct.rec_pool_q[i] == CT_Q_DIM || ct.rec_pool_q[i] == CT_Q_M7B5;
                     }
-                    ct_list_build();                                       /* SUGGEST: the model's own, capped per tier */
+                    ct_list_build(0);                                      /* SUGGEST: the model's own, capped per tier */
                     ok &= ct.list_n > 0u && ct.list_n <= 3u * CT_SUG_PER;
                     for (i = 0; i < ct.list_n; i++) {
                         uint32_t j;
@@ -394,7 +394,7 @@ int main(int argc, char **argv)
                         for (j = 0; j < i; j++)
                             if (ct.list_r[j] == ct.list_r[i] && ct.list_q[j] == ct.list_q[i]) uniq_ok = 0;
                     }
-                    ct_list_build_all();                                   /* BROWSE: every chord the key holds */
+                    ct_list_build(1);                                      /* BROWSE: every chord the key holds */
                     for (i = 0; i < ct.list_n; i++) {
                         uint32_t j;
                         if (!ct_chord_fits(ct.list_r[i], ct.list_q[i])) fits_ok = 0;
@@ -563,6 +563,16 @@ int main(int argc, char **argv)
             for (i = 0; i < ct.list_n; i++)
                 dim |= ct.list_r[i] == 11u && (ct.list_q[i] == CT_Q_DIM || ct.list_q[i] == CT_Q_M7B5);
             ok &= dim != 0u;
+            for (i = 0; i < ct.list_n; i++) ok &= ct.list_t[i] <= 2u;   /* every BROWSE row has its S / C / B */
+            ok &= ct.list_t[0] == 0u;                                  /* (the tonic chord: Safe) */
+        }
+        {   /* the screen spells qualities in lower case: Csus4, C7sus (cell), not SUS4 */
+            ct_bar_t b = {0, CT_Q_SUS4, 0, 0};
+            char nm[24];
+            ct_bar_name(&b, nm, sizeof nm);
+            ok &= !strcmp(nm, "C" CT_sus4);
+            b.quality = CT_Q_7SUS4; ct_bar_name(&b, nm, sizeof nm); ct_short(nm);
+            ok &= !strcmp(nm, "C7" CT_s CT_u CT_s);
         }
         {   /* KNOB 4: the scales in the same modal, one row per detent; it sets the scale, the bars stay */
             ct_bar_t b0 = ct.bar[0];
@@ -590,7 +600,7 @@ int main(int argc, char **argv)
         ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
         ct_off = 1;
         trk[0] = keep0;
-        check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE, 3 VARIATIONS, 4 SCALE in one modal, one row per detent, live, auto-hide, SEL dismisses");
+        check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE (with S/C/B), 3 VARIATIONS, 4 SCALE in one modal, one row per detent, live; sus4 in lower case");
     }
 #endif /* FELUCCA_CANON */
     go_home(); frame();
