@@ -33,7 +33,9 @@ enum { CT_Q_MAJ, CT_Q_MIN, CT_Q_7, CT_Q_M7, CT_Q_MAJ7, CT_Q_SUS4,
        CT_Q_7SUS4, CT_Q_AUG7, CT_Q_AUGMAJ7, CT_Q_7B5, CT_Q_COUNT };
 #define CT_QM 6u
 enum { CT_INV_ROOT = 0, CT_INV_1ST, CT_INV_2ND, CT_INV_3RD, CT_INV_COUNT };
-enum { CT_SCALE_CHROM = 0, CT_SCALE_MAJ, CT_SCALE_MIN, CT_SCALE_DOR, CT_SCALE_MIX, CT_SCALE_COUNT };
+enum { CT_SCALE_CHROM = 0, CT_SCALE_MAJ, CT_SCALE_MIN, CT_SCALE_DOR, CT_SCALE_MIX };   /* SLOOP's scales (seq.c
+                                                     * SCALE_MASK, params.c N_SCALE): all NSCALES of them */
+#define CT_SCALE_COUNT NSCALES
 #define CT_EXT_NONE 0u
 
 typedef struct {
@@ -163,12 +165,10 @@ static const ct_ext_t CT_EXT[] = {
 static const char *const CT_PCNAME[12] = {
     "C", "D" CT_b, "D", "E" CT_b, "E", "F", "G" CT_b, "G", "A" CT_b, "A", "B" CT_b, "B"
 };
-static const uint16_t CT_SCALE_MASK[CT_SCALE_COUNT] = {
-    0x0FFFu, 0x0AB5u, 0x05ADu, 0x06ADu, 0x06B5u
-};
-static const char *const CT_SCALE_NAME[CT_SCALE_COUNT] = {
-    "CHROM", "MAJ", "MIN", "DOR", "MIX"
-};
+#define CT_SCALE_MASK SCALE_MASK
+#define CT_SCALE_NAME N_SCALE
+/* a minor key: the scale holds the minor third and not the major (MIN, DOR, MPEN, HARM, PHRY, LOC, MEL, BLUES) */
+#define CT_MINOR_KEY() ((CT_SCALE_MASK[ct.scale % CT_SCALE_COUNT] & 0x18u) == 0x08u)
 static const char *const CT_INV_NAME[CT_INV_COUNT] = {"ROOT", "1ST", "2ND", "3RD"};
 
 static uint8_t ct_pc(int32_t n)
@@ -582,7 +582,7 @@ UI_SMALL static void ct_key_table(void)
     }
     hs[0] = 12u;
     if (!len) {                          /* nothing before it: hear it after the key's tonic chord */
-        hq[0] = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? CT_Q_MIN : CT_Q_MAJ;
+        hq[0] = CT_MINOR_KEY() ? CT_Q_MIN : CT_Q_MAJ;
         len = 1u;
         origin = ct.key_root;
     } else {
@@ -852,7 +852,7 @@ UI_SMALL static void ct_list_build(int all)
     }
     hs[0] = 12u;
     if (!len) {
-        hq[0] = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? CT_Q_MIN : CT_Q_MAJ;
+        hq[0] = CT_MINOR_KEY() ? CT_Q_MIN : CT_Q_MAJ;
         len = 1u;
         origin = ct.key_root;
     } else {
@@ -906,7 +906,7 @@ UI_SMALL static void ct_list_build_var(void)
     uint32_t rn, i, e;
     if (ct.bar[ct.focus].root == CT_NO_CHORD) {
         ct.base_root = ct.key_root;
-        ct.base_kind = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? 1u : 0u;
+        ct.base_kind = CT_MINOR_KEY() ? 1u : 0u;
         ct.base_valid = 1u;
     } else if (!ct.base_valid) {
         ct_sync_anchor();

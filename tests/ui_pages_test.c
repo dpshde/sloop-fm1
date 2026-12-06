@@ -584,6 +584,29 @@ int main(int argc, char **argv)
             encs[panel.enc[EN_K4]] = -1; frame();
             ok &= ct.scale == sc0;
         }
+        {   /* all of SLOOP's scales: KNOB 4 walks the 16, each one's ALL list holds chords that fit it, drawn */
+            uint32_t sc, j;
+            uint8_t sc0 = ct.scale;
+            ok &= CT_SCALE_COUNT == 16u;
+            ct_list_close();
+            ct.scale = 0;
+            for (sc = 1; sc <= CT_SCALE_COUNT; sc++) {
+                encs[panel.enc[EN_K4]] = 1; frame();
+                ok &= ct.scale == sc % CT_SCALE_COUNT && ct.list_kind == CT_LK_SCALE;
+                ct_list_close();                              /* (the next detent reopens SCALE on this scale) */
+                ct_list_build(1);
+                ok &= ct.list_n > 0u;
+                for (j = 0; j < ct.list_n; j++) ok &= ct_chord_fits(ct.list_r[j], ct.list_q[j]) && ct.list_t[j] <= 2u;
+                ui.force = 1; frame();
+            }
+            ct.scale = 7; ok &= CT_MINOR_KEY();               /* HARM, PHRY, BLUES: minor; LYD, WHOLE: major */
+            ct.scale = 8; ok &= CT_MINOR_KEY();
+            ct.scale = 12; ok &= CT_MINOR_KEY();
+            ct.scale = 9; ok &= !CT_MINOR_KEY();
+            ct.scale = 13; ok &= !CT_MINOR_KEY();
+            ct.scale = sc0;
+            ct_list_open(0, CT_LK_SUG);                       /* (open again: SEL below dismisses it) */
+        }
         tap(B_SCL); frames(2);                        /* dismiss; do not leave the overlay up for later pages */
         ok &= ct.list_mode == 0u;
         /* other screens: Track 2 on HOME uses KNOB 1 as SLOOP does; the overlay stays closed */
@@ -600,7 +623,7 @@ int main(int argc, char **argv)
         ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
         ct_off = 1;
         trk[0] = keep0;
-        check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE (with S/C/B), 3 VARIATIONS, 4 SCALE in one modal, one row per detent, live; sus4 in lower case");
+        check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE (with S/C/B), 3 VARIATIONS, 4 SCALE (all 16 of SLOOP's) in one modal, one row per detent, live; sus4 in lower case");
     }
 #endif /* FELUCCA_CANON */
     go_home(); frame();
