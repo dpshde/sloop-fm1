@@ -386,3 +386,71 @@ script =
   ms 300
   enc PRESETS 61
   ms 400
+
+# ---------------------------------------------------------------------------
+# Spine header (FONT_L): jazz Δ for a major 7, and the other qualities the
+# big header must keep unambiguous (a minor 7 with lower-case m, a dominant 7,
+# a diminished chord).
+# ---------------------------------------------------------------------------
+
+[shot header-Fdelta7]
+title = Spine header, Fmaj7 in C: FΔ7 IVmaj7 (FONT_L)
+screen = spine
+key = C
+scale = MAJ
+context = bar 3 set to Fmaj7; the big header reads FΔ7, not FMAJ7
+script =
+  ms 2000
+  focus 2
+  ms 200
+  tap EDIT
+  ms 200
+  knob2 4
+  ms 200
+  tap EDIT
+  ms 250
+
+[shot header-Am7]
+title = Spine header, Am7 in C: Am7 vi7 (FONT_L, lower-case m)
+screen = spine
+key = C
+scale = MAJ
+context = bar 2 (Am) set to Am7; the big header reads Am7, not AM7
+script =
+  ms 2000
+  focus 1
+  ms 200
+  tap EDIT
+  ms 200
+  knob2 2
+  ms 200
+  tap EDIT
+  ms 250
+
+[shot header-G7]
+title = Spine header, G7 in C: G7 V7 (FONT_L)
+screen = spine
+key = C
+scale = MAJ
+context = bar 4 (G) set to G7
+script =
+  ms 2000
+  focus 3
+  ms 200
+  tap EDIT
+  ms 200
+  knob2 2
+  ms 200
+  tap EDIT
+  ms 250
+
+[shot header-Bdim]
+title = Spine header, B° in C: B° vii° (FONT_L)
+screen = spine
+key = C
+scale = MAJ
+context = bar 1 stepped to B (vii); overlay timed out, header shows B°
+script =
+  ms 2000
+  knob1 6
+  ms 1600

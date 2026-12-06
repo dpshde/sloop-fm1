@@ -956,7 +956,7 @@ UI_SMALL static void layer_screen_draw(void)
                 uint16_t lp = 0;
                 if (n != KB_SILENT && (m = chord_key_notes_ui(t, n, chord_mods(), c, &lr, &lp, &lb)) != 0u) {
                     pc = lr;                     /* the chord's root (CANON TOP's lowest note is not it) */
-                    if (t->p[P_CHORD] >= CANON_ROOT && canon_live) {   /* the model's chord ("Am", "Dm7", "FMAJ7") */
+                    if (t->p[P_CHORD] >= CANON_ROOT && canon_live) {   /* the model's chord ("Am", "Dm7", "F\x8A" "7") */
                         uint32_t b = lb;         /* a suggestion: the strip, Safe grey / Color yellow / Bold white */
                         cn_chord_name(pc, lp, 1, tl[i].lab, 8);   /* (Canon's theory, canon_harm.c cn_qual) */
                         tl[i].top = b == 0u ? TE_G4 : b == 1u ? TE_COL[2] : b == 2u ? C_WHITE : 0u;

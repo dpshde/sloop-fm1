@@ -105,6 +105,12 @@ def render_bdf(path, scale, first, last):
     if CANON and 0x89 <= last and all(ord(c) in glyphs for c in LC):
         for slot, c in zip(range(0x80, 0x80 + len(LC)), LC):
             glyphs[slot] = glyphs[ord(c)]
+    if CANON and 0x8A <= last and cw == 8 and ch == 16:  # jazz Δ (U+0394) in 0x8A: the header's "FΔ7", "CΔ9"
+        DELTA = ["........", "........",                 # (Terminus Bold's box: rows 2..11, 7-wide like A / 7)
+                 "...XX...", "..X..X..", "..X..X..", ".X....X.", ".X....X.",
+                 ".X....X.", "X.....X.", "X.....X.", "XXXXXXX.", "XXXXXXX.",
+                 "........", "........", "........", "........"]
+        glyphs[0x8A] = (cw, [15 if DELTA[y][x] == "X" else 0 for y in range(ch) for x in range(cw)])
     missing = [chr(c) for c in range(first, min(last, 126) + 1) if c not in glyphs]
     if missing:
         print(f"font {path.name}: no glyph for {''.join(missing)!r} (drawn as '?')")

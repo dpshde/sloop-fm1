@@ -9,8 +9,8 @@
 #if !FELUCCA_CANON
 #define FONT_S_HASH 0x1c34aa9cu         /* Terminus Bold, capitals (2.6) */
 #else /* FELUCCA_CANON */
-#define FONT_S_HASH 0x164afaf7u         /* Terminus Bold, capitals (2.6); + the flat sign (127) and the Canon
-                                         * track's lower-case b, m, i, v, a, j, s, u, d, oslash (0x80..0x89, gen_font.py) */
+#define FONT_S_HASH 0x83f39252u         /* Terminus Bold, capitals (2.6); + the flat sign (127), the Canon
+                                         * track's lower-case b, m, i, v, a, j, s, u, d, oslash (0x80..0x89) and Δ (0x8A) */
 #endif /* FELUCCA_CANON */
 #define FONT_L_HASH 0x730ceccbu
 #define FONT_W_HASH 0x6840d800u         /* the widths of 2.5 (the regular font's): the same */
@@ -117,6 +117,36 @@ int main(int argc, char **argv)
                     }
             }
             check(got && wrong_lc == 0, "C1 0x80..0x89 draw Terminus lower-case b,m,i,v,a,j,s,u,d and oslash (roman suffixes)");
+        }
+        {   /* jazz Δ (0x8A): Terminus Bold's box, 7-wide like A, for the header's FΔ7 / CΔ9 */
+            static const char *const D[16] = {
+                "........", "........", "...XX...", "..X..X..", "..X..X..", ".X....X.", ".X....X.",
+                ".X....X.", "X.....X.", "X.....X.", "XXXXXXX.", "XXXXXXX.",
+                "........", "........", "........", "........"
+            };
+            uint32_t x, y, wrong_d = 0;
+            cv_begin(12, 16, 0);
+            s[0] = (char)0x8Au;
+            cv_text(FONT_PAD, 0, &FONT_S, s, 0xFFFFu);
+            for (y = 0; y < 16u; y++)
+                for (x = 0; x < 12u; x++) {
+                    int on = x >= FONT_PAD && x < FONT_PAD + 8u && D[y][x - FONT_PAD] == 'X';
+                    wrong_d += (cv_px[y * 12u + x] != 0) != on;
+                }
+            check(wrong_d == 0, "C1 0x8A draws the jazz Δ (Terminus Bold box, 7-wide)");
+            cv_begin(24, 32, 0);
+            s[0] = (char)0x8Au;
+            cv_text(FONT_L.pad, 0, &FONT_L, s, 0xFFFFu);
+            {
+                uint32_t xl, yl, wrong_l = 0;
+                for (yl = 0; yl < 32u; yl++)
+                    for (xl = 0; xl < 24u; xl++) {
+                        int on = xl >= (uint32_t)FONT_L.pad && xl < (uint32_t)FONT_L.pad + 16u
+                                 && D[yl / 2u][(xl - (uint32_t)FONT_L.pad) / 2u] == 'X';
+                        wrong_l += (cv_px[yl * 24u + xl] != 0) != on;
+                    }
+                check(wrong_l == 0, "FONT_L 0x8A is FONT_S's Δ at 2x (the header)");
+            }
         }
 #endif /* FELUCCA_CANON */
         cv_begin(240, 16, 0); cv_text(0, 0, &FONT_S, "kick snare h\xfcgelton", 0xFFFFu); x = hash_cv(1u);

@@ -23,7 +23,7 @@ VIBES, HORNS, STRGS, FLUTE, SCRCH, PERC: `SMP_DATA` 283,212 B, 49 zones) and the
   text exactly. The `#if !FELUCCA_CANON` / `#else` pairs hold upstream's line next to the fork's.
 - Fork-only files are `canon_harm.c`, `canon_m2_1k.[ch]`, `canon_track.c` and `canon_gap.c` in `firmware/src/`,
   plus `firmware/canon_gap.ld`. `app.ld` is upstream's and stays untouched.
-- `tools/gen_font.py` adds the flat sign and the lower-case slots only under `FELUCCA_CANON=1`.
+- `tools/gen_font.py` adds the flat sign, the lower-case slots and the jazz Δ (0x8A, for FΔ7) only under `FELUCCA_CANON=1`.
 - `tests/run_tests.py` checks that the flag-off firmware preprocesses without a single Canon name.
 - Web: `web/editor.html`'s mock FM-1 lists CANON / CN TOP only with `?canon=1` (`opt.canon`); the preview worklet
   asks for `preview_chord` only when the wasm exports it (a Canon build of `tools/build_preview.py`). `GUIDE.md` is

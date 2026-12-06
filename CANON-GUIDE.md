@@ -34,7 +34,7 @@ that track.
   on your note still comes when the model is sure of it, and a tune that starts on the key's own note starts on the
   key's own chord.
 - **The chord you play is named on the screen and stays there**, in any chord mode, with its roman numeral in the key:
-  **Dm7  ii7**, **G7  V7**, **B♭  ♭VII**, **Bdim  vii°**, **Bm7♭5  viiø7**. The header of every page keeps the last
+  **Dm7  ii7**, **G7  V7**, **FΔ7  IVmaj7**, **B♭  ♭VII**, **B°  vii°**, **Bm7♭5  viiø7**. The header of every page keeps the last
   chord of the selected track (in that track's colour, until another chord is played on it or its chord mode is turned
   off). Hold SEL and the key's line keeps the last chord ("C MAJ  Dm7 ii7"); the keys' labels use the same names.
 - **With the arpeggiator on**, the chord's notes are what it plays: hold a key and CANON's chord is arpeggiated.
@@ -56,13 +56,15 @@ is **Dm9  ii9**).
 - **Case is the third**: upper case for a major third (**IV**, **V7**), lower case for a minor third or a diminished
   chord (**ii7**, **vi**, **vii°**). The numeral's figure drops the minor *m* (Dm7 is **ii7**).
 - **Signs**: ° diminished (**vii°**, **vii°7**), ø half-diminished (**viiø7**, the name **Bm7♭5**), + augmented
-  (**III+**), maj7 a major seventh (**IVmaj7**; on a minor triad **imaj7**, the name **CmMAJ7**).
+  (**III+**), maj7 a major seventh (**IVmaj7**; on a minor triad **imaj7**, the name **CmΔ7**).
 - **Degrees out of the key** take a ♭ or ♯ as Canon spells them: in major ♭II ♭III ♯IV ♭VI ♭VII; in minor ♭II ♯III ♯IV
   ♯VI ♯VII. A minor key counts from its own scale: C in A minor is **III** (not ♭III), and in A harmonic minor the
   G♯ chord is the key's own **vii°7** (in natural minor, Canon's **♯vii°7**).
-- **The screen** draws the lower-case letters, ♭ and ø from the font's spare slots (the Canon font only); chord names
-  keep SLOOP's capitals for the rest (**FMAJ7**, **CSUS4**). Text outside the screen (the editor preview) is plain
-  ASCII: `ii7`, `bVII`, `viio7`, `vii/o7`.
+- **The screen** draws the lower-case letters, ♭, ø and the jazz Δ from the font's spare slots (the Canon font only).
+  A major seventh is **FΔ7**, **CΔ9**, **CmΔ7**, **+Δ7** (the big header's FONT_L, and every other on-screen name:
+  all-caps "FMAJ7" blurred together). Other qualities keep SLOOP's capitals where they already read clearly
+  (**CSUS4**, **G7**); a minor quality uses the lower-case *m* (**Dm7**, never the ambiguous "DM7"). Text outside the
+  screen (the editor preview) is plain ASCII: `ii7`, `bVII`, `viio7`, `vii/o7`, `Fmaj7`.
 
 ## The suggestions on the SEL page
 

@@ -374,7 +374,7 @@ int main(int argc, char **argv)
             check(l >= 2u && (unsigned char)nd[l - 1u] == 0xb0u && strcmp(nd, nf) != 0 && strlen(nf) == 4u,
                   "Canon: B diminished in C is vii-dim (lower case, degree sign); Bb major is bVII, not the same numeral");
         }
-        {   /* roman quality suffixes are lower case, so "maj7" does not blend into I/V; letter names stay "FMAJ7" */
+        {   /* roman quality suffixes are lower case, so "maj7" does not blend into I/V; letter names use Δ7 */
             ct_bar_t b;
             char r[16], nm[24];
             uint32_t ok = 1;
@@ -382,7 +382,7 @@ int main(int argc, char **argv)
             b.ext = 0; b.inv = 0;
             b.root = 5; b.quality = CT_Q_MAJ7;
             ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
-            ok &= !strcmp(r, "IV" CT_maj7) && strstr(nm, "MAJ7") != 0;
+            ok &= !strcmp(r, "IV" CT_maj7) && !strcmp(nm, "F" "\x8A" "7");   /* FΔ7, the header's FONT_L */
             b.root = 0; b.quality = CT_Q_MAJ7;
             ct_bar_roman(&b, r, sizeof r);
             ok &= !strcmp(r, "I" CT_maj7);
@@ -395,7 +395,7 @@ int main(int argc, char **argv)
             b.root = 5; b.quality = CT_Q_MAJ;
             ct_bar_roman(&b, r, sizeof r);
             ok &= !strcmp(r, "IV");
-            check(ok, "Canon: Fmaj7 / Cmaj7 in C are IVmaj7 / Imaj7 (lower-case suffix); IV, V7 and the name FMAJ7 unchanged");
+            check(ok, "Canon: Fmaj7 / Cmaj7 in C are IVmaj7 / Imaj7 (lower-case suffix); the name is FΔ7");
             ok = 1;
             b.root = 9; b.quality = CT_Q_MIN;            /* Am: lowercase numeral already says minor, no m */
             ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
@@ -418,10 +418,26 @@ int main(int argc, char **argv)
             b.root = 11; b.quality = CT_Q_DIM7;          /* B°7 -> vii°7 */
             ct_bar_roman(&b, r, sizeof r);
             ok &= !strcmp(r, CT_v CT_i CT_i "\xb0" "7");
-            b.root = 0; b.quality = CT_Q_MMAJ7;          /* CmMAJ7 -> imaj7 (I vs i distinguishes Imaj7) */
+            b.root = 0; b.quality = CT_Q_MMAJ7;          /* CmΔ7 -> imaj7 (I vs i distinguishes Imaj7) */
             ct_bar_roman(&b, r, sizeof r); ct_bar_name(&b, nm, sizeof nm);
-            ok &= !strcmp(r, CT_i CT_maj7) && strstr(nm, "MAJ7") != 0;
-            check(ok, "Canon: standard roman analysis (vi/vi7/ii7/iii7, viiø7, vii°/vii°7, imaj7); letter names still m/m7/m7b5/MAJ7");
+            ok &= !strcmp(r, CT_i CT_maj7) && !strcmp(nm, "C" CT_m "\x8A" "7");
+            check(ok, "Canon: standard roman analysis (vi/vi7/ii7/iii7, viiø7, vii°/vii°7, imaj7); names m/m7/m7b5/Δ7");
+        }
+        {   /* the Spine header (FONT_L): FΔ7, a minor 7, a dominant 7, a dim chord. Minor uses the lower-case
+             * m slot (already in FONT_L at 2x), so "Dm7" is not the ambiguous "DM7". All four fit the big font. */
+            static const struct { uint8_t root, q; const char *nm; } H[] = {
+                {5, CT_Q_MAJ7, "F" "\x8A" "7"}, {2, CT_Q_M7, "D" CT_m "7"},
+                {7, CT_Q_7, "G7"}, {11, CT_Q_DIM, "B\xb0"},
+            };
+            uint32_t ok = 1, i;
+            int32_t room = 166 - 8 - 6;                  /* (the "1 CHORD" badge, canon_track.c) */
+            for (i = 0; i < 4u; i++) {
+                ct_bar_t b = { .root = H[i].root, .quality = H[i].q, .ext = 0, .inv = 0 };
+                char nm[24];
+                ct_bar_name(&b, nm, sizeof nm);
+                ok &= !strcmp(nm, H[i].nm) && text_w(&FONT_L, nm) <= room;
+            }
+            check(ok, "Canon header (FONT_L): FΔ7, Dm7 (lower-case m), G7, B°; each fits the big font");
         }
         for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
         ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;

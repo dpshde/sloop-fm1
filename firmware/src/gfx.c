@@ -253,7 +253,7 @@ static void cv_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c)
  * small screen), so lower case folds to upper case, Latin-1 too (\xfc -> \xdc; not the division sign, nor sharp
  * s and y diaeresis, which have none); anything missing (and C1 controls) draws as '?' */
 #if FELUCCA_CANON
-#define CH_FLAT "\x7f"           /* Canon: 127 (DEL) is the flat sign, 0x80..0x89 lower-case slots (gen_font.py) */
+#define CH_FLAT "\x7f"           /* Canon: 127 (DEL) is the flat sign; 0x80..0x89 lower-case slots; 0x8A Δ (gen_font.py) */
 #endif
 static uint32_t glyph(const felucca_font_t *f, uint32_t ch)
 {
@@ -262,8 +262,8 @@ static uint32_t glyph(const felucca_font_t *f, uint32_t ch)
 #if !FELUCCA_CANON
     if (ch < f->first || ch > f->last || (ch >= 127u && ch < 160u))
 #else /* FELUCCA_CANON */
-    if (ch < f->first || ch > f->last || (ch > 0x89u && ch < 160u))  /* (127: the flat sign; 0x80..0x89: lower-case
-                                                                     * b m i v a j s u d and oslash, the Canon track's names and roman suffixes; gen_font.py) */
+    if (ch < f->first || ch > f->last || (ch > 0x8Au && ch < 160u))  /* (127: the flat sign; 0x80..0x89: lower-case
+                                                                     * b m i v a j s u d and oslash; 0x8A: Δ for FΔ7 / CΔ9, the header; gen_font.py) */
 #endif /* FELUCCA_CANON */
         ch = '?';
     return ch - f->first;

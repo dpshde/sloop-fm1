@@ -203,6 +203,7 @@ static uint16_t cn_pcs_of(uint32_t root, uint32_t qi)
 enum { CNQ_SCR = 1, CNQ_RN = 2 };       /* the FM-1's screen (else ASCII text); a numeral's figure (else a chord symbol) */
 #define CN_b "\x80"                     /* the screen's lower-case slots (gen_font.py 0x80..0x89; canon_track.c CT_*) */
 #define CN_m "\x81"
+#define CN_D "\x8A"                     /* the screen's jazz Δ (FONT_L / FONT_S, gen_font.py): "FΔ7", "CΔ9" */
 static void cn_cat(char *o, const char *s, uint32_t sz)
 {
     uint32_t n = str_len(o);
@@ -210,7 +211,7 @@ static void cn_cat(char *o, const char *s, uint32_t sz)
         str_cpy(o + n, s, sz - n);
 }
 /* the chord on a root, rel its pitch classes above it (bit 0 the root): its symbol ("m7"; scr "m7" with the lower-
- * case m, "MAJ7", "\xb0" "7") or with CNQ_RN its numeral's figure ("7"; half-diminished scr "\x89" "7", text "/o7",
+ * case m, "Δ7", "\xb0" "7") or with CNQ_RN its numeral's figure ("7"; half-diminished scr "\x89" "7", text "/o7",
  * diminished text "o") into o; 1 when the third is minor (the numeral in lower case). Built as tokens of CNQ_TOK. */
 static const char CNQ_TOK[] = "maj\0" "13\0" "11\0" "9\0" "7\0" "6\0" "/9\0" "5\0" "add9\0" "add11\0" "sus4\0" "sus2\0"
                               "b5\0" "#5\0" "b9\0" "#9\0" "#11\0" "b13\0" "%\0" "o\0" "+\0" "(\0" ")";
@@ -286,6 +287,10 @@ static uint32_t cn_qual(uint32_t rel, uint32_t fl, char *o, uint32_t sz)
     if (minor == 1u && !(fl & CNQ_RN))
         cn_cat(o, fl & CNQ_SCR ? CN_m : "m", sz);
     for (i = 0; i < n; i++) {
+        if (k[i] == K_MAJ && (fl & CNQ_SCR) && !(fl & CNQ_RN)) {
+            cn_cat(o, CN_D, sz);                         /* "Δ7", "Δ9": the header's FONT_L, every screen symbol */
+            continue;
+        }
         for (s = CNQ_TOK, j = k[i]; j; j--)
             while (*s++) {}
         for (; *s; s++) {
@@ -298,7 +303,7 @@ static uint32_t cn_qual(uint32_t rel, uint32_t fl, char *o, uint32_t sz)
             else if (c == '+' && !(fl & (CNQ_SCR | CNQ_RN)))
                 t = "aug";
             else if (c >= 'a' && (fl & CNQ_SCR)) {      /* the screen: the lower-case slots (a numeral's figure, a
-                                                         * flat), else capitals ("MAJ7", "SUS4") */
+                                                         * flat), else capitals ("SUS4"); maj7 is Δ, below */
                 for (j = 0; "bmivajsud"[j] && "bmivajsud"[j] != c; j++) {}
                 b[0] = (char)((fl & CNQ_RN) || c == 'b' ? 0x80u + j : (uint32_t)c - 32u);
             }
@@ -342,7 +347,7 @@ static uint32_t cn_key_mask(const track_t *t)          /* the scale its chords a
 }
 
 /* a chord's name: scr 0 "Am", "Dm7", "Fmaj7", "Bdim"; scr 1 (the screen) the same with its lower-case m and b,
- * "FMAJ7", "B\xb0" */
+ * "F" CN_D "7", "B\xb0" */
 static void cn_chord_name(uint32_t root, uint16_t pcs, int scr, char *o, uint32_t sz)
 {
     str_cpy(o, N_NOTE[root % 12u], sz);

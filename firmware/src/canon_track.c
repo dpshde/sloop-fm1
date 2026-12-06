@@ -114,7 +114,7 @@ enum { CT_FAM_PERFECT, CT_FAM_MAJOR, CT_FAM_MINOR, CT_FAM_TENSION };
 
 typedef struct {
     uint16_t rel;           /* pitch classes above the root (bit 0 = the root); its symbol and numeral figure come from
-                             * Canon's theory, canon_harm.c cn_qual ("m7", "MAJ7", "\xb0" "7"; "ii7", "vii\xb0" "7") */
+                             * Canon's theory, canon_harm.c cn_qual ("m7", "\x8A" "7", "\xb0" "7"; "ii7", "vii\xb0" "7") */
     const char *name;       /* spelled out (the now-playing screen) */
     uint8_t minor;          /* has a minor third (KNOB 3's base family) */
     uint8_t bucket;         /* the model's input bucket: 0 M, 1 m, 2 7, 3 m7, 4 maj7, 5 dim / m7b5, 6 other */
@@ -354,7 +354,7 @@ static void ct_bar_name(const ct_bar_t *b, char *out, uint32_t cap)
 
 /* Trim a chord name in place until it is at most maxw pixels wide in font f.
    A dangling "(", "," or "/" left by the cut is dropped too, so "Cmaj7(9)/B" in a
-   narrow cell reads "CMAJ7" rather than "CMAJ7(". */
+   narrow cell reads "C\x8A" "7" rather than "C\x8A" "7(". */
 static void ct_fit(char *s, const felucca_font_t *f, int32_t maxw)
 {
     uint32_t n = 0;

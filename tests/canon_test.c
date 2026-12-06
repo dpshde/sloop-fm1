@@ -105,9 +105,9 @@ static void theory_matrix(void)
         {0x049, "dim",     "o",       "\xb0",                "\xb0",                      1},   /* diminished */
         {0x111, "aug",     "+",       "+",                   "+",                         0},   /* augmented */
         {0x491, "7",       "7",       "7",                   "7",                         0},
-        {0x891, "maj7",    "maj7",    "MAJ7",                "\x81\x84\x85" "7",          0},
+        {0x891, "maj7",    "maj7",    "\x8A" "7",            "\x81\x84\x85" "7",          0},
         {0x489, "m7",      "7",       "\x81" "7",            "7",                         1},
-        {0x889, "mmaj7",   "maj7",    "\x81" "MAJ7",         "\x81\x84\x85" "7",          1},   /* imaj7 */
+        {0x889, "mmaj7",   "maj7",    "\x81" "\x8A" "7",    "\x81\x84\x85" "7",          1},   /* imaj7 */
         {0x449, "m7b5",    "/o7",     "\x81" "7\x80" "5",    "\x89" "7",                  1},   /* viiø7 */
         {0x249, "dim7",    "o7",      "\xb0" "7",            "\xb0" "7",                  1},   /* vii°7 */
         {0x0A1, "sus4",    "sus4",    "SUS4",                "\x86\x87\x86" "4",          0},
@@ -123,7 +123,7 @@ static void theory_matrix(void)
         {0x48D, "m9",      "9",       "\x81" "9",            "9",                         1},
         {0x40D, "m9",      "9",       "\x81" "9",            "9",                         1},   /* SLOOP's 9TH: 1 3 7 9 */
         {0x415, "9",       "9",       "9",                   "9",                         0},   /*   (no fifth) */
-        {0x895, "maj9",    "maj9",    "MAJ9",                "\x81\x84\x85" "9",          0},
+        {0x895, "maj9",    "maj9",    "\x8A" "9",            "\x81\x84\x85" "9",          0},
         {0x4B5, "11",      "11",      "11",                  "11",                        0},
         {0x4AD, "m11",     "11",      "\x81" "11",           "11",                        1},
         {0x695, "13",      "13",      "13",                  "13",                        0},
@@ -133,17 +133,17 @@ static void theory_matrix(void)
         {0x591, "7b13",    "7b13",    "7\x80" "13",          "7\x80" "13",                0},
         {0x451, "7b5",     "7b5",     "7\x80" "5",           "7\x80" "5",                 0},
         {0x511, "aug7",    "+7",      "+7",                  "+7",                        0},
-        {0x911, "augmaj7", "+maj7",   "+MAJ7",               "+\x81\x84\x85" "7",         0},
+        {0x911, "augmaj7", "+maj7",   "+\x8A" "7",           "+\x81\x84\x85" "7",         0},
         {0x051, "(b5)",    "(b5)",    "(\x80" "5)",          "(\x80" "5)",                0},   /* Canon's guard */
         {0x109, "m(#5)",   "(#5)",    "\x81(#5)",            "(#5)",                      1},   /* Canon: m#5 (bracketed here) */
         {0x189, "m(b13)",  "(b13)",   "\x81(\x80" "13)",     "(\x80" "13)",               1},   /* with its fifth: b13 */
     };
     /* SLOOP's CHORD track symbols, as its own table spelled them before (canon_track.c CT_QUAL): the same now */
     static const struct { uint16_t rel; const char *sym; } CT[] = {
-        {0x091, ""}, {0x089, "\x81"}, {0x491, "7"}, {0x489, "\x81" "7"}, {0x891, "MAJ7"}, {0x0A1, "SUS4"},
+        {0x091, ""}, {0x089, "\x81"}, {0x491, "7"}, {0x489, "\x81" "7"}, {0x891, "\x8A" "7"}, {0x0A1, "SUS4"},
         {0x049, "\xb0"}, {0x111, "+"}, {0x085, "SUS2"}, {0x081, "5"}, {0x291, "6"}, {0x289, "\x81" "6"},
-        {0x449, "\x81" "7\x80" "5"}, {0x249, "\xb0" "7"}, {0x889, "\x81" "MAJ7"}, {0x4A1, "7SUS4"}, {0x511, "+7"},
-        {0x911, "+MAJ7"}, {0x451, "7\x80" "5"},
+        {0x449, "\x81" "7\x80" "5"}, {0x249, "\xb0" "7"}, {0x889, "\x81" "\x8A" "7"}, {0x4A1, "7SUS4"}, {0x511, "+7"},
+        {0x911, "+\x8A" "7"}, {0x451, "7\x80" "5"},
     };
     /* the numerals: key root, scale (seq.c SCALE_MASK index), chord root, rel, text, screen */
     static const struct { uint8_t key, scale, root; uint16_t rel; const char *txt, *scr; } N[] = {
@@ -205,7 +205,7 @@ static void theory_matrix(void)
                     if (!memchr(s, 0, sizeof s)) { fprintf(stderr, "canon_test: theory %03x unterminated\n", k); th_fail++; }
                     for (j = 0; s[j]; j++) {
                         uint32_t c = (unsigned char)s[j];
-                        if ((f == 0u || f == 2u) ? (c < 32u || c > 126u) : !(c >= 32u && (c <= 0x89u || c == 0xB0u))) {
+                        if ((f == 0u || f == 2u) ? (c < 32u || c > 126u) : !(c >= 32u && (c <= 0x8Au || c == 0xB0u))) {
                             fprintf(stderr, "canon_test: theory %03x mode %u byte %02x\n", k, f, c);
                             th_fail++;
                             break;
@@ -544,7 +544,7 @@ int main(void)
         cn_chord_name(2, cn_pcs_of(2, 3), 1, b, sizeof b);
         assert(!strcmp(b, "D" "\x81" "7"));          /* Dm7, as the CHORD track writes it (no more "D-7") */
         cn_chord_name(5, cn_pcs_of(5, 4), 1, b, sizeof b);
-        assert(!strcmp(b, "FMAJ7"));                 /* (no more "FMA7": one spelling with the CHORD track) */
+        assert(!strcmp(b, "F" "\x8A" "7"));          /* FΔ7 (the header's FONT_L, and every screen symbol) */
         cn_chord_name(11, (uint16_t)((1u << 11) | (1u << 2) | (1u << 5)), 1, b, sizeof b);
         assert(!strcmp(b, "B\xb0"));                 /* B dim: the degree sign */
         trk[0].p[P_ROOT] = 0, trk[0].p[P_SCALE] = 1; /* C MAJ */
