@@ -250,13 +250,26 @@ description = "Gate-checked USB-MIDI CLI install of the Canon build (runs tests 
 depends = ["test:canon-all", "test:canon", "build:canon"]
 run = "python3 tools/fm1_install.py build/felucca.fwsc"
 
-# ---- public installer: https://sloop.dpslabs.dev (cloudflare.config.ts) ------
+# ---- public installer & handbook: https://sloop.dpslabs.dev (cloudflare.config.ts) ------
 # Nothing reaches production unless every gate passes, in order (sequential: the suites share build/).
+
+[tasks."guide:build"]
+description = "Rebuild guide-install.js from web/ protocol modules and validate guide.html + JS + CSP"
+run = "python3 tools/build_guide.py"
+
+[tasks."guide:check"]
+description = "Build & validate the Canon SLOOP handbook and run Impeccable design checks"
+run = "python3 tools/build_guide.py --check-design"
+
+[tasks."guide:preview"]
+description = "Build, validate, and publish the Canon SLOOP handbook + installer preview to Canvi"
+run = "python3 tools/build_guide.py --check-design --preview"
 
 [tasks."site:gate"]
 description = "Every test and safety gate, then stage build/site (clean pushed tree, package CRCs, sha256, CSP)"
 env = { FELUCCA_CANON = "1" }                         # (the public installer is the Canon build's)
 run = [
+  "mise run guide:build",
   "mise run test:canon",
   "mise run test:emu",
   "mise run test:all",
@@ -265,7 +278,7 @@ run = [
 
 [tasks."site:dry"]
 description = "Stage build/site from the current build (dirty tree allowed) and cf deploy --dry-run; publishes nothing"
-depends = ["build:canon"]
+depends = ["guide:build", "build:canon"]
 run = ["python3 tools/build_site.py stage --allow-dirty", "cf deploy --dry-run build/site"]
 
 [tasks."site:deploy"]

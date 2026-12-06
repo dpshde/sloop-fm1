@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Canon SLOOP Handbook for the M-VAVE FM-1: every screen, held layer, and knob turn, set like a printed book with instant command-bar search.">
+<title>Canon SLOOP — Handbook &amp; Control Reference</title>
+<link rel="icon" href="./icon-192.png">
+<style>
+/* Self-hosted Libre Baskerville (SIL OFL 1.1) — one editorial serif throughout, set like Sound & Symbol. */
+@font-face { font-family: "Libre Baskerville"; font-style: normal; font-weight: 400 700; font-display: swap;
+             src: url(fonts/libre-baskerville.woff2) format("woff2"); }
+@font-face { font-family: "Libre Baskerville"; font-style: italic; font-weight: 400; font-display: swap;
+             src: url(fonts/libre-baskerville-italic.woff2) format("woff2"); }
+
+:root {
+  /* Sound & Symbol woven-print palette */
+  --ink: #1f2124;
+  --ink-soft: #4a463f;
+  --muted: #5d554a;
+  --rule: #d9ccb2;
+  --rule-strong: #1f2124;
+  --ground: #e4d8c3;
+  --paper: #f6efe1;
+  --wash: #ede3cf;
+  --shadow: 0 1px 0 rgba(31, 33, 36, 0.05), 0 22px 44px -30px rgba(31, 33, 36, 0.55);
+  /* The four Canon interval / chord families */
+  --perfect: #2b4a75;
+  --major: #a8441f;
+  --minor: #2c5236;
+  --tension: #a33a4d;
+  --on-family: #fdf9f0;
+  --serif: "Libre Baskerville", "Iowan Old Style", Georgia, serif;
+  --text: 1.08rem;
+  --leading: 1.72;
+  --measure: 41rem;
+  --rail: 19rem;
+  --gutter: 3rem;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #efe6d4;
+    --ink-soft: #c2b8a5;
+    --muted: #9a907f;
+    --rule: #3a3630;
+    --rule-strong: #efe6d4;
+    --ground: #100f0e;
+    --paper: #1c1b19;
+    --wash: #262420;
+    --shadow: 0 1px 0 rgba(255, 244, 220, 0.05), 0 22px 44px -26px rgba(0, 0, 0, 0.72);
+    --perfect: #93abc0;
+    --major: #e0784a;
+    --minor: #8db487;
+    --tension: #e59a9a;
+    --on-family: #1b1a18;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; accent-color: var(--ink); caret-color: var(--ink); scrollbar-color: var(--rule) transparent; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); }
+body {
+  font-family: var(--serif);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+::selection { background: color-mix(in srgb, var(--major) 24%, transparent); color: inherit; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.84em; background: var(--wash); padding: 0.08em 0.3em; }
+kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.78em; font-weight: 600;
+      letter-spacing: 0.04em; background: var(--wash); border: 1px solid var(--rule);
+      border-radius: 2px; padding: 0.08em 0.38em; vertical-align: 0.06em; }
+[hidden] { display: none !important; }
+.search-open { overflow: hidden; }
+
+/* Book layout: fixed left rail on --ground; printed sheet .page on --paper */
+.book { padding: 0 2rem; }
+
+.rail {
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  width: var(--rail);
+  padding: 2.3rem 1.5rem 2rem 2.3rem;
+  overflow-y: auto;
+  text-align: left;
+}
+.rail-top { display: inline-flex; flex-direction: column; align-items: stretch; max-width: 100%; }
+.book-button {
+  display: inline-flex; align-items: center; gap: 0.6rem;
+  background: var(--ink); color: var(--paper);
+  border: 0; border-radius: 2px;
+  padding: 0.58rem 1rem;
+  font-size: 1.05rem; font-weight: 700; letter-spacing: 0.01em;
+  cursor: pointer;
+}
+.book-button:hover { opacity: 0.92; }
+
+.rail-tools { display: flex; align-items: stretch; gap: 0.3rem; margin-top: 0.8rem; height: 2.2rem; }
+.history { display: flex; gap: 0.3rem; }
+.history-btn {
+  display: grid; place-items: center; width: 2.2rem;
+  border: 0; border-radius: 2px;
+  background: var(--paper); color: var(--ink); padding: 0; cursor: pointer;
+}
+.history-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--paper) 88%, var(--ink)); }
+.history-btn:disabled { color: var(--muted); cursor: default; }
+.history-btn:disabled svg { opacity: 0.45; }
+.rail-search {
+  flex: 1; width: 0; min-width: 0;
+  border: 0; border-radius: 2px;
+  background: var(--paper); padding: 0 0.7rem;
+  font: inherit; font-size: 0.88rem; color: var(--ink); cursor: text;
+}
+.rail-search::placeholder { color: var(--muted); font-style: italic; }
+
+.rail-chapter { margin-top: 2.2rem; }
+.chapter-number {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted);
+}
+.chapter-title {
+  margin: 0; font-size: 1.7rem; line-height: 1.15; font-weight: 700;
+  letter-spacing: -0.012em; text-wrap: balance;
+}
+
+/* Tree-branched section list under the chapter title */
+.sections { list-style: none; margin: 1rem 0 0 0.35rem; padding: 0; }
+.sections li { position: relative; padding: 0.22rem 0 0.22rem 1.15rem; }
+.sections li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--rule-strong); }
+.sections li:last-child::before { bottom: auto; height: 0.92rem; }
+.sections li::after { content: ""; position: absolute; left: 0; top: 0.92rem; width: 0.78rem; border-top: 1px solid var(--rule-strong); }
+.sections button {
+  background: none; border: 0; padding: 0; font-size: 0.9rem; line-height: 1.35;
+  text-align: left; color: var(--ink-soft); cursor: pointer;
+}
+.sections button:hover, .sections button.current { color: var(--ink); font-weight: 700; }
+
+.rail-foot { margin-top: 1.8rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 0.85rem; }
+.rail-foot a { display: block; margin: 0.35rem 0; color: var(--ink-soft); text-decoration: none; }
+.rail-foot a:hover { color: var(--ink); text-decoration: underline; }
+
+/* The printed page */
+.page {
+  margin-left: max(calc(50% - var(--measure) / 2), calc(var(--rail) + var(--gutter) - 2rem));
+  margin-right: -2rem;
+  min-height: 100vh;
+  padding: 4rem 2.5rem 5rem;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.page > * { max-width: var(--measure); }
+
+.page-head { margin: 0 0 1.6rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
+.page-title {
+  margin: 0 0 0.75rem;
+  font-size: 2.65rem; line-height: 1.08; font-weight: 700;
+  letter-spacing: -0.02em; text-wrap: balance;
+}
+.lede { font-size: 1.2rem; line-height: 1.55; margin: 0; color: var(--ink-soft); font-style: italic; }
+
+.chapter { font-size: var(--text); line-height: var(--leading); hanging-punctuation: first; }
+.chapter section { scroll-margin-top: 2rem; }
+.chapter p { margin: 0 0 1.05em; color: var(--ink); }
+.chapter h2 {
+  font-size: 1.75rem; line-height: 1.22; margin: 3rem 0 0.9rem;
+  font-weight: 700; letter-spacing: -0.01em; text-wrap: balance;
+  padding-top: 1.6rem; border-top: 1px solid var(--rule);
+  scroll-margin-top: 2rem;
+}
+.chapter section:first-child h2 { margin-top: 1.6rem; padding-top: 0; border-top: 0; }
+.chapter h3 { font-size: 1.2rem; margin: 2rem 0 0.6rem; font-weight: 700; }
+.chapter ol, .chapter ul { padding-left: 1.35em; margin: 0 0 1.1em; }
+.chapter li { margin: 0.45em 0; }
+
+/* Hairline tables — Sound & Symbol style */
+.chapter table { border-collapse: collapse; margin: 1.4rem 0 1.8rem; font-size: 0.94rem; width: 100%; }
+.chapter th, .chapter td { text-align: left; padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.chapter th { font-weight: 700; border-bottom-color: var(--rule-strong); font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.chapter td:first-child { white-space: nowrap; font-weight: 700; color: var(--ink); }
+.chapter tr { scroll-margin-top: 2rem; }
+
+/* Callout aside between rules, no boxes */
+.callout {
+  margin: 2rem 0; padding: 1rem 0 0.25rem;
+  border-top: 1px solid var(--rule-strong);
+  font-size: 0.98rem; line-height: 1.62; color: var(--ink-soft);
+}
+.callout-label {
+  margin: 0 0 0.35rem !important; font-size: 0.72rem; letter-spacing: 0.2em;
+  text-transform: uppercase; font-weight: 700; color: var(--ink);
+}
+
+/* Tier & family swatches */
+.fam { font-weight: 700; padding: 0.04em 0.38em; border-radius: 2px; font-size: 0.85em; color: var(--on-family); }
+.fam.s { background: var(--minor); }
+.fam.c { background: var(--major); }
+.fam.b { background: var(--tension); }
+.fam.p { background: var(--perfect); }
+
+/* Printed Figures (.notation) */
+.notation {
+  margin: 2.2rem 0 2.4rem;
+  border-top: 1px solid var(--rule-strong);
+  font-size: 0.95rem; line-height: 1.5;
+}
+.figure-head { padding: 0.85rem 0 0.7rem; }
+.figure-label { font-weight: 700; color: var(--ink); margin-right: 0.4em; font-size: 0.82rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.figure-title { font-size: 1.25rem; font-weight: 700; line-height: 1.25; display: block; margin-top: 0.15rem; }
+.figure-subtitle { font-style: italic; color: var(--ink-soft); display: block; margin-top: 0.15rem; }
+.notation figcaption { margin-top: 0.85rem; color: var(--ink-soft); font-size: 0.9rem; font-style: italic; line-height: 1.55; }
+
+/* FM-1 240x240 LCD Specimen inside a printed figure */
+.lcd-stage { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: flex-start; padding: 1rem 0 0.4rem; }
+.lcd-bezel { background: #18191d; padding: 10px; border-radius: 2px; border: 1px solid var(--rule-strong); }
+.lcd { width: 240px; background: #0a0b0e; color: #f2f3f5; padding: 10px;
+       font: 600 11px/1.25 ui-monospace, "SF Mono", Menlo, monospace; }
+.lcd-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.lcd-ch { font-size: 15px; font-weight: 700; color: #fff; }
+.lcd-rn { font-size: 11px; color: #ffb020; margin-left: 5px; }
+.lcd-badge { font-size: 11px; font-weight: 700; padding: 2px 6px; color: #0a0b0e; }
+.lcd-badge.ch { background: #e6e6e6; }
+.lcd-badge.seq { background: #5b9bd5; }
+.lcd-sub { font-size: 11px; color: #a6acb8; margin-bottom: 8px; }
+.lcd-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+.cell { position: relative; background: #24262c; padding: 6px 4px 7px; font-size: 11px;
+        border-bottom: 2.5px solid #ffb020; color: #fff; }
+.cell.min { border-bottom-color: #2fd39a; }
+.cell.sus { border-bottom-color: #5b9bd5; }
+.cell.hold { background: #1c1e24; color: #f5c451; border-bottom-color: #2fd39a; }
+.cell.rest { background: #121216; color: #8b909c; border-bottom-color: transparent; }
+.cell.focus { background: #e6e6e6; color: #0a0b0e; }
+.cell .dots { position: absolute; top: 2px; right: 3px; font-size: 11px; line-height: 1; }
+.lcd-beats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0 6px; }
+.beat { padding: 5px 3px; text-align: center; font-size: 11px; }
+.beat.hit { background: #ffb020; color: #0a0b0e; }
+.beat.tie { background: #3a404e; color: #e2e5ec; }
+.lcd-foot { display: flex; justify-content: space-between; font-size: 11px; color: #a6acb8; padding-top: 2px; }
+.lcd-notes { flex: 1; min-width: 14rem; font-size: 0.94rem; color: var(--ink-soft); }
+.lcd-notes p { margin: 0 0 0.8em; color: var(--ink-soft); }
+.lcd-notes strong { color: var(--ink); }
+
+/* 8 Rhythm Patterns — engraved hairline matrix */
+.pat-matrix { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); margin: 0.8rem 0 0; }
+.pat { padding: 0.7rem 0.75rem; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--paper); }
+.pat b { display: block; font-size: 0.92rem; color: var(--ink); }
+.pat-vis { display: flex; gap: 3px; margin: 0.45rem 0 0.4rem; height: 6px; }
+.pat-vis i { flex: 1; background: var(--rule); }
+.pat-vis i.h { background: var(--major); }
+.pat-vis i.t { background: color-mix(in srgb, var(--major) 42%, var(--paper)); }
+.pat span { display: block; font-size: 0.8rem; line-height: 1.35; color: var(--ink-soft); font-style: italic; }
+
+/* Collapsible SLOOP Page Reference Families */
+details.fam-ref { border-bottom: 1px solid var(--rule); }
+details.fam-ref:first-of-type { border-top: 1px solid var(--rule-strong); }
+details.fam-ref summary {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem;
+  padding: 0.95rem 0; font-size: 1.12rem; font-weight: 700; cursor: pointer; list-style: none;
+}
+details.fam-ref summary::-webkit-details-marker { display: none; }
+details.fam-ref summary::after { content: "+"; font-weight: 400; color: var(--muted); }
+details.fam-ref[open] summary::after { content: "−"; color: var(--ink); }
+details.fam-ref summary em { font-size: 0.88rem; font-weight: 400; color: var(--ink-soft); margin-right: auto; }
+.ref-table { margin: 0 0 1.2rem !important; }
+
+/* Command Bar Overlay (Sound & Symbol exact pattern) */
+.command { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: center; align-items: flex-start; padding: 11vh 1.25rem 2rem; }
+.command-scrim {
+  position: absolute; inset: 0; border: 0; padding: 0; cursor: pointer;
+  background: rgba(16, 15, 14, 0.35);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.command-bar {
+  position: relative; width: min(44rem, 100%); max-height: 76vh; overflow: auto;
+  background: var(--paper); border: 1px solid var(--rule); box-shadow: var(--shadow);
+  padding: 0.9rem 1.15rem 0.8rem;
+}
+.command-fields { display: flex; align-items: stretch; background: var(--wash); }
+.command-input {
+  flex: 1; min-width: 0; border: 0; background: transparent;
+  font: inherit; font-size: 1.4rem; color: var(--ink);
+  padding: 0.6rem 0.9rem; outline: none; -webkit-appearance: none; appearance: none;
+}
+.command-input::placeholder { color: var(--muted); font-style: italic; }
+.command-input::-webkit-search-cancel-button { display: none; }
+.cmd-tabs { display: flex; gap: 1rem; overflow-x: auto; padding: 0.55rem 0 0; border-bottom: 1px solid var(--rule); scrollbar-width: none; }
+.cmd-tabs::-webkit-scrollbar { display: none; }
+.cmd-tab {
+  background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.25rem 0 0.45rem;
+  font-size: 0.84rem; color: var(--ink-soft); cursor: pointer; white-space: nowrap;
+}
+.cmd-tab:hover { color: var(--ink); }
+.cmd-tab.active { color: var(--ink); border-bottom-color: var(--ink); font-weight: 700; }
+.cmd-meta { margin: 0.65rem 0 0.35rem; font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.command-hint { margin: 0.6rem 0 0.4rem; color: var(--ink-soft); font-style: italic; font-size: 0.95rem; }
+.page-hit { display: block; padding: 0.65rem 0.55rem; text-decoration: none; border-top: 1px solid var(--rule); }
+.page-hit:first-child { border-top: 0; }
+.page-hit:hover, .page-hit.active { background: var(--wash); }
+.hit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+.hit-title { font-weight: 700; font-size: 1rem; color: var(--ink); }
+.hit-ctrl { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.76rem; color: var(--muted); }
+.hit-body { font-size: 0.88rem; line-height: 1.45; color: var(--ink-soft); margin-top: 0.2rem; }
+mark { background: color-mix(in srgb, var(--major) 22%, transparent); color: inherit; padding: 0 2px; }
+
+/* Contents Drawer */
+.drawer { position: fixed; inset: 0; z-index: 45; display: flex; }
+.drawer-scrim { position: absolute; inset: 0; border: 0; background: rgba(16, 15, 14, 0.35); backdrop-filter: blur(8px); cursor: pointer; }
+.drawer-panel {
+  position: relative; width: min(22rem, 88vw); height: 100%; overflow-y: auto;
+  background: var(--paper); border-right: 1px solid var(--rule); box-shadow: var(--shadow);
+  padding: 2rem 1.6rem;
+}
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
+.drawer-head strong { font-size: 1.15rem; }
+.drawer-close { background: none; border: 1px solid var(--rule); border-radius: 2px; width: 2rem; height: 2rem; cursor: pointer; }
+.drawer-list { list-style: none; padding: 0; margin: 1.2rem 0 0; }
+.drawer-list li { border-bottom: 1px solid var(--rule); }
+.drawer-list button {
+  width: 100%; text-align: left; background: none; border: 0; padding: 0.7rem 0;
+  cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+}
+.drawer-list button:hover { color: var(--major); }
+.drawer-list span { font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+
+@keyframes hitPulse {
+  0% { background-color: color-mix(in srgb, var(--major) 20%, transparent); }
+  100% { background-color: transparent; }
+}
+.search-hit { animation: hitPulse 1.6s ease-out; }
+
+/* Installer specimen (Sound & Symbol printed-book aesthetic) */
+.spec-strip { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule-strong);
+              border-bottom: 1px solid var(--rule); margin: 1.4rem 0 1.6rem; }
+.spec-cell { padding: 0.85rem 0.9rem 0.9rem 0; }
+.spec-cell b { display: block; font-size: 1.35rem; line-height: 1.1; color: var(--ink); }
+.spec-cell b.c-maj { color: var(--major); }
+.spec-cell b.c-min { color: var(--minor); }
+.spec-cell b.c-per { color: var(--perfect); }
+.spec-cell b.c-ten { color: var(--tension); }
+.spec-cell span { display: block; font-size: 0.84rem; line-height: 1.4; color: var(--ink-soft); margin-top: 0.25rem; font-style: italic; }
+
+.inst-panel { margin: 1.4rem 0 1.8rem; padding: 1.25rem 0 0.4rem; border-top: 1px solid var(--rule-strong); }
+.inst-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 100%;
+  background: var(--ink); color: var(--paper); border: 1px solid var(--ink); border-radius: 2px;
+  padding: 0.85rem 1.2rem; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.04em;
+  cursor: pointer; transition: opacity 0.14s;
+}
+.inst-btn:hover:not(:disabled) { opacity: 0.9; }
+.inst-btn:disabled { background: var(--wash); color: var(--muted); border-color: var(--rule); cursor: default; }
+.inst-bar { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; margin-top: 1rem; border: 0; background: var(--wash); }
+.inst-bar::-webkit-progress-bar { background: var(--wash); }
+.inst-bar::-webkit-progress-value { background: var(--major); }
+.inst-bar::-moz-progress-bar { background: var(--major); }
+.inst-status { margin: 0.75rem 0 0; font-style: italic; color: var(--ink-soft); font-size: 0.96rem; min-height: 1.5em; }
+.inst-local { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; margin: 0 0 1rem; padding: 0.85rem 1rem; background: var(--wash); font-size: 0.88rem; }
+.inst-local label { display: flex; flex-direction: column; gap: 0.3rem; color: var(--ink-soft); }
+.inst-local input[type=file] { font: inherit; font-size: 0.82rem; color: var(--ink); }
+.inst-log { margin: 0.75rem 0 0; padding: 0.75rem; background: var(--wash); font: 400 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+            color: var(--ink-soft); white-space: pre-wrap; max-height: 140px; overflow: auto; }
+.inst-btn-sec { background: transparent; color: var(--ink); border: 1px solid var(--ink); border-radius: 2px;
+                padding: 0.45rem 0.9rem; font-size: 0.9rem; cursor: pointer; }
+.inst-btn-sec:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+.inst-btn-sec:disabled { border-color: var(--rule); color: var(--muted); cursor: default; }
+
+@media (max-width: 960px) {
+  .spec-strip { grid-template-columns: repeat(2, 1fr); }
+}
+
+footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); font-size: 0.88rem; color: var(--ink-soft); font-style: italic; }
+
+/* Mobile: rail folds cleanly to a top bar */
+@media (max-width: 960px) {
+  .book { padding: 0; }
+  .rail {
+    position: sticky; top: 0; z-index: 20; width: 100%; height: auto; bottom: auto;
+    padding: 0.85rem 1.2rem; background: var(--ground); border-bottom: 1px solid var(--rule);
+    overflow: visible;
+  }
+  .rail-top { display: flex; flex-direction: row; align-items: center; gap: 0.6rem; width: 100%; }
+  .rail-tools { margin-top: 0; flex: 1; }
+  .rail-chapter, .rail-foot { display: none; }
+  .page { margin: 0; padding: 2.2rem 1.35rem 4rem; box-shadow: none; }
+  .page-title { font-size: 2.1rem; }
+  .pat-matrix { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="book">
+  <!-- LEFT RAIL (Sound & Symbol architecture) -->
+  <aside class="rail" aria-label="Handbook navigation">
+    <div class="rail-top">
+      <button id="open-drawer" class="book-button" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        Canon SLOOP
+      </button>
+      <div class="rail-tools">
+        <div class="history">
+          <button id="hist-back" class="history-btn" type="button" aria-label="Back" disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button id="hist-fwd" class="history-btn" type="button" aria-label="Forward" disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <input id="rail-search" class="rail-search" type="search" readonly placeholder="Search  /" aria-label="Open command search">
+      </div>
+    </div>
+
+    <div class="rail-chapter">
+      <p id="rail-ch-num" class="chapter-number">Part 0</p>
+      <h2 id="rail-ch-title" class="chapter-title">Install Firmware</h2>
+      <ul class="sections">
+        <li><button type="button" data-jump="install">Install Firmware</button></li>
+        <li><button type="button" data-jump="quickstart">First Sixty Seconds</button></li>
+        <li><button type="button" data-jump="spine">The Harmonic Spine</button></li>
+        <li><button type="button" data-jump="knobs">The Four Spine Knobs</button></li>
+        <li><button type="button" data-jump="edit">Chord Sculptor</button></li>
+        <li><button type="button" data-jump="seq">Timing, Rhythm &amp; Ties</button></li>
+        <li><button type="button" data-jump="rec">Recording a Progression</button></li>
+        <li><button type="button" data-jump="keys">Keys &amp; CANON Modes</button></li>
+        <li><button type="button" data-jump="layers">Held-Button Layers</button></li>
+        <li><button type="button" data-jump="pages">Every SLOOP Page</button></li>
+        <li><button type="button" data-jump="hardware">Global Hardware</button></li>
+      </ul>
+    </div>
+
+    <div class="rail-foot">
+      <a href="https://github.com/dpshde/sloop-fm1" target="_blank" rel="noopener">Source on GitHub ↗</a>
+    </div>
+  </aside>
+
+  <!-- PRINTED PAGE -->
+  <main class="page">
+    <header class="page-head">
+      <h1 class="page-title">Canon SLOOP</h1>
+      <p class="lede">A field handbook for the M-VAVE FM-1: the 16-bar Harmonic Spine on Track 1, every knob turn, and every page of SLOOP 2.8.5. Press <kbd>/</kbd> or <kbd>⌘K</kbd> anywhere to jump straight to a control.</p>
+    </header>
+
+    <article class="chapter">
+      <!-- INSTALL FIRMWARE -->
+      <section id="install" data-rail="Install Firmware" data-part="Part 0 · Setup" data-search data-cat="hw" data-title="Install Canon SLOOP Firmware (WebMIDI)" data-ctrl="USB · Chrome / Edge" data-tags="install flash webmidi firmware fwsc canon_gap update usb rescue oct- stock v15 restore">
+        <h2>Install Firmware</h2>
+        <p>Flash Canon SLOOP directly to your M-VAVE FM-1 from Chrome or Edge over USB. The updater writes the SLOOP firmware and the 16 KB Canon gap in one guided sequence.</p>
+
+        <div class="spec-strip">
+          <div class="spec-cell"><b class="c-maj">T1</b><span>16-bar Harmonic Spine</span></div>
+          <div class="spec-cell"><b class="c-min">1 KB</b><span>On-device chord model</span></div>
+          <div class="spec-cell"><b class="c-per">3</b><span>Safe, Color, Bold decks</span></div>
+          <div class="spec-cell"><b class="c-ten">ARP</b><span>Follows chords in sync</span></div>
+        </div>
+
+        <div class="inst-panel">
+          <div id="inst-local" class="inst-local" hidden>
+            <label>Firmware package (<code>felucca.fwsc</code>)<input id="inst-fwsc" type="file" accept=".fwsc"></label>
+            <label>Canon gap (optional <code>canon_gap.bin</code>)<input id="inst-gap" type="file" accept=".bin"></label>
+          </div>
+          <button id="go" class="inst-btn" type="button" disabled>Install Canon SLOOP</button>
+          <progress id="bar" class="inst-bar" max="100" value="0"></progress>
+          <p id="status" class="inst-status">Checking WebMIDI and firmware package…</p>
+          <details class="fam-ref" style="margin-top:0.8rem">
+            <summary>Install log <em>Technical output</em></summary>
+            <pre id="log" class="inst-log"></pre>
+          </details>
+          <details class="fam-ref">
+            <summary>Return to official FM-1 V15 <em>Verified by SHA-256</em></summary>
+            <p style="font-size:0.92rem; color:var(--ink-soft); margin:0.6rem 0 0.8rem;">Select the unmodified official <code>FM-1.fwsc</code> (V15) downloaded from <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">m-vave.com/download</a>. Hold <kbd>OCT−</kbd> alone while switching on for USB rescue.</p>
+            <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; padding-bottom:1rem;">
+              <input id="stock-file" type="file" accept=".fwsc" style="font:inherit; font-size:0.85rem;">
+              <button id="stock-go" class="inst-btn-sec" type="button" disabled>Restore Stock V15</button>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- QUICK START -->
+      <section id="quickstart" data-rail="Quick Start" data-part="Part I · Arrival" data-search data-cat="spine" data-title="Quick Start — First 60 Seconds" data-ctrl="Track 1 · HOME" data-tags="start install flash boot fallback starter progression c am f g">
+        <h2>First Sixty Seconds</h2>
+        <p>Canon SLOOP preserves upstream SLOOP 2.8.5 in full (13 synth engines, 8 CC0 sample sets, 16-lane drums, punch-in effects, and song mode) and dedicates <strong>Track 1</strong> to a 16-bar Harmonic Spine guided by a 996-byte chord model running directly on the FM-1.</p>
+        <ol>
+          <li><strong>Install and power-cycle.</strong> Flash the firmware and Canon gap in <a href="#install" data-jump="install">Install Firmware</a> above, then switch the FM-1 off and back on. Track 1 opens on the starter progression <strong>C, Am, F, G</strong>.</li>
+          <li><strong>Hear it at once.</strong> Press <kbd>PLAY</kbd> to loop the spine, or turn <kbd>PRESETS</kbd> to audition Track 1 across any engine or sample preset.</li>
+          <li><strong>Walk Canon's suggestions.</strong> Turn <kbd>SELECT</kbd> to focus any bar (1–16), then turn <kbd>KNOB 1</kbd> to step through ranked chords in three bands: <span class="fam s">Safe</span>, <span class="fam c">Color</span>, and <span class="fam b">Bold</span>.</li>
+          <li><strong>Shape when chords sound.</strong> Tap <kbd>SEQ</kbd> to tie chords across bars (<code>HOLD ==</code>), add rests, or choose a 4-beat rhythm. Or tap <kbd>REC</kbd> and play your own progression straight onto the Spine.</li>
+        </ol>
+        <div class="callout">
+          <p class="callout-label">Safe Fallback</p>
+          <p>If the Canon gap is ever missing or mismatched after a firmware update, the FM-1 starts cleanly as stock SLOOP 2.8.5 with no USB rescue required. Re-running the installer restores Canon.</p>
+        </div>
+      </section>
+
+      <!-- HARMONIC SPINE -->
+      <section id="spine" data-rail="The Harmonic Spine" data-part="Part I · Track 1" data-search data-cat="spine" data-title="Harmonic Spine (Track 1 Home Screen)" data-ctrl="Track 1 · HOME · SELECT" data-tags="16 bars 4x4 grid cells chord color stripe hold rest dots navigate focus preview">
+        <h2>The Harmonic Spine</h2>
+        <p>Whenever Track 1 is selected on <kbd>HOME</kbd>, the screen becomes a 4×4 grid of sixteen bars. Turn <kbd>SELECT</kbd> to move focus across bars 1 through 16; when stopped, each bar previews briefly so you can hear its voicing in context.</p>
+
+        <figure class="notation">
+          <div class="figure-head">
+            <span class="figure-label">Figure 1.1</span>
+            <span class="figure-title">The 4×4 Harmonic Spine on the FM-1 LCD</span>
+            <span class="figure-subtitle">Chord family stripes, ties, rests, and custom rhythm markers</span>
+          </div>
+          <div class="lcd-stage">
+            <div class="lcd-bezel">
+              <div class="lcd" aria-label="Harmonic Spine screen diagram">
+                <div class="lcd-hdr">
+                  <div><span class="lcd-ch">C</span><span class="lcd-rn">I</span></div>
+                  <span class="lcd-badge ch">1 CHORD</span>
+                </div>
+                <div class="lcd-sub">EP2 WARM TINES</div>
+                <div class="lcd-grid">
+                  <div class="cell focus">C<span class="dots">••</span></div>
+                  <div class="cell min">Am7</div>
+                  <div class="cell hold">==</div>
+                  <div class="cell">G7</div>
+                  <div class="cell">FΔ7</div>
+                  <div class="cell min">Dm7</div>
+                  <div class="cell sus">Gsus4</div>
+                  <div class="cell rest">-</div>
+                </div>
+                <div class="lcd-foot"><span>SEQ:TIME REC:CAP</span><span style="color:#f5c451">C MAJ</span></div>
+              </div>
+            </div>
+            <div class="lcd-notes">
+              <p><strong>Family stripes:</strong> Each cell carries a colour bar along its foot matching Canon's four harmonic families: amber for major and dominant, mint for minor, steel blue for suspended or power, and coral for diminished or altered tension.</p>
+              <p><strong>Ties and rests:</strong> A bar marked <code>==</code> sustains the preceding chord across the barline; <code>-</code> is silence. Tiny dots in the top-right corner indicate a custom 4-beat rhythm.</p>
+            </div>
+          </div>
+          <figcaption>The header names the focused bar's chord and its roman numeral in the active key above the current Track 1 preset.</figcaption>
+        </figure>
+      </section>
+
+      <!-- SPINE KNOBS -->
+      <section id="knobs" data-rail="The Four Spine Knobs" data-part="Part I · Track 1">
+        <h2>The Four Spine Knobs</h2>
+        <p>All four knobs on the Spine open the same live <strong>list modal</strong>. Each detent steps one row, wraps at the ends, and applies the choice immediately (audible when stopped). Turn another knob to swap lists on the fly; the overlay hides 1.3 seconds after your last turn.</p>
+
+        <table>
+          <thead><tr><th>Control</th><th>List</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr id="spine-k1" data-search data-cat="spine" data-title="Spine KNOB 1 — SUGGEST (Model Deck)" data-ctrl="Spine · KNOB 1" data-tags="k1 suggest safe color bold s c b next chord recommendation model list modal">
+              <td><kbd>KNOB 1</kbd></td><td>SUGGEST</td>
+              <td>Canon's 996-byte model reads up to 8 preceding bars and ranks next chords in three bands: up to 4 <span class="fam s">S</span> Safe, 4 <span class="fam c">C</span> Color, and 4 <span class="fam b">B</span> Bold.</td>
+            </tr>
+            <tr id="spine-k2" data-search data-cat="spine" data-title="Spine KNOB 2 — ALL (In-Key Browse)" data-ctrl="Spine · KNOB 2" data-tags="k2 all browse in-key diatonic chords diminished vii list modal">
+              <td><kbd>KNOB 2</kbd></td><td>ALL</td>
+              <td>Every chord the active scale holds, ordered by root up from the tonic and then by quality, each tagged with its S, C, or B band (including diminished and half-diminished chords).</td>
+            </tr>
+            <tr id="spine-k3" data-search data-cat="spine" data-title="Spine KNOB 3 — VARY (Variations &amp; Color)" data-ctrl="Spine · KNOB 3" data-tags="k3 vary variations relative maj7 7 9 11 13 color tones anchor voicing list modal">
+              <td><kbd>KNOB 3</kbd></td><td>VARY</td>
+              <td>Relatives and colour tones (<code>maj7</code>, <code>7</code>, <code>9</code>, <code>11</code>, <code>13</code>) anchored to the bar's base chord while keeping your inversion intact.</td>
+            </tr>
+            <tr id="spine-k4" data-search data-cat="spine" data-title="Spine KNOB 4 — SCALE (All 16 Scales)" data-ctrl="Spine · KNOB 4" data-tags="k4 scale 16 scales chr maj min dor mix pen mpen harm phry lyd loc mel blues whole dimhw dimwh">
+              <td><kbd>KNOB 4</kbd></td><td>SCALE</td>
+              <td>All 16 of SLOOP's scales (<code>CHR</code>, <code>MAJ</code>, <code>MIN</code>, <code>DOR</code>, <code>MIX</code>, <code>PEN</code>, <code>MPEN</code>, <code>HARM</code>, <code>PHRY</code>, <code>LYD</code>, <code>LOC</code>, <code>MEL</code>, <code>BLUES</code>, <code>WHOLE</code>, <code>DIMHW</code>, <code>DIMWH</code>). Your bars stay untouched.</td>
+            </tr>
+            <tr id="spine-sel" data-search data-cat="spine" data-title="Sticky List &amp; Commit-Advance (SEL / EDIT in List)" data-ctrl="Spine · SEL / EDIT" data-tags="sticky list modal no timeout sel open close edit set next bar advance">
+              <td><kbd>SEL</kbd> / <kbd>EDIT</kbd></td><td>Sticky &amp; Next</td>
+              <td>Tap <kbd>SEL</kbd> to open SUGGEST sticky (no auto-hide); tap <kbd>SEL</kbd> again to close. While a chord list is open, tap <kbd>EDIT</kbd> to commit the highlighted chord and advance to the next bar.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- CHORD SCULPTOR -->
+      <section id="edit" data-rail="Chord Sculptor" data-part="Part II · Voicing">
+        <h2>Chord Sculptor (<kbd>EDIT</kbd>)</h2>
+        <p>Tap <kbd>EDIT</kbd> on Track 1 to sculpt the focused bar directly above a live 1-octave keyboard. All four knobs open the same live list modal as the Spine knobs, stepping one value per detent.</p>
+
+        <table>
+          <thead><tr><th>Control</th><th>Parameter</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr id="edit-k1" data-search data-cat="edit" data-title="EDIT KNOB 1 — ROOT (C..B, HOLD ==, REST -)" data-ctrl="EDIT · KNOB 1" data-tags="k1 root note pitch class hold == tie rest - empty clear bar list modal">
+              <td><kbd>KNOB 1</kbd></td><td>ROOT</td>
+              <td><code>C</code> through <code>B</code>, plus <code>== HOLD</code> (sustain previous bar) and <code>- REST</code> (clear the bar while preserving quality and extension if you turn back onto a root).</td>
+            </tr>
+            <tr id="edit-k2" data-search data-cat="edit" data-title="EDIT KNOB 2 — QUAL (19 Chord Qualities)" data-ctrl="EDIT · KNOB 2" data-tags="k2 qual quality major minor dominant 7 m7 maj7 delta7 sus4 dim aug sus2 5 power 6 m6 m7b5 dim7 mmaj7 7sus4 aug7 7b5 list modal">
+              <td><kbd>KNOB 2</kbd></td><td>QUAL</td>
+              <td>All 19 chord qualities (Major, Minor, 7, m7, Δ7, sus4, dim, aug, sus2, 5, 6, m6, m7♭5, dim7, mΔ7, 7sus4, aug7, augΔ7, 7♭5) with symbol, full name, and family colour.</td>
+            </tr>
+            <tr id="edit-k3" data-search data-cat="edit" data-title="EDIT KNOB 3 — EXT (16 Extensions &amp; Tensions)" data-ctrl="EDIT · KNOB 3" data-tags="k3 ext extension tension none 9 b9 #9 11 #11 13 b13 compound jazz list modal">
+              <td><kbd>KNOB 3</kbd></td><td>EXT</td>
+              <td>16 upper tensions: <code>NONE</code>, <code>9</code>, <code>♭9</code>, <code>#9</code>, <code>11</code>, <code>#11</code>, <code>13</code>, <code>♭13</code>, and two-tone pairings such as <code>9,13</code>, <code>9,#11</code>, and <code>♭9,13</code>.</td>
+            </tr>
+            <tr id="edit-k4" data-search data-cat="edit" data-title="EDIT KNOB 4 — INV (Inversions &amp; Slash Bass)" data-ctrl="EDIT · KNOB 4" data-tags="k4 inv inversion root 1st 2nd 3rd slash bass voicing list modal">
+              <td><kbd>KNOB 4</kbd></td><td>INV</td>
+              <td><code>ROOT</code>, <code>1ST</code>, <code>2ND</code>, or <code>3RD</code> inversion, spelled with the resulting slash-bass note (for example, <code>1ST/E</code> on C major).</td>
+            </tr>
+            <tr id="edit-keys" data-search data-cat="edit" data-title="EDIT Keys, Mini Piano &amp; Double-Tap SLOOP EDIT" data-ctrl="EDIT · KEYS / SEL / 2× EDIT" data-tags="keys root mini piano double tap sloop edit sound engine exit dismiss">
+              <td><kbd>KEYS</kbd> / <kbd>2× EDIT</kbd></td><td>Shortcuts</td>
+              <td>Tap any of the 27 keys to set the bar's root directly. Tap <kbd>SEL</kbd> to dismiss a list and stay in EDIT; tap <kbd>EDIT</kbd> to return to the Spine; <strong>double-tap <kbd>EDIT</kbd></strong> within 400 ms to open SLOOP's synth sound pages.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- TIMING & RHYTHM -->
+      <section id="seq" data-rail="Timing, Rhythm & Ties" data-part="Part III · Time">
+        <h2>Timing, Rhythm &amp; Ties (<kbd>SEQ</kbd>)</h2>
+        <p>Each of the 16 Spine bars maps onto 4 beats of Track 1's 64-step sequencer (<code>16 × 4 = 64</code>). Tap <kbd>SEQ</kbd> on Track 1 to open Canon's Timing &amp; Rhythm view; double-tap <kbd>SEQ</kbd> within 400 ms to reach SLOOP's native SEQ pages.</p>
+
+        <figure class="notation">
+          <div class="figure-head">
+            <span class="figure-label">Figure 3.1</span>
+            <span class="figure-title">Canon SEQ Timing View &amp; Four-Beat Groove Matrix</span>
+            <span class="figure-subtitle">Per-bar play/hold/rest state, beat hits, loop length, and spine rate</span>
+          </div>
+          <div class="lcd-stage">
+            <div class="lcd-bezel">
+              <div class="lcd" aria-label="Canon SEQ Timing screen diagram">
+                <div class="lcd-hdr">
+                  <div><span class="lcd-ch">C</span><span class="lcd-rn">I</span></div>
+                  <span class="lcd-badge seq">SEQ</span>
+                </div>
+                <div class="lcd-sub">EP2 WARM TINES</div>
+                <div class="lcd-grid" style="grid-template-columns:repeat(2,1fr)">
+                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">1 BAR</span>PLAY</div>
+                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">2 RHYTHM</span><span style="color:#f5c451">HALF</span></div>
+                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">3 LOOP</span>4 BAR</div>
+                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">4 RATE</span>1 BAR</div>
+                </div>
+                <div class="lcd-beats">
+                  <div class="beat hit">1 HIT</div>
+                  <div class="beat tie">2 ==</div>
+                  <div class="beat hit">3 HIT</div>
+                  <div class="beat tie">4 ==</div>
+                </div>
+                <div class="lcd-foot"><span>TURN:BAR SEQ:EXIT REC:CAP</span></div>
+              </div>
+            </div>
+            <div class="lcd-notes">
+              <p><strong>Beat strip:</strong> Shows beats 1 through 4 for the focused bar (<code>HIT</code>, <code>==</code> tie, or <code>.</code> rest) with a live playhead highlight while playing.</p>
+              <p><strong>Overview bar:</strong> Underneath sits a 16-bar mini strip showing filled bars, holds, rests, and the active loop bracket.</p>
+            </div>
+          </div>
+
+          <div class="pat-matrix" id="seq-patterns" data-search data-cat="seq" data-title="All 8 Per-Bar Rhythm Patterns" data-ctrl="SEQ · KNOB 2" data-tags="whole half 4/4 2&4 1--4 1-34 12-4 stab backbeat chop push anticipation">
+            <div class="pat"><b>WHOLE</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="t"></i><i class="t"></i><i class="t"></i></div><span>Full-bar sustain</span></div>
+            <div class="pat"><b>HALF</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="t"></i><i class="h"></i><i class="t"></i></div><span>Beats 1 &amp; 3</span></div>
+            <div class="pat"><b>4/4</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="h"></i><i class="h"></i><i class="h"></i></div><span>Every beat</span></div>
+            <div class="pat"><b>2&amp;4</b><div class="pat-vis" aria-hidden="true"><i></i><i class="h"></i><i></i><i class="h"></i></div><span>Backbeat chops</span></div>
+            <div class="pat"><b>1--4</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="t"></i><i class="t"></i><i class="h"></i></div><span>3 beats + push</span></div>
+            <div class="pat"><b>1-34</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="t"></i><i class="h"></i><i class="h"></i></div><span>Half + 3 &amp; 4</span></div>
+            <div class="pat"><b>12-4</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i class="h"></i><i class="t"></i><i class="h"></i></div><span>1, 2 held, 4</span></div>
+            <div class="pat"><b>STAB</b><div class="pat-vis" aria-hidden="true"><i class="h"></i><i></i><i></i><i></i></div><span>Beat 1 stab</span></div>
+          </div>
+          <figcaption>Solid rust bars trigger a chord attack; tinted bars sustain via tie; pale bars rest.</figcaption>
+        </figure>
+
+        <table>
+          <thead><tr><th>Control</th><th>Parameter</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr id="seq-k1" data-search data-cat="seq" data-title="SEQ KNOB 1 — BAR (PLAY / HOLD == / REST -)" data-ctrl="SEQ · KNOB 1" data-tags="k1 bar play hold == tie sustain across barline rest - silence empty list modal">
+              <td><kbd>KNOB 1</kbd></td><td>BAR</td>
+              <td>Switch the focused bar between <code>PLAY</code>, <code>HOLD ==</code> (ties smoothly across the barline), and <code>REST -</code>.</td>
+            </tr>
+            <tr id="seq-k2" data-search data-cat="seq" data-title="SEQ KNOB 2 — RHYTHM (8 Four-Beat Patterns)" data-ctrl="SEQ · KNOB 2" data-tags="k2 rhythm pattern whole half 4/4 2&4 1--4 1-34 12-4 stab beats hits ties list modal">
+              <td><kbd>KNOB 2</kbd></td><td>RHYTHM</td>
+              <td>Choose one of the 8 four-beat patterns above for the focused bar.</td>
+            </tr>
+            <tr id="seq-k3" data-search data-cat="seq" data-title="SEQ KNOB 3 — LOOP (AUTO or 1–16 Bars)" data-ctrl="SEQ · KNOB 3" data-tags="k3 loop length bars auto 1 2 3 4 6 8 12 16 list modal">
+              <td><kbd>KNOB 3</kbd></td><td>LOOP</td>
+              <td><code>AUTO</code> (snaps to 4, 8, 12, or 16 bars covering your last chord) or an explicit loop from <code>1 BAR</code> to <code>16 BARS</code>.</td>
+            </tr>
+            <tr id="seq-k4" data-search data-cat="seq" data-title="SEQ KNOB 4 — RATE (1/2 BAR, 1 BAR, 2 BAR)" data-ctrl="SEQ · KNOB 4" data-tags="k4 rate speed division half bar 1/2 1 bar 2 bar chord change speed list modal">
+              <td><kbd>KNOB 4</kbd></td><td>RATE</td>
+              <td>Scale the entire Spine's chord rate: <code>1/2 BAR</code> (two chords per bar), <code>1 BAR</code> (default), or <code>2 BAR</code> per cell.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- RECORD PROGRESSION -->
+      <section id="rec" data-rail="Recording a Progression" data-part="Part III · Time">
+        <h2>Recording a Progression (<kbd>REC</kbd>)</h2>
+        <p>Tap <kbd>REC</kbd> on Track 1 to replace the Spine by playing chords on the keyboard. Your existing progression stays untouched until you play your first chord; tap <kbd>REC</kbd> again to cancel safely.</p>
+        <table>
+          <thead><tr><th>Mode</th><th>How to Start</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr id="rec-step" data-search data-cat="rec" data-title="Step-Record Chord Progression (Stopped + REC)" data-ctrl="Track 1 · REC (Stopped)" data-tags="rec record capture replace progression step bar by bar keys stopped play">
+              <td>Step Replace</td><td>Stopped + <kbd>REC</kbd></td>
+              <td>Your first chord clears bars 1–16 and writes Bar 1; each chord fills the next bar (1 → 2 → 3 → …). Press <kbd>REC</kbd> or <kbd>PLAY</kbd> to finish and hear your loop.</td>
+            </tr>
+            <tr id="rec-live" data-search data-cat="rec" data-title="Live-Record Chord Progression with Auto-HOLD (Playing + REC)" data-ctrl="Track 1 · PLAY + REC" data-tags="rec live record playing sync barline hold == sustain across bars replace">
+              <td>Live Replace</td><td><kbd>PLAY</kbd> + <kbd>REC</kbd></td>
+              <td>Every chord you play lands on the active bar in real time. <strong>Holding a key across a barline automatically writes <code>== HOLD</code></strong> on the next bar.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- KEYS & CANON MODES -->
+      <section id="keys" data-rail="Keys & CANON Modes" data-part="Part IV · Performance">
+        <h2>Keys &amp; <kbd>CANON</kbd> Chord Modes</h2>
+        <table>
+          <thead><tr><th>Control</th><th>Mode</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr id="keys-now" data-search data-cat="spine" data-title="Now Playing Screen &amp; Hold Key + EDIT Stamp" data-ctrl="Spine · KEYS (+ EDIT)" data-tags="keys audition now playing piano intervals roman numeral stamp hold edit set bar">
+              <td><kbd>KEYS</kbd> + <kbd>EDIT</kbd></td><td>Now Playing</td>
+              <td>On Track 1's Spine, every key auditions Canon's top chord for that root (varying colour tones on repeat) and shows its name, numeral, intervals, and 2-octave keyboard. Hold a key and tap <kbd>EDIT</kbd> to stamp it into the focused bar and advance.</td>
+            </tr>
+            <tr id="keys-canon" data-search data-cat="layers" data-title="CANON &amp; CANON TOP Chord Modes (Any Synth Track)" data-ctrl="SEL Held · KNOB 1" data-tags="canon canon top cn top chord mode root top melody note voice lead sel page stripes">
+              <td><kbd>SEL</kbd> + <kbd>KNOB 1</kbd></td><td>CANON / TOP</td>
+              <td>On Tracks 1–3, adds <code>CANON</code> (key = root) and <code>CANON TOP</code> (key = melody note on top). Open the <kbd>SEL</kbd> page to see every key labelled and striped <span class="fam s">S</span> / <span class="fam c">C</span> / <span class="fam b">B</span>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- HELD LAYERS -->
+      <section id="layers" data-rail="Held-Button Layers" data-part="Part IV · Performance">
+        <h2>Held-Button Live Layers</h2>
+        <p>Hold any layer button for immediate performance control. <strong>Lock any layer hands-free</strong> by holding the layer button and tapping <kbd>HOME</kbd> (tap any button except PLAY, REC, or OCT to unlock).</p>
+        <table>
+          <thead><tr><th>Hold</th><th>Knobs 1–4</th><th>Keys &amp; Extras</th></tr></thead>
+          <tbody>
+            <tr id="ly-fx" data-search data-cat="layers" data-title="FX Held — Punch-in FX Layer" data-ctrl="Hold FX · K1–K4 / SELECT / Keys / OCT" data-tags="punch in fx freeze a#4 filter dust duck track filter fade throw rev echo lock">
+              <td><kbd>FX</kbd></td><td>K1 Master Filter · K2 Dust · K3 Duck · K4 Track Filter</td><td>16 white + 11 black punch FX (<code>A#4</code> FREEZE); <kbd>SELECT</kbd> Fade (0–15); <kbd>OCT−/+</kbd> Rev/Echo Throw.</td>
+            </tr>
+            <tr id="ly-edit" data-search data-cat="layers" data-title="EDIT Held — Pattern Transform, Erase &amp; Undo" data-ctrl="Hold EDIT · K1–K3 / OCT / Keys" data-tags="rotate length double half transpose undo redo erase drum sound">
+              <td><kbd>EDIT</kbd></td><td>K1 Rotate · K2 Length ×2/Half · K3 Transpose</td><td><kbd>OCT−/+</kbd> Undo / Redo; keys erase a drum sound (stopped: all steps; playing: while held).</td>
+            </tr>
+            <tr id="ly-arp" data-search data-cat="layers" data-title="ARP Held — Drum Roll Layer" data-ctrl="Hold ARP · K1 / Keys" data-tags="roll rate drum roll stutter hold keys">
+              <td><kbd>ARP</kbd></td><td>K1 Roll Rate (0–4)</td><td>Hold any drum key to roll at the selected rate.</td>
+            </tr>
+            <tr id="ly-seq" data-search data-cat="layers" data-title="SEQ Held — 16-Step Sequencer &amp; Step-Held Edits" data-ctrl="Hold SEQ · K1–K4 / Keys" data-tags="steps pen note drum lane division sdiv swing length ratchet nudge micro timing level">
+              <td><kbd>SEQ</kbd></td><td>K1 Pen/Lane · K2 Div · K3 Swing · K4 Length</td><td>16 white keys toggle steps. Hold a step key + K1–K4: Sound/Note, Level, Ratchet, Nudge.</td>
+            </tr>
+            <tr id="ly-sel" data-search data-cat="layers" data-title="SEL Held — Key, Scale, Chord Mode &amp; Quantize" data-ctrl="Hold SEL · K1–K4 / White Keys" data-tags="chord mode canon canon top scale root quantize snap white transpose">
+              <td><kbd>SEL</kbd></td><td>K1 Chord · K2 Scale · K3 Quant · K4 Transpose</td><td>White keys set the song's root note (root key lights up).</td>
+            </tr>
+            <tr id="ly-glo" data-search data-cat="layers" data-title="GLO Held — 4-Track Mixer, Mute, Solo, Fill &amp; MIDI Learn" data-ctrl="Hold GLO · K1–K4 / Keys" data-tags="mixer level volume mute solo fill next bar tap tempo midi learn f#3">
+              <td><kbd>GLO</kbd></td><td>K1–K4 Track 1–4 Levels (K4 = Drums)</td><td>Mute 1–4, Solo 1–4, Fill, Fill Next Bar, Tap Tempo; <code>GLO + F#3</code> toggles MIDI Learn.</td>
+            </tr>
+            <tr id="ly-save" data-search data-cat="layers" data-title="SAVE Held — Song Sections A–D &amp; Chain" data-ctrl="Hold SAVE · Keys" data-tags="sections a b c d chain store song rec arrange">
+              <td><kbd>SAVE</kbd></td><td>—</td><td>Switch sections A–D on next bar, tap 2+ sections to chain, store, or toggle loop/song.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- EVERY SLOOP PAGE -->
+      <section id="pages" data-rail="Every SLOOP Page" data-part="Part V · Reference">
+        <h2>Every SLOOP Page &amp; Knob</h2>
+        <p>Tap any family button and turn <kbd>SELECT</kbd> to step through its pages. On Track 1, double-tap <kbd>EDIT</kbd> or <kbd>SEQ</kbd> within 400 ms to reach SLOOP's native pages.</p>
+
+        <details class="fam-ref" open>
+          <summary>EDIT Family <em>Engine parameters, analog filter, and voice</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-edit1" data-search data-cat="sloop" data-title="EDIT 1 &amp; EDIT 2 — Synth Engine Parameters" data-ctrl="EDIT (2× on T1) · K1–K4" data-tags="engine synth parameters fm analog wave sample grain fm6 e0 e1 e2 e3 e4 e5 e6 e7">
+                <td>EDIT 1 / 2</td><td>Param 1 / 5</td><td>Param 2 / 6</td><td>Param 3 / 7</td><td>Param 4 / 8</td>
+              </tr>
+              <tr id="pg-edit-flt" data-search data-cat="sloop" data-title="EDIT &gt; FILTER — Analog Engine Filter" data-ctrl="EDIT &gt; FILTER · K1–K4" data-tags="analog filter type cutoff resonance keytrack">
+                <td>FILTER (Analog)</td><td>Type</td><td>Cutoff</td><td>Resonance</td><td>Keytrack</td>
+              </tr>
+              <tr id="pg-voice" data-search data-cat="sloop" data-title="EDIT &gt; VOICE &amp; VOICE 2 — Polyphony, Glide, Pan &amp; Mute" data-ctrl="EDIT &gt; VOICE · K1–K4" data-tags="voice poly mono leg uni glide mode priority alloc rot reuse detune pan mute">
+                <td>VOICE / 2</td><td>Voice / Alloc</td><td>Glide / Detune</td><td>Mode / Pan</td><td>Prio / Mute</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fam-ref">
+          <summary>ENV &amp; LFO Families <em>ADSR envelopes and modulation routing</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-env" data-search data-cat="sloop" data-title="ENV &amp; ENV DEST — ADSR Envelope &amp; Destinations" data-ctrl="ENV · K1–K4" data-tags="env envelope adsr attack decay sustain release filter pitch shape sync">
+                <td>ENV / DEST</td><td>Atk / → Filt</td><td>Dec / → Pit</td><td>Sus / → Shp</td><td>Rel / Sync</td>
+              </tr>
+              <tr id="pg-lfo" data-search data-cat="sloop" data-title="LFO, LFO 2 &amp; LFO DEST — Modulation Oscillator" data-ctrl="LFO · K1–K4" data-tags="lfo rate wave phase fade sync retrig polarity pitch filter shape amp">
+                <td>LFO / 2 / DEST</td><td>Rate/Sync/Pit</td><td>Wave/Trig/Flt</td><td>Phs/Pol/Shp</td><td>Fade / — / Amp</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fam-ref">
+          <summary>FX Family <em>Sends, track filter, slicer, insert, and global delay/reverb</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-fx" data-search data-cat="sloop" data-title="FX — Track Distortion &amp; Effect Sends" data-ctrl="FX · K1–K4" data-tags="fx dist distortion chorus delay reverb send">
+                <td>FX (Sends)</td><td>Distortion</td><td>Chorus</td><td>Delay</td><td>Reverb</td>
+              </tr>
+              <tr id="pg-fx-flt" data-search data-cat="sloop" data-title="FX &gt; FILTER — Per-Track DJ Filter (Synths &amp; Drums)" data-ctrl="FX &gt; FILTER · K1" data-tags="track filter dj lowpass highpass drum filter">
+                <td>FILTER</td><td>Track Filter</td><td>—</td><td>—</td><td>—</td>
+              </tr>
+              <tr id="pg-slicer" data-search data-cat="sloop" data-title="FX &gt; SLICER — Rhythmic Gate Slicer" data-ctrl="FX &gt; SLICER · K1–K4" data-tags="slicer gate pattern rate depth trance chop">
+                <td>SLICER</td><td>Mode</td><td>Pattern</td><td>Rate</td><td>Depth</td>
+              </tr>
+              <tr id="pg-insert" data-search data-cat="sloop" data-title="FX &gt; INSERT &amp; INSERT 2 — Track Insert Effect" data-ctrl="FX &gt; INSERT · K1–K4" data-tags="insert effect type param mix dry wet drums">
+                <td>INSERT / 2</td><td>Type / Mix</td><td>Param A</td><td>Param B</td><td>Param C</td>
+              </tr>
+              <tr id="pg-dly-rev" data-search data-cat="sloop" data-title="FX &gt; DLY &amp; REV/CHO — Global Delay, Reverb &amp; Chorus" data-ctrl="FX &gt; DLY / REV · K1–K4" data-tags="global delay time feedback color mix reverb size damp chorus rate depth">
+                <td>DLY / REV-CHO</td><td>Time / Size</td><td>Fdbk / Damp</td><td>Color / Rate</td><td>Mix / Depth</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fam-ref">
+          <summary>SEL &amp; ARP Families <em>Scale, chords, strum, voice leading, and arpeggiator</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-sel" data-search data-cat="sloop" data-title="SEL &amp; SEL 2 — Scale, Chord Mode, Strum &amp; Voice Lead" data-ctrl="SEL (Tracks 2–3) · K1–K4" data-tags="sel root scale quantize chord canon canon top transpose strum voice lead vlead">
+                <td>SEL / 2</td><td>Root / Trans</td><td>Scale / Strum</td><td>Quant / VLead</td><td>Chord (CN TOP)</td>
+              </tr>
+              <tr id="pg-arp" data-search data-cat="sloop" data-title="ARP &amp; ARP 2 — Arpeggiator (Syncs with Canon Chords)" data-ctrl="ARP · K1–K4" data-tags="arp arpeggiator mode rate octave gate swing probability hold latch order note play">
+                <td>ARP / 2</td><td>Mode / Swing</td><td>Rate / Prob</td><td>Oct / Hold</td><td>Gate / Order</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fam-ref">
+          <summary>SEQ, NOTES, DRUMS &amp; SONG <em>Piano roll, pattern, 16-lane drums, and arranger</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-notes" data-search data-cat="sloop" data-title="SEQ &gt; NOTES — Piano Roll &amp; Note Sheet" data-ctrl="SEQ (2× on T1) · K1–K4 / PRESETS / OCT+" data-tags="notes piano roll pitch length tie force ghost accent zoom slide nudge fill move copy delete">
+                <td>NOTES</td><td>Walk Notes</td><td>Pitch</td><td>Length (TIEs)</td><td>Force (Ghost–Acc)</td>
+              </tr>
+              <tr id="pg-pattern" data-search data-cat="sloop" data-title="SEQ &gt; PATTERN — Track Length, Division, Swing &amp; Gate" data-ctrl="SEQ &gt; PATTERN · K1–K4" data-tags="pattern length division sdiv swing gate">
+                <td>PATTERN</td><td>Length (1–64)</td><td>Div (1/4–2BAR)</td><td>Swing</td><td>Gate</td>
+              </tr>
+              <tr id="pg-drums" data-search data-cat="sloop" data-title="DRUMS — Grid, Kit &amp; Per-Lane Sound (Track 4)" data-ctrl="Track 4 · SEQ / EDIT / OCT+" data-tags="drums grid kit sound 16 lanes ratchet move copy delete tune decay ghost hard">
+                <td>DRUMS (T4)</td><td colspan="4">SEQ/EDIT cycles GRID → KIT → SOUND; hold OCT+ for hit sheet (RATCHET, MOVE, COPY, DELETE).</td>
+              </tr>
+              <tr id="pg-song" data-search data-cat="sloop" data-title="SONG — Arrangement &amp; Section Chain" data-ctrl="SEQ &gt; SONG / SAVE" data-tags="song arrangement chain sections a b c d">
+                <td>SONG</td><td colspan="4">Arrange section chains A–D; REC stores a section directly on the Song page.</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fam-ref">
+          <summary>GLO &amp; SAVE Families <em>Tempo, master, MIDI channels, texture, presets, and tools</em></summary>
+          <table class="ref-table">
+            <thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead>
+            <tbody>
+              <tr id="pg-global" data-search data-cat="sloop" data-title="GLO &gt; GLOBAL &amp; MASTER — BPM, Click, Dust, Duck &amp; Filter" data-ctrl="GLO · K1–K4" data-tags="global bpm tempo swing click metronome tune master dust duck filter roll">
+                <td>GLOBAL / MST</td><td>BPM / Dust</td><td>Swing / Duck</td><td>Click / Filter</td><td>Tune / Roll</td>
+              </tr>
+              <tr id="pg-midi" data-search data-cat="sloop" data-title="GLO &gt; SYSTEM, DRUMS, MIDI 1–3 — Channels, Sync &amp; Clock Out" data-ctrl="GLO &gt; MIDI · K1–K4" data-tags="system midi out sync route info ch1 ch2 ch3 ch4 drums pitch bend fx ch drum map gm remote clock out">
+                <td>SYS / MIDI 1–3</td><td>Out / Ch1 / FX</td><td>Sync/Ch2/Map</td><td>In/Ch3/RmCh</td><td>Info/Ch4/ClkOut</td>
+              </tr>
+              <tr id="pg-texture" data-search data-cat="sloop" data-title="GLO &gt; TEXTURE &amp; TEXTURE 2 — Vinyl / Noise Bed" data-ctrl="GLO &gt; TEXTURE · K1–K4" data-tags="texture vinyl crackle noise bed level tone move rate when duck">
+                <td>TEXTURE / 2</td><td>Source / Rate</td><td>Level / When</td><td>Tone / Duck</td><td>Move / —</td>
+              </tr>
+              <tr id="pg-save" data-search data-cat="sloop" data-title="SAVE &gt; PRESETS, USER, SECTION &amp; TOOLS" data-ctrl="SAVE · K1–K4" data-tags="presets favourites user slot load erase save section project clear seq init sound new project">
+                <td>SAVE (4 pgs)</td><td>Slot / ClrSeq</td><td>Load / 2×Erase</td><td>Erase / Load</td><td>Fav / Save / New</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+      </section>
+
+      <!-- GLOBAL HARDWARE -->
+      <section id="hardware" data-rail="Global Hardware" data-part="Part V · Reference">
+        <h2>Global Hardware Controls</h2>
+        <table>
+          <thead><tr><th>Control</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr id="hw-algo" data-search data-cat="hw" data-title="ALGORITHM Encoder — Switch Active Track (1–4)" data-ctrl="ALGORITHM" data-tags="algorithm track select switch t1 t2 t3 t4 chord drums">
+              <td><kbd>ALGORITHM</kbd></td><td>Switches between Track 1 (Canon CHORD), Track 2 (Synth), Track 3 (Synth), and Track 4 (Drums) from any screen.</td>
+            </tr>
+            <tr id="hw-presets" data-search data-cat="hw" data-title="PRESETS Encoder — Browse Sounds / Zoom NOTES" data-ctrl="PRESETS" data-tags="presets browse engine sound kit zoom notes">
+              <td><kbd>PRESETS</kbd></td><td>Browses every engine and user preset (or drum kit on Track 4) from HOME, TRACKS, or PRESETS. On SEQ &gt; NOTES, zooms 8–64 steps.</td>
+            </tr>
+            <tr id="hw-home" data-search data-cat="hw" data-title="HOME Button — Home, Visualiser &amp; System Menu" data-ctrl="HOME (Tap / Hold)" data-tags="home tracks visualiser menu knob accel settings">
+              <td><kbd>HOME</kbd></td><td>Tap to return to HOME. Tap again on HOME for the Visualiser (<kbd>SELECT</kbd> picks style). Hold <kbd>HOME</kbd> to open the System Menu.</td>
+            </tr>
+            <tr id="hw-oct" data-search data-cat="hw" data-title="OCT− / OCT+ &amp; Transport (PLAY / REC)" data-ctrl="OCT− / OCT+ / PLAY / REC" data-tags="octave reset play stop rec clear track tempo select">
+              <td><kbd>OCT</kbd> / <kbd>PLAY</kbd> / <kbd>REC</kbd></td><td><kbd>OCT−</kbd>/<kbd>OCT+</kbd> shifts octave ±3 (both resets to 0). <kbd>PLAY</kbd> starts or stops. <kbd>REC</kbd> captures chords on Track 1 or records live on Tracks 2–4 (hold 1.5 s clears track). <kbd>SELECT</kbd> adjusts BPM whenever a page has no sub-pages.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </article>
+
+    <footer>
+      Canon SLOOP is an unofficial fork of SLOOP 2.8.5 for the M-VAVE FM-1.
+      <a href="#install" data-jump="install">Install Firmware</a> ·
+      <a href="https://github.com/dpshde/sloop-fm1" target="_blank" rel="noopener">Source on GitHub</a>
+    </footer>
+  </main>
+</div>
+
+<!-- FULL-WINDOW COMMAND BAR SEARCH (Sound & Symbol pattern) -->
+<div id="command" class="command" hidden role="dialog" aria-modal="true" aria-label="Search handbook">
+  <button id="cmd-scrim" class="command-scrim" type="button" aria-label="Close search"></button>
+  <div class="command-bar">
+    <div class="command-fields">
+      <input id="q" class="command-input" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search any screen, knob, or action…">
+    </div>
+    <div class="cmd-tabs" role="tablist" aria-label="Filter results">
+      <button class="cmd-tab active" type="button" data-cat="all">All</button>
+      <button class="cmd-tab" type="button" data-cat="spine">Spine</button>
+      <button class="cmd-tab" type="button" data-cat="edit">EDIT</button>
+      <button class="cmd-tab" type="button" data-cat="seq">SEQ</button>
+      <button class="cmd-tab" type="button" data-cat="rec">REC</button>
+      <button class="cmd-tab" type="button" data-cat="layers">Layers</button>
+      <button class="cmd-tab" type="button" data-cat="sloop">SLOOP</button>
+      <button class="cmd-tab" type="button" data-cat="hw">Hardware</button>
+    </div>
+    <div id="q-meta" class="cmd-meta"></div>
+    <div id="q-results" class="page-hits"></div>
+  </div>
+</div>
+
+<!-- CONTENTS DRAWER -->
+<div id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-label="Table of contents">
+  <button id="drawer-scrim" class="drawer-scrim" type="button" aria-label="Close contents"></button>
+  <nav class="drawer-panel">
+    <div class="drawer-head">
+      <strong>Canon SLOOP</strong>
+      <button id="close-drawer" class="drawer-close" type="button" aria-label="Close">×</button>
+    </div>
+    <ul class="drawer-list">
+      <li><button type="button" data-jump="install">Install Firmware <span>Part 0</span></button></li>
+      <li><button type="button" data-jump="quickstart">First Sixty Seconds <span>Part I</span></button></li>
+      <li><button type="button" data-jump="spine">The Harmonic Spine <span>Part I</span></button></li>
+      <li><button type="button" data-jump="knobs">The Four Spine Knobs <span>Part I</span></button></li>
+      <li><button type="button" data-jump="edit">Chord Sculptor (EDIT) <span>Part II</span></button></li>
+      <li><button type="button" data-jump="seq">Timing, Rhythm &amp; Ties (SEQ) <span>Part III</span></button></li>
+      <li><button type="button" data-jump="rec">Recording a Progression (REC) <span>Part III</span></button></li>
+      <li><button type="button" data-jump="keys">Keys &amp; CANON Modes <span>Part IV</span></button></li>
+      <li><button type="button" data-jump="layers">Held-Button Live Layers <span>Part IV</span></button></li>
+      <li><button type="button" data-jump="pages">Every SLOOP Page &amp; Knob <span>Part V</span></button></li>
+      <li><button type="button" data-jump="hardware">Global Hardware Controls <span>Part V</span></button></li>
+    </ul>
+  </nav>
+</div>
+
+<script src="./guide-search.js" defer></script>
+<script src="./guide-install.js" defer></script>
+</body>
+</html>

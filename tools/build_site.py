@@ -34,8 +34,8 @@ THEME = ROOT / "docs/webapp/canon-site"           # canon.css, wordmark, icon, f
 ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
-FILES = {"index.html", "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css",
-         "canon-wordmark.png", "fonts", "canon_gap.bin"}     # canon_gap.bin: the Canon gap (CANON-GAP.md)
+FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "felucca.fwsc", "icon-192.png", "version.json",
+         "404.html", "_headers", "canon.css", "canon-wordmark.png", "fonts", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
 
 
 def die(msg):
@@ -79,7 +79,7 @@ CANON_HEAD = """  <h1>Canon SLOOP for the M-VAVE FM-1</h1>
     <div class="tile" style="--c: var(--color)"><b>3</b><span>suggestion decks: Safe, Color, Bold</span></div>
     <div class="tile" style="--c: var(--bold)"><b>arp</b><span>follows the chords, in sync</span></div>
   </div>
-  <p class="small">Canon SLOOP is an unofficial fork of SLOOP. Report problems at
+  <p class="small"><a href="./guide.html">Read the SLOOP + Canon walkthrough →</a> · Canon SLOOP is an unofficial fork of SLOOP. Report problems at
     <a href="https://github.com/dpshde/sloop-fm1/issues" target="_blank" rel="noopener">github.com/dpshde/sloop-fm1</a>,
     not to the SLOOP or Felucca authors.</p>
 """
@@ -170,6 +170,9 @@ def stage(allow_dirty):
             die("the page's canon_gap.bin is missing or differs (rebuild: mise run build:fw)")
         shutil.copy2(gapf, SITE / "canon_gap.bin")
     shutil.copy2(ICON, SITE / "icon-192.png")
+    shutil.copy2(THEME / "guide.html", SITE / "guide.html")
+    shutil.copy2(THEME / "guide-search.js", SITE / "guide-search.js")
+    shutil.copy2(THEME / "guide-install.js", SITE / "guide-install.js")
     shutil.copy2(THEME / "canon.css", SITE / "canon.css")
     shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
     shutil.copytree(THEME / "fonts", SITE / "fonts")
@@ -180,7 +183,7 @@ def stage(allow_dirty):
     (SITE / "version.json").write_text(json.dumps(version, indent=1) + "\n")
     csp = "; ".join([
         "default-src 'none'",
-        "script-src " + " ".join(csp_hashes(html, "script")),
+        "script-src 'self' " + " ".join(csp_hashes(html, "script")),
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
         "font-src 'self'",
@@ -198,6 +201,12 @@ def stage(allow_dirty):
 /
   Cache-Control: no-cache
 /index.html
+  Cache-Control: no-cache
+/guide.html
+  Cache-Control: no-cache
+/guide-search.js
+  Cache-Control: no-cache
+/guide-install.js
   Cache-Control: no-cache
 /fonts/*
   Cache-Control: public, max-age=604800
