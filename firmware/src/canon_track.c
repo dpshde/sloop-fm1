@@ -150,7 +150,7 @@ static const ct_ext_t CT_EXT[] = {
     {CT_b "9,13", 13, 21}, {CT_b "9," CT_b "13", 13, 20}, {"#9," CT_b "13", 15, 20}, {CT_b "9,#9", 13, 15},
 };
 #define CT_EXT_COUNT ((uint32_t)(sizeof CT_EXT / sizeof CT_EXT[0]))
-#define CT_EXT_SINGLE 8u    /* CT_EXT[1..7]: one tone (what KNOB 3's shuffle and the generated suggestions add) */
+#define CT_EXT_SINGLE 8u    /* CT_EXT[1..7]: one tone (what KNOB 3's variations list and the generated suggestions add) */
 
 static const char *const CT_PCNAME[12] = {
     "C", "D" CT_b, "D", "E" CT_b, "E", "F", "G" CT_b, "G", "A" CT_b, "A", "B" CT_b, "B"
@@ -1192,10 +1192,13 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
             ct_list_step_all(s);
             ct_list_touch();
         } else if (k == 2u) {
-            /* KNOB 3: shuffle extensions / voicings keeping the same base chord */
+            /* KNOB 3: step through the base chord's variations in list order (each fitting chord, then its
+             * colour tones), clockwise down, anticlockwise up, wrapping; the focused bar's place in the list
+             * is where the step starts */
             uint8_t rr[4], qq[4];
             uint8_t cr[20], cq[20], ce[20];
             uint32_t rn = 0, cn = 0, i, e, pick;
+            int cur = -1;
             if (ct.bar[ct.focus].root == CT_NO_CHORD) {
                 ct.base_root = ct.key_root;
                 ct.base_kind = (ct.scale == CT_SCALE_MIN || ct.scale == CT_SCALE_DOR) ? 1u : 0u;
@@ -1228,15 +1231,13 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
                     if (ct.bar[ct.focus].root == rr[i] &&
                         ct.bar[ct.focus].quality == qq[i] &&
                         ct.bar[ct.focus].ext == (uint8_t)e)
-                        continue;
+                        cur = (int)cn;                /* (the bar's own chord: its place in the list) */
                     cr[cn] = rr[i]; cq[cn] = qq[i]; ce[cn] = (uint8_t)e;
                     cn++;
                 }
             }
             if (cn) {
-                ct.rng ^= fm1_ms + 0x9E3779B9u;
-                ct.rng ^= ct.rng << 13; ct.rng ^= ct.rng >> 17; ct.rng ^= ct.rng << 5;
-                pick = ct.rng % cn;
+                pick = (uint32_t)ct_wrap(cur, s, (int)cn);   /* (off the list, cur -1: the first or the last) */
                 ct.bar[ct.focus].root = cr[pick];
                 ct.bar[ct.focus].quality = cq[pick];
                 ct.bar[ct.focus].ext = ce[pick];

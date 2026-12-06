@@ -312,6 +312,44 @@ int main(int argc, char **argv)
         trk[0] = keep0;
         check(ok, "Canon CHORD track: EDIT the Sculptor, double EDIT SLOOP's EDIT pages, SEL the suggestions list");
     }
+    {   /* the Canon CHORD track, KNOB 3: the base chord's variations stepped in list order, not shuffled. Clockwise
+         * goes down the list and comes back round to the bar's own chord; anticlockwise retraces it exactly */
+        uint8_t was_sel = song.sel;
+        uint32_t ok = 1, i, n = 0;
+        static track_t keep0;
+        static ct_bar_t seq[24], keep_bar;
+        keep0 = trk[0];
+        ct_off = 0;
+        song.sel = 0;
+        go_home(); frames(30);
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0;
+        ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.focus = 0; ct.base_valid = 0;
+        keep_bar = ct.bar[0];
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = CT_EXT_NONE; ct.bar[0].inv = CT_INV_ROOT;
+        seq[0] = ct.bar[0];
+        for (i = 1; i < 24u; i++) {
+            encs[panel.enc[EN_K3]] = 1; frame();
+            seq[i] = ct.bar[0];
+            ok &= seq[i].root != seq[i - 1u].root || seq[i].quality != seq[i - 1u].quality || seq[i].ext != seq[i - 1u].ext;
+            if (!n && seq[i].root == seq[0].root && seq[i].quality == seq[0].quality && seq[i].ext == seq[0].ext)
+                n = i;                                /* (back round to the start: the list's length) */
+        }
+        ok &= n >= 2u && n <= 20u;
+        for (i = n + 1u; i < 24u; i++)                /* the same order every time round */
+            ok &= seq[i].root == seq[i - n].root && seq[i].quality == seq[i - n].quality && seq[i].ext == seq[i - n].ext;
+        ct.bar[0] = seq[0];
+        encs[panel.enc[EN_K3]] = 1; frame();
+        encs[panel.enc[EN_K3]] = -1; frame();
+        ok &= ct.bar[0].root == seq[0].root && ct.bar[0].quality == seq[0].quality && ct.bar[0].ext == seq[0].ext;
+        encs[panel.enc[EN_K3]] = -1; frame();
+        ok &= n && ct.bar[0].root == seq[n - 1u].root && ct.bar[0].quality == seq[n - 1u].quality && ct.bar[0].ext == seq[n - 1u].ext;
+        ct.bar[0] = keep_bar;
+        go_home(); frames(2);
+        song.sel = was_sel;
+        ct_off = 1;
+        trk[0] = keep0;
+        check(ok, "Canon CHORD track: KNOB 3 steps the variations in list order (down, round, and back up), no shuffle");
+    }
     {   /* The Canon CHORD track and the diatonic diminished chord. The model's six qualities have no dim, so a key held
          * on the 7th of a major key (2nd of minor, 6th of dorian, 3rd of mixolydian) sounded B major or Bm; now it is the
          * key's own diminished triad (or half-diminished 7th), in the key audition, the suggestions, the shuffle pool and
