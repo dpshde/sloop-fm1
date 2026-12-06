@@ -70,7 +70,13 @@ static int upload(uint32_t total)
     for (off = 0; off < total; off += 256u)
         bad += write_at(off, gap + off, total - off < 256u ? total - off : 256u) != 0u;
     r = reply(ED_CGAP_END, 0, 0);
-    return !bad && r && r[0] == CGAP_OK && r[1] == 1u;
+    return !bad && r && r[0] == CGAP_OK && r[1] == 0u;   /* (END checks it, never opens it: power-on does) */
+}
+/* switching the FM-1 off and on: RAM state gone, the flash kept, the gap checked again (canon_gap_boot) */
+static void power_on(void)
+{
+    canon_gap_state = CGAP_UNCHECKED, canon_live = 0, canon_gap_trial = 0, fm1_ms = 0;
+    canon_gap_boot();
 }
 
 int main(void)
@@ -101,11 +107,44 @@ int main(void)
     check(write_at(0, gap, 256) == 4u, "WRITE before BEGIN: refused (4)");
 
     e0 = fl_erases, bad0 = fl_bad;
-    check(upload(total), "BEGIN, WRITE x36, END: the gap open (CGAP_OK, live)");
+    check(upload(total), "BEGIN, WRITE x36, END: the gap checked (CGAP_OK) and still closed");
     check(fl_erases - e0 == 4u && fl_bad == bad0, "BEGIN erased exactly the four gap sectors, nothing refused");
     check(!memcmp(nor + CGAP_OFF, gap, total), "the flash holds the gap as sent");
     check(nor[0x92FFFu] == before_lo && nor[0x97000u] == before_hi, "the app slot and the projects untouched");
-    check(canon_live && canon_trk_active() >= 0, "open: the CHORD track runs");
+    check(!canon_live, "END never opens the gap under a running session (the 2026-12-05 crash)");
+
+    /* the power-on trial (CANON-GAP.md "Safety"): TRIED at the first power-on, GOOD after 30 s of running */
+    power_on();
+    check(canon_gap_state == CGAP_OK && canon_live && canon_gap_trial, "first power-on: open, on trial");
+    check(nor[CGAP_OFF + CGAP_TRIED] == 0u && nor[CGAP_OFF + CGAP_GOOD] == 0xFFu, "TRIED written before any gap code runs");
+    check(canon_trk_active() >= 0, "open: the CHORD track runs");
+    while (fm1_ms < CGAP_GOOD_MS - 1000u)
+        ui_frame();
+    check(nor[CGAP_OFF + CGAP_GOOD] == 0xFFu, "29 s: not confirmed yet");
+    while (fm1_ms < CGAP_GOOD_MS + 1000u)
+        ui_frame();
+    check(nor[CGAP_OFF + CGAP_GOOD] == 0u && !canon_gap_trial, "30 s of UI frames with the gap live: confirmed (GOOD)");
+    check(!memcmp(nor + CGAP_OFF + CGAP_HDR, gap + CGAP_HDR, total - CGAP_HDR), "the trial marks touch only the header");
+    power_on();
+    check(canon_gap_state == CGAP_OK && canon_live && !canon_gap_trial, "confirmed: every later power-on opens it");
+
+    check(upload(total) && nor[CGAP_OFF + CGAP_TRIED] == 0xFFu, "a new upload erases the marks: a new trial");
+    power_on();
+    check(canon_live && canon_gap_trial, "power-on: on trial again");
+    power_on();                                                /* the gap crashed the FM-1 before 30 s (or it was
+                                                                * switched off): TRIED without GOOD */
+    check(canon_gap_state == CGAP_UNSAFE && !canon_live, "never confirmed: the next power-on stays upstream SLOOP");
+    r = reply(ED_CGAP_INFO, 0, 0);
+    check(r && r[0] == CGAP_UNSAFE && r[1] == 0, "INFO says unsafe, closed");
+    trk[0].p[P_CHORD] = CANON_ROOT;
+    {
+        uint8_t c[4];
+        uint32_t m = chord_key_notes(&trk[0], 60, 0, c, 0);
+        check(m >= 1u && m <= 4u, "unsafe: CANON plays the upstream shapes (no model call)");
+    }
+    check(upload(total), "uploaded again after an unsafe run: checked");
+    power_on();
+    check(canon_live && canon_gap_trial, "and on trial again");
 
     reply(ED_CGAP_BEGIN, 0, 0);
     check(write_at(0x80, gap, 16) == 1u, "WRITE misaligned: refused (1)");
@@ -139,11 +178,11 @@ int main(void)
             gap[AT[j]] ^= 1u;
         }
     }
-    check(upload(total), "uploaded again: open");
+    check(upload(total), "uploaded again: checked");
     ct_klive = 1, ct_aud_keys = 1;
     reply(ED_CGAP_BEGIN, 0, 0);
     check(!canon_live && !ct_klive && !ct_aud_keys, "BEGIN: closed, the CHORD track's live keys cleared (no stale chord)");
-    check(upload(total), "uploaded again: open");
+    check(upload(total), "uploaded again: checked");
     gap[CGAP_HDR + 100] ^= 1u;                                 /* one wrong bit in what was sent */
     reply(ED_CGAP_BEGIN, 0, 0);
     {

@@ -29,6 +29,7 @@
 #if FELUCCA_CANON_GAP
 static volatile uint8_t canon_live;
 static void canon_gap_boot(void);
+static void ct_gap_confirm(void);
 #else
 #define canon_live 1
 #endif

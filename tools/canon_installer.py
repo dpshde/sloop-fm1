@@ -29,7 +29,7 @@ async function canonGap(midi) {
     const gap = new Uint8Array(await r.arrayBuffer());
     const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", gap))].map((b) => b.toString(16).padStart(2, "0")).join("");
     if (h !== meta.gap_sha256) throw new Error("canon_gap.bin is damaged");
-    const said = { gapcheck: "Canon: checking", gaperase: "Canon: erasing", gapwrite: "Canon: writing", gapok: "Canon: already there", gapdone: "Done: SLOOP + Canon" };
+    const said = { gapcheck: "Canon: checking", gaperase: "Canon: erasing", gapwrite: "Canon: writing", gapok: "Canon: already there", gapdone: "Done: switch the FM-1 off and on to start Canon" };
     /* (after Install or a resumed install the FM-1 restarts: canonGapWrite polls for it, by handshake, up to 60 s,
      * so the step waits for the reboot itself; resume() is not given opts.product, which would also let it write
      * over another firmware's loader) */

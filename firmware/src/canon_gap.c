@@ -14,7 +14,7 @@
  *   97 CGAP_BEGIN             -> rc: closes the gap (canon_live 0), erases its four sectors
  *   98 CGAP_WRITE off, pack7  -> off (3 x 7 bit), rc: 1..256 bytes at gap offset off (256-aligned); rc 1 for a short
  *                                 command, a misaligned or out-of-range offset or more than 256 bytes, 4 before BEGIN
- *   99 CGAP_END               -> state, live: checks the gap again
+ *   99 CGAP_END               -> state, live: checks the gap again (never opens it: live stays 0 until power-on)
  * Nothing here touches flash outside 0x93000..0x96FFF (canon_flash.h's FL_RANGE_OK, felucca.c and the tests). The
  * boot check reads the header too: "CNGP", version 1, header size 64, load address 0x0208F040, then length and CRC. */
 enum { ED_CGAP_INFO = 96, ED_CGAP_BEGIN, ED_CGAP_WRITE, ED_CGAP_END };
@@ -22,7 +22,15 @@ enum { ED_CGAP_INFO = 96, ED_CGAP_BEGIN, ED_CGAP_WRITE, ED_CGAP_END };
 #define CGAP_SIZE 0x4000u
 #define CGAP_HDR  64u
 #define CGAP_LOAD ((uint32_t)FL_XIP(CGAP_OFF + CGAP_HDR))  /* where the gap's code is linked (canon_gap.ld) */
-enum { CGAP_UNCHECKED, CGAP_OK, CGAP_NO_FLASH, CGAP_NO_HEADER, CGAP_LENGTH, CGAP_CRC, CGAP_UNPATCHED, CGAP_OPEN };
+enum { CGAP_UNCHECKED, CGAP_OK, CGAP_NO_FLASH, CGAP_NO_HEADER, CGAP_LENGTH, CGAP_CRC, CGAP_UNPATCHED, CGAP_OPEN,
+       CGAP_UNSAFE };
+/* The power-on trial (CANON-GAP.md "Safety"): two bytes of the header's padding, 0xFF as uploaded, cleared by the app
+ * (1 -> 0: a page program, no erase). TRIED at the first power-on that opens this gap, GOOD after CGAP_GOOD_MS of it
+ * running. TRIED without GOOD at power-on: the last run never got there (the FM-1 crashed or was switched off
+ * first), so the gap stays closed (CGAP_UNSAFE) and the FM-1 is upstream SLOOP. A new upload (BEGIN) erases both. */
+#define CGAP_TRIED   62u
+#define CGAP_GOOD    63u
+#define CGAP_GOOD_MS 30000u
 
 /* "CNGP" "WANT", then the gap's length and CRC: build.py finds the marker in felucca.bin and writes the two words
  * after it (volatile: read from the flash, never folded) */
@@ -31,6 +39,10 @@ enum { CGAP_UNCHECKED, CGAP_OK, CGAP_NO_FLASH, CGAP_NO_HEADER, CGAP_LENGTH, CGAP
 #endif
 static CANON_GAP_WANT_CONST volatile uint32_t canon_gap_want[4] = {0x50474E43u, 0x544E4157u, 0xFFFFFFFFu, 0xFFFFFFFFu};
 static uint8_t canon_gap_state, canon_gap_open;
+#if FELUCCA_CANON_GAP
+static uint8_t canon_gap_trial;                           /* this run marked TRIED (at power-on), GOOD not yet written */
+static uint8_t canon_gap_zero;                            /* (in RAM: fl_write's source) */
+#endif
 
 #if FELUCCA_CANON_GAP
 static uint32_t cgap_rd32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -50,12 +62,40 @@ UI_SMALL static uint32_t canon_gap_verify(void)
         return CGAP_CRC;
     return CGAP_OK;
 }
+/* one header byte of the trial cleared (1 -> 0, one page program, no erase), the audio ISR held off as fl_write */
+__attribute__((noinline)) UI_SMALL static int cgap_mark(uint32_t at)
+{
+    uint32_t took, f = irq_save();
+    int rc = FL_FAR(fl_prog_ram)(CGAP_OFF + at, &canon_gap_zero, 1u, &took);
+    irq_restore(f);
+    return rc;
+}
 UI_SMALL static void canon_gap_boot(void)
 {
+    const uint8_t *p = (const uint8_t *)FL_XIP(CGAP_OFF);
+    uint32_t st;
     if (canon_gap_state != CGAP_UNCHECKED)
         return;
-    canon_gap_state = (uint8_t)canon_gap_verify();
-    canon_live = canon_gap_state == CGAP_OK;
+    st = canon_gap_verify();
+    if (st == CGAP_OK) {
+        if (p[CGAP_TRIED] == 0xFFu) {                     /* the first power-on with this gap: the trial starts */
+            canon_gap_trial = 1;
+            if (cgap_mark(CGAP_TRIED))
+                st = CGAP_UNSAFE;                         /* (TRIED not written: no trial, no gap) */
+        } else if (p[CGAP_GOOD] == 0xFFu)
+            st = CGAP_UNSAFE;                             /* tried before and never confirmed: stay upstream SLOOP */
+    }
+    canon_gap_state = (uint8_t)st;
+    canon_live = st == CGAP_OK;
+}
+/* (canon_track.c canon_trk_tick, every frame while live) the trial's end: the gap ran CGAP_GOOD_MS, it is kept. In the
+ * gap itself (ct_*, canon_gap.ld): a gap that cannot run never confirms itself, so the next power-on stays SLOOP */
+__attribute__((noinline)) static void ct_gap_confirm(void)
+{
+    if (canon_gap_trial && fm1_ms >= CGAP_GOOD_MS) {   /* (fm1_ms: since power-on, the trial's start) */
+        canon_gap_trial = 0;
+        (void)cgap_mark(CGAP_GOOD);
+    }
 }
 #endif
 
@@ -112,10 +152,11 @@ UI_SMALL static int ed_cgap_handle(uint32_t cmd, const uint8_t *a, uint32_t na)
     }
     case ED_CGAP_END:
         canon_gap_open = 0;
-        fl_inval(CGAP_OFF, CGAP_SIZE);                    /* (the XIP cache: the gap as written, not as it was) */
-        canon_gap_state = (uint8_t)canon_gap_verify();
-        canon_live = canon_gap_state == CGAP_OK;
-        ui.force = 1;
+        fm1_irq_off();                                    /* (the XIP cache: the gap as written, not as it was) with */
+        fl_inval(CGAP_OFF, CGAP_SIZE);                    /* the audio ISR held off, as editor.c ed_smp_inval: it must */
+        fm1_irq_on();                                     /* not fetch through the cache mid-flush (the 2026-12-05 crash) */
+        canon_gap_state = (uint8_t)canon_gap_verify();    /* checked only: the gap opens at the next power-on, through
+                                                           * canon_gap_boot's trial, never under a running session */
         ed_b(canon_gap_state);
         ed_b(canon_live);
         break;

@@ -1694,6 +1694,9 @@ UI_SMALL static void canon_trk_tick(void)
     if (canon_live) {
         ct_trk_tick();
         cn_sug_prewarm();                             /* (in the gap: the next key's answers, outside the audio ISR) */
+#if FELUCCA_CANON_GAP
+        ct_gap_confirm();                             /* (the power-on trial's end, canon_gap.c) */
+#endif
     }
 }
 UI_SMALL static int canon_trk_handle_input(uint32_t *pressed_io) { return canon_live ? ct_trk_handle_input(pressed_io) : 0; }

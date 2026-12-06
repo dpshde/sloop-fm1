@@ -272,7 +272,7 @@ def canon_gap(elf, img, syms):
         raise SystemExit("canon gap: canon_gap_want not found once in the image")
     img[at + 8:at + 16] = struct.pack("<II", len(code), crc)
     hdr = struct.pack("<4sHHIII", b"CNGP", 1, CGAP_HDR, load, len(code), crc)
-    hdr += b"SLOOP Canon gap, flash 0x93000; CANON-GAP.md"
+    hdr += b"SLOOP Canon gap; CANON-GAP.md"             # (bytes 62, 63: 0xFF, the trial, canon_gap.c)
     hdr += b"\xff" * (CGAP_HDR - len(hdr))
     (OUT / "canon_gap.bin").write_bytes(hdr + code)
     gap.unlink()

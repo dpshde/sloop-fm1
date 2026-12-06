@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fm1_sample_upload import Link, pack7  # noqa: E402
 
 INFO, BEGIN, WRITE, END = 96, 97, 98, 99
-STATE = ["not checked", "ok", "no flash", "no gap", "wrong length", "wrong CRC", "unpatched build", "open"]
+STATE = ["not checked", "ok", "no flash", "no gap", "wrong length", "wrong CRC", "unpatched build", "open",
+         "unsafe (tried, never confirmed: the last run crashed)"]
 
 
 def info(link):
@@ -54,9 +55,11 @@ def main():
         r = link.req(WRITE, [off & 0x7F, (off >> 7) & 0x7F, (off >> 14) & 0x7F] + pack7(gap[off:off + 256]))
         if r[3]:
             sys.exit(f"write at {off} failed ({r[3]})")
-    r = link.req(END)
+    r = link.req(END, [], 10.0)
     print(f"gap: {STATE[r[0]] if r[0] < len(STATE) else r[0]}, {'live' if r[1] else 'closed'}")
-    sys.exit(0 if r[0] == 1 and r[1] == 1 else 1)
+    if r[0] == 1:   # END only checks it: the gap opens at the next power-on, on trial (CANON-GAP.md "Safety")
+        print("written and checked: switch the FM-1 off and on to start Canon")
+    sys.exit(0 if r[0] == 1 else 1)
 
 
 if __name__ == "__main__":

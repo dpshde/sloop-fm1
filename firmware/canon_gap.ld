@@ -15,7 +15,7 @@ SECTIONS
 {
     .canon_gap : {
         _cg_start = .;
-        *(.text.ct_* .text.cm_* .text.canon_m2_* .text.cn_sug_* .text.cn_candidates .canon_gap.rodata*)
+        *(.text.ct_* .text.cm_* .text.canon_m2_* .text.cn_sug_* .text.cn_candidates .text.cn_key_pcs .canon_gap.rodata*)
         . = ALIGN(4);
         _cg_end = .;
     } > CANON_GAP

@@ -97,7 +97,14 @@ version, the header size, the load address, the length and the CRC must all matc
 
 - `canon_gap.c` checks the gap once, at power-on, after `persist_boot` (the first time the UI asks for the default
   sounds, `ui.c` `canon_trk_def`). It verifies the header, the length and the CRC against `canon_gap_want`. Only
-  then does it set `canon_live`.
+  then does it set `canon_live`. Power-on is the only way in: `END` checks a fresh upload but never opens it, so the
+  gap never goes live under a running session (switch the FM-1 off and on after the upload).
+- **The power-on trial.** Header bytes 62 and 63 (TRIED, GOOD) are `0xFF` as uploaded. The first power-on that finds
+  a good gap clears TRIED (a one-byte page program, 1 → 0, no erase) *before* any gap code runs, then opens it. After
+  30 s of the gap running (`ct_gap_confirm`, called from inside the gap every frame) GOOD is cleared too. A power-on
+  that finds TRIED without GOOD means the last run never got there: the gap crashed the FM-1, or it was switched off
+  within 30 s. The gap then stays closed (state 8, `CGAP_UNSAFE`) and the FM-1 starts as upstream SLOOP on its own,
+  no USB rescue needed. Uploading the gap again (BEGIN erases the sectors) starts a new trial.
 - Every path from the app into the gap is gated on `canon_live`: the `canon_trk_*` wrappers, the model calls in
   `chord_key_notes`, the arpeggiator's chord hooks (`seq.c` `arp_list` / `arp_tick` / `seq_step`), the chord
   messages and the SEL page's labels.
@@ -113,7 +120,9 @@ version, the header size, the load address, the length and the CRC must all matc
   that way until the gap is sent again.
 - While the gap is being written (`CGAP_BEGIN` .. `CGAP_END`) it is closed: `BEGIN` clears `canon_live` and the
   CHORD track's live keys (`ct_klive`, `ct_aud_keys`) with interrupts off before the first erase, feeds the watchdog
-  between the four sector erases, and `END` drops the cached XIP lines of the gap (`fl_inval`) before it checks it.
+  between the four sector erases, and `END` drops the cached XIP lines of the gap (`fl_inval`, with interrupts off as
+  upstream's `editor.c` `ed_smp_inval`: the audio interrupt must not fetch through the cache mid-flush) before it
+  checks it.
   `WRITE` refuses (rc 1) a frame under 4 bytes, a misaligned or out-of-range offset, and a payload over 256 bytes
   (it is never cut short).
 - **The update loader's record scan.** After an update the loader (`firmware/loader/ldr_core.c`
@@ -122,8 +131,6 @@ version, the header size, the load address, the length and the CRC must all matc
   0x94F00, 0x95F00 and 0x96F00, inside the gap. The gap's code would have to contain a valid record by chance (a
   2^-32-ish match of the magic and the CRC); if it ever did, that sector is erased, the CRC check fails, and the FM-1
   runs as upstream SLOOP until the gap is sent again.
-- After an update without the gap step, the CRC no longer matches, so the FM-1 runs as upstream SLOOP. It stays
-  that way until the gap is sent again.
 
 ## Installing the gap
 
@@ -148,13 +155,22 @@ The updater and the loader are unchanged. For a flag-off build they write exactl
   `tests/canon_gap_web_test.mjs` runs the web step against a simulated FM-1.
 - **Site:** `tools/build_site.py check-live` also compares the live `canon_gap.bin` with the staged one.
 
-## Hardware status: untested
+## Hardware status
 
-None of this has run on an FM-1 yet. No flash, no device. Specifically unproven:
+**2026-12-05, first run on an FM-1 (commit 3356cad): the device crashed at `END`.** The app installed and ran; the
+gap was erased and written; the FM-1 never answered `END` and needed USB rescue (recovered with the flag-off 2.8.5
+build). Back then `END` flushed the gap's 512 cache lines with interrupts *on*, from code running out of XIP (every
+upstream `fl_inval` runs with interrupts off), and then set `canon_live` under the running session. The host
+reproduces neither (`fl_inval` is a stub there; a mid-session switch to live under ASan + UBSan, 3000 random frames,
+ran clean), so the cause is on the hardware side: the unguarded flush is the prime suspect, executing from the plain
+XIP window (1 below) the other. Fixed since: the flush runs with interrupts off, `END` no longer opens the gap, and
+the power-on trial above turns any later gap crash into one plain-SLOOP boot instead of a rescue.
+
+Still unproven on hardware:
 
 1. executing code from the plain (unencrypted) XIP window at 0x0208F000+, including from the audio interrupt (above),
    and how long the model's deck takes to build there;
-2. the gap upload (`fl_erase4k_quiet` / `fl_write` on 0x93000–0x96FFF from the editor protocol);
+2. the gap upload: erase and write ran (2026-12-05), the check after it did not (above);
 3. the web installer's gap step on a real WebMIDI port;
 4. whether anything in the stock bootloader / VM-region handling (`fm1pkg_make`'s region entry at 0x93000)
    touches 0x93000–0x96FFF on install. SLOOP's own data at 0x97000+ survives installs, but the gap sectors
@@ -163,6 +179,6 @@ None of this has run on an FM-1 yet. No flash, no device. Specifically unproven:
 What has been verified on the host:
 
 - the flag-off build is byte-identical to upstream;
-- the Canon build fits (app 72 B free, gap 188 B free);
+- the Canon build fits (app 24 B free, gap 60 B free);
 - no app code reaches into the gap except through the gated entry points (disassembly scan);
 - the host suite, the browser FM-1 parity tests, and the gap tests above all pass.

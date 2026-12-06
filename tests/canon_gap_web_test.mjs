@@ -46,7 +46,7 @@ function device({ want, canon = true, name = "SLOOP FM-1", state }) {
       else { for (let i = 0; i < b.length; i++) nor[0x93000 + off + i] &= b[i]; st.writes.push([0x93000 + off, b.length]); }
       answer(98, [off & 127, (off >> 7) & 127, (off >> 14) & 127, rc]);
     }
-    if (cmd === 99) { st.open = 0; st.state = verify(); st.live = st.state === 1 ? 1 : 0; answer(99, [st.state, st.live]); }
+    if (cmd === 99) { st.open = 0; st.state = verify(); answer(99, [st.state, st.live]); }   /* (checks, never opens: power-on does) */
   } };
   return { midi: { inputs: new Map([["i", input]]), outputs: new Map([["o", output]]) }, nor, st };
 }
@@ -57,7 +57,7 @@ const want = { len: 16224, crc: new DataView(gap.buffer).getUint32(16, true) };
 {
   const d = device({ want }), steps = [];
   const r = await canonGapWrite(d.midi, gap, (k) => steps.push(k), { timeout: 200 });
-  ok(r.written && d.st.live === 1 && d.st.state === 1, "the gap written and checked (live)");
+  ok(r.written && d.st.live === 0 && d.st.state === 1, "the gap written and checked, opened only at the next power-on");
   ok(d.nor.subarray(0x93000, 0x93000 + gap.length).every((x, i) => x === gap[i]), "flash 0x93000.. holds canon_gap.bin");
   ok(d.st.writes.every(([o, n]) => o >= 0x93000 && o + n <= 0x97000) && d.st.erases.length === 4, "only 0x93000..0x96FFF erased / written");
   ok(d.nor[0x92FFF] === 0xEE && d.nor[0x97000] === 0xEE, "the app slot and the projects untouched");
@@ -87,7 +87,7 @@ const want = { len: 16224, crc: new DataView(gap.buffer).getUint32(16, true) };
   const midi = { inputs: new Map([["x", other], ["g", gone], ["i", d.midi.inputs.get("i")]]),
                  outputs: new Map([["x", other], ["g", gone], ["o", d.midi.outputs.get("o")]]) };
   const r = await canonGapWrite(midi, gap, () => {}, { timeout: 200, probe: 40, wait: 2000, poll: 20 });
-  ok(r.written && d.st.live === 1, "a renamed FM-1 port: found by handshake, the gap written");
+  ok(r.written && d.st.state === 1, "a renamed FM-1 port: found by handshake, the gap written");
   ok(gone.sent === 0, "a disconnected port: never asked");
   ok(d.midi.inputs.get("i").opened && d.midi.outputs.get("o").opened, "the ports opened (awaited) before the handshake");
   ok(other.onmidimessage === null && d.midi.inputs.get("i").onmidimessage === null, "every port's handler put back");

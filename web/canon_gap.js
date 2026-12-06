@@ -10,7 +10,8 @@
      99 END   -> state, live   check it */
 const CGAP_HDR = [0x7D, 0x46, 0x4C];
 export const CGAP = { INFO: 96, BEGIN: 97, WRITE: 98, END: 99 };
-export const CGAP_STATE = ["not checked", "ok", "no flash", "no gap", "wrong length", "wrong CRC", "unpatched build", "open"];
+export const CGAP_STATE = ["not checked", "ok", "no flash", "no gap", "wrong length", "wrong CRC", "unpatched build", "open",
+  "unsafe (tried, never confirmed)"];
 export const CGAP_PORT = /fm-1|felucca|sloop/i;
 
 export function cgapPack7(b) {                        /* groups of up to 7 bytes, each after a byte of their top bits */
@@ -103,7 +104,7 @@ export async function canonGapWrite(midi, gap, onStep = () => {}, opt = {}) {
     const len = info[2] | info[3] << 7 | info[4] << 14;
     const crc = (info[5] | info[6] << 7 | info[7] << 14 | info[8] << 21 | (info[9] & 15) * 2 ** 28) >>> 0;
     if (len !== cgapU32(gap, 12) || crc !== cgapU32(gap, 16)) throw cgapFail("mismatch", "this canon_gap.bin is not for the firmware on the FM-1");
-    if (info[1] === 1 && !opt.force) { onStep("gapok"); return { written: false }; }
+    if (info[0] === 1 && !opt.force) { onStep("gapok"); return { written: false }; }   /* (checked: live, or at the next power-on) */
     onStep("gaperase");
     let r = await rq(CGAP.BEGIN, [], 8000);
     if (r[0]) throw cgapFail("erase", `erase failed (${r[0]})`);
@@ -113,7 +114,7 @@ export async function canonGapWrite(midi, gap, onStep = () => {}, opt = {}) {
       onStep("gapwrite", Math.min(1, (off + 256) / gap.length));
     }
     r = await rq(CGAP.END);
-    if (r[0] !== 1 || r[1] !== 1) throw cgapFail("check", `the gap did not check: ${CGAP_STATE[r[0]] || r[0]}`);
+    if (r[0] !== 1) throw cgapFail("check", `the gap did not check: ${CGAP_STATE[r[0]] || r[0]}`);   /* (END never opens it: power-on does) */
     onStep("gapdone");
     return { written: true };
   } finally {
