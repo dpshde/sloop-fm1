@@ -625,6 +625,163 @@ int main(int argc, char **argv)
         trk[0] = keep0;
         check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE (with S/C/B), 3 VARIATIONS, 4 SCALE (all 16 of SLOOP's) in one modal, one row per detent, live; sus4 in lower case");
     }
+    {   /* Chord Sculptor: the same list modal as the Spine knobs. KNOB 1 ROOT (C..B, then "-"), 2 QUAL,
+         * 3 EXT, 4 INV, one row per detent, live. A knob swaps the list in. An empty bar's QUAL / EXT / INV
+         * puts the key's root on it. SEL dismisses and stays in EDIT; the overlay hides; EDIT exits. */
+        uint8_t was_sel = song.sel;
+        uint32_t ok = 1, i;
+        static track_t keep0;
+        static ct_bar_t keep_bar[CT_BARS];
+        uint8_t keep_scale = ct.scale, keep_root = ct.key_root, keep_focus = ct.focus;
+        keep0 = trk[0];
+        for (i = 0; i < CT_BARS; i++) keep_bar[i] = ct.bar[i];
+        ct_off = 0;
+        song.sel = 0;
+        go_home(); frames(30);
+        ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.focus = 0; ct.base_valid = 0; ct.rec_valid = 0;
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = CT_EXT_NONE; ct.bar[0].inv = CT_INV_ROOT;
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
+        tap(B_EDIT); frames(30);
+        ok &= ct.edit_mode == 1u && ct.list_mode == 0u;
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_sticky == 0u && ct.list_kind == CT_LK_ROOT && ct.list_n == 14u;
+        ok &= ct.list_sel == 1u && ct.bar[0].root == 1u && ct.bar[0].quality == CT_Q_MAJ;   /* C, then Db */
+        encs[panel.enc[EN_K1]] = -1; frame();
+        ok &= ct.list_kind == CT_LK_ROOT && ct.list_sel == 0u && ct.bar[0].root == 0u;
+        encs[panel.enc[EN_K1]] = -1; frame();
+        ok &= ct.list_sel == 13u && ct.bar[0].root == CT_NO_CHORD;          /* past C: the empty bar ("-") */
+        encs[panel.enc[EN_K1]] = -1; frame();
+        ok &= ct.list_sel == 12u && ct.bar[0].root == CT_HOLD;              /* one more left: HOLD ("==") */
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_sel == 13u && ct.bar[0].root == CT_NO_CHORD;          /* back to empty bar ("-") */
+        /* an empty bar, KNOB 2: the key's root, and the next quality; the modal stays up, the list swaps */
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_QUAL && ct.list_n == CT_Q_COUNT;
+        ok &= ct.bar[0].root == 0u && ct.bar[0].quality == CT_Q_MIN && ct.list_sel == CT_Q_MIN;
+        encs[panel.enc[EN_K3]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_EXT && ct.list_n == CT_EXT_COUNT && ct.list_sel == 1u && ct.bar[0].ext == 1u;
+        ok &= ct.bar[0].quality == CT_Q_MIN && ct.bar[0].root == 0u;
+        encs[panel.enc[EN_K4]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_INV && ct.list_n == CT_INV_COUNT && ct.list_sel == CT_INV_1ST && ct.bar[0].inv == CT_INV_1ST;
+        encs[panel.enc[EN_K4]] = -1; frame();
+        ok &= ct.bar[0].inv == CT_INV_ROOT && ct.list_sel == CT_INV_ROOT;
+        for (i = 0; i < CT_INV_COUNT; i++) { encs[panel.enc[EN_K4]] = 1; frame(); }
+        ok &= ct.bar[0].inv == CT_INV_ROOT;                                 /* four inversions, then back round */
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_ROOT && ct.bar[0].root == 1u;           /* swap back to ROOT and step */
+        ppm("canon-edit-root");
+        tap(B_SCL); frames(4);
+        ok &= ct.list_mode == 0u && ct.edit_mode == 1u;                     /* SEL: the list goes, EDIT stays */
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_QUAL && ct.list_hide_ms != 0u;
+        ppm("canon-edit-qual");
+        if (ct.list_mode && ct.list_hide_ms) {          /* (no list yet: do not spin on a wrapped deadline) */
+            uint8_t q1 = ct.bar[0].quality;
+            uint32_t left = ct.list_hide_ms - fm1_ms;
+            ok &= left > 16u && left <= CT_OPTS_HIDE_MS + 32u;
+            frames((left - 16u) / 16u);
+            ok &= ct.list_mode == 1u;
+            frames(8);
+            ok &= ct.list_mode == 0u && ct.edit_mode == 1u && ct.bar[0].quality == q1;
+        }
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.edit_mode == 1u;
+        tap(B_EDIT); frames(4);
+        ok &= ct.edit_mode == 0u && ct.list_mode == 0u;                     /* EDIT exits the Sculptor and the list */
+        go_home(); frames(2);
+        song.sel = was_sel;
+        for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
+        ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct_off = 1;
+        trk[0] = keep0;
+        check(ok, "Canon EDIT: KNOB 1 ROOT, 2 QUAL, 3 EXT, 4 INV in the list modal, one row per detent, live; SEL dismisses, EDIT exits");
+    }
+    {   /* Canon SEQ timing & rhythm view + REC chord progression recording */
+        uint8_t was_sel = song.sel;
+        uint32_t ok = 1, i;
+        static track_t keep0;
+        static ct_bar_t keep_bar[CT_BARS];
+        uint8_t keep_scale = ct.scale, keep_root = ct.key_root, keep_focus = ct.focus;
+        uint8_t keep_len = ct.loop_bars, keep_rate = ct.rate;
+        keep0 = trk[0];
+        for (i = 0; i < CT_BARS; i++) keep_bar[i] = ct.bar[i];
+        ct_off = 0;
+        song.sel = 0;
+        go_home(); frames(30);
+        ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.focus = 0; ct.loop_bars = 0; ct.rate = 1u;
+        for (i = 0; i < CT_BARS; i++) {
+            ct.bar[i].root = CT_NO_CHORD; ct.bar[i].quality = CT_Q_MAJ;
+            ct.bar[i].ext = CT_EXT_NONE; ct.bar[i].inv = CT_INV_ROOT; ct.bar[i].pat = 0;
+        }
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ;
+        ct.bar[1].root = 9; ct.bar[1].quality = CT_Q_MIN;
+        ct.bar[2].root = 5; ct.bar[2].quality = CT_Q_MAJ;
+        ct.bar[3].root = 7; ct.bar[3].quality = CT_Q_MAJ;
+        ct_sync_to_seq();
+        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0;
+        /* SEQ view: tap SEQ -> opens timing view */
+        tap(B_SEQ); frames(30);
+        ok &= ct.seq_mode == 1u && ct.list_mode == 0u;
+        /* Focus bar 2 (index 1) and set to HOLD (==) via KNOB 1 */
+        encs[panel.enc[EN_SELECT]] = 1; frame();
+        ok &= ct.focus == 1u;
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.list_mode == 1u && ct.list_kind == CT_LK_BAR && ct.bar[1].root == CT_HOLD;
+        ok &= trk[0].step[4].time == ST_TIE && trk[0].step[5].time == ST_TIE &&
+              trk[0].step[6].time == ST_TIE && trk[0].step[7].time == ST_TIE;
+        /* KNOB 1 again -> REST (-) */
+        encs[panel.enc[EN_K1]] = 1; frame();
+        ok &= ct.bar[1].root == CT_NO_CHORD && trk[0].step[4].time == ST_REST;
+        /* Dismiss list, focus bar 1 (index 0), KNOB 2 -> HALF rhythm (beats 1 & 3) */
+        tap(B_SCL); frames(4);
+        ok &= ct.list_mode == 0u && ct.seq_mode == 1u;
+        encs[panel.enc[EN_SELECT]] = -1; frame();
+        ok &= ct.focus == 0u;
+        encs[panel.enc[EN_K2]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_PAT && ct.bar[0].pat == 1u;
+        ok &= trk[0].step[0].time == ST_NOTE && trk[0].step[1].time == ST_TIE &&
+              trk[0].step[2].time == ST_NOTE && trk[0].step[3].time == ST_TIE;
+        /* KNOB 3 -> LOOP (1 BAR -> 4 steps), KNOB 4 -> RATE (2 BAR -> SDIV 6) */
+        encs[panel.enc[EN_K3]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_LEN && ct.loop_bars == 1u && trk[0].p[P_SLEN] == 4;
+        encs[panel.enc[EN_K4]] = 1; frame();
+        ok &= ct.list_kind == CT_LK_RATE && ct.rate == 2u && trk[0].p[P_SDIV] == 6;
+        ppm("canon-seq");
+        /* Tap SEQ -> exits timing view */
+        tap(B_SEQ); frames(30);
+        ok &= ct.seq_mode == 0u && ct.list_mode == 0u;
+        /* REC progression capture: arm & cancel keeps progression untouched */
+        tap(B_REC); frames(4);
+        ok &= ct.rec_mode == 1u && ct.bar[0].root == 0u && ct.bar[2].root == 5u;
+        tap(B_REC); frames(4);
+        ok &= ct.rec_mode == 0u && ct.bar[0].root == 0u && ct.bar[2].root == 5u;
+        /* Arm REC and play 2 chords -> replaces entire progression bar-by-bar */
+        ct.loop_bars = 0; ct.rate = 1u;
+        tap(B_REC); frames(4);
+        ok &= ct.rec_mode == 1u;
+        ct_aud_root = 5u; ct_aud_q = CT_Q_MAJ7; ct_aud_ext = CT_EXT_NONE; ct_aud_keys = 1u; ct_aud_seq++;
+        frame();
+        ok &= ct.rec_mode == 2u && ct.bar[0].root == 5u && ct.bar[0].quality == CT_Q_MAJ7 &&
+              ct.bar[1].root == CT_NO_CHORD && ct.bar[2].root == CT_NO_CHORD && ct.focus == 1u;
+        ct_aud_keys = 0u; frame();
+        ct_aud_root = 7u; ct_aud_q = CT_Q_7; ct_aud_ext = CT_EXT_NONE; ct_aud_keys = 1u; ct_aud_seq++;
+        frame();
+        ok &= ct.bar[1].root == 7u && ct.bar[1].quality == CT_Q_7 && ct.focus == 2u;
+        ct_aud_keys = 0u;
+        tap(B_REC); frames(4);
+        ok &= ct.rec_mode == 0u && trk[0].step[0].time == ST_NOTE && trk[0].step[4].time == ST_NOTE &&
+              trk[0].step[8].time == ST_REST;
+        go_home(); frames(2);
+        song.sel = was_sel;
+        for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
+        ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
+        ct.loop_bars = keep_len; ct.rate = keep_rate;
+        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct_off = 1;
+        trk[0] = keep0;
+        check(ok, "Canon SEQ & REC: per-bar HOLD/REST, 4-beat rhythm, loop length, rate; REC replaces progression");
+    }
 #endif /* FELUCCA_CANON */
     go_home(); frame();
     press(B_FX); frames(24); check(ui.layer == LY_FX && punch.hold, "FX held: the punch layer shows");   /* (2.8.3: after 0.35 s) */

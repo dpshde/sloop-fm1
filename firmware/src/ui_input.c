@@ -224,8 +224,14 @@ UI_SMALL static void ui_leds(void)
             ly_lock == LY_PLAY || ((fm1_ms / 300u) & 1u) != 0u || (fm1_in.buttons & ly_bit[ly_lock % LY_COUNT]) != 0u);   /* locked: blinks */
     led_put(nl, panel.btn[B_PLAY], play_led() || (song.playing && !song.rec && ft_on) ||
                                       (ci_on && ci_u % BEAT_U < BEAT_U / 4u));   /* (the count-in's beats) */
+#if !FELUCCA_CANON
     led_put(nl, panel.btn[B_REC], song.rec != 0u || ft_on || (rec_wait && ((fm1_ms / 125u) & 1u)) ||
                                      (ui.hold_kind == 1u && ((fm1_ms / 60u) & 1u)));   /* blinks: armed; fast: clearing */
+#else /* FELUCCA_CANON */
+    led_put(nl, panel.btn[B_REC], song.rec != 0u || ft_on || (rec_wait && ((fm1_ms / 125u) & 1u)) ||
+                                     (canon_trk_rec_on() && (song.playing || ((fm1_ms / 125u) & 1u))) ||
+                                     (ui.hold_kind == 1u && ((fm1_ms / 60u) & 1u)));
+#endif /* FELUCCA_CANON */
     if (ui.layer == LY_FX) {                       /* FX: OCT- / OCT+ lit while REV / ECHO THROW (2.6) */
         led_put(nl, panel.btn[B_OCTDN], ((thr_req | thr_ed) & 1u) != 0u);
         led_put(nl, panel.btn[B_OCTUP], ((thr_req | thr_ed) & 2u) != 0u);
@@ -825,6 +831,8 @@ UI_SMALL static void layer_tap(uint32_t layer)
 #if FELUCCA_CANON
         if (layer == LY_ERASE && canon_trk_active() && canon_trk_edit_tap())
             break;                                        /* (a double tap falls through: SLOOP's EDIT pages) */
+        if (layer == LY_STEP && canon_trk_active() && canon_trk_seq_tap())
+            break;                                        /* (a double tap falls through: SLOOP's SEQ pages) */
 #endif /* FELUCCA_CANON */
         if (layer == LY_ERASE && on_notes_page()) {     /* NOTES (2.7.2): EDIT deletes the note (a chord's others stay) */
             undo_mark(TSEL, (undo_sess += 4u) | 3u);
@@ -1073,6 +1081,11 @@ UI_SMALL static void holds_input(uint32_t pressed, uint32_t now_ms)
         prev_wait = rec_wait;
         rec_t0 = now_ms;
         rec_on = 1;
+#if FELUCCA_CANON
+        if (canon_trk_active() && canon_trk_rec_tap())
+            eaten = 1;
+        else
+#endif /* FELUCCA_CANON */
         rec_toggle();
     }
     if (rec_down && rec_on && !eaten && !ui.hold_kind && now_ms - rec_t0 >= 700u) {
