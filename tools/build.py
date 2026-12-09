@@ -187,7 +187,8 @@ def build_app():
             flags.append(f"-D{flag}={v}")
     flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
     canon = os.environ.get("FELUCCA_CANON") == "1"
-    if canon:                       # the Canon fork: its overflow links into the Canon gap (CANON-GAP.md)
+    if canon:                       # the Canon fork: -Oz keeps XIP roomy; overflow links into the Canon gap (CANON-GAP.md)
+        flags = ["-Oz" if f == "-Os" else f for f in flags]
         flags.append("-DFELUCCA_CANON_GAP=1")
     if VERSION:
         flags.append(f'-DFELUCCA_VERSION="{VERSION}"')

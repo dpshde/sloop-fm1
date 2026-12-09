@@ -34,9 +34,13 @@ enum { ED_INFO = 1, ED_GET, ED_SET, ED_DUMP, ED_DESC, ED_STEP_GET, ED_STEP_SET, 
 /* v10 (SLOOP 2.5): DSYN_LIST .. DSYN_PLAY = 72..76, editor_dsyn.c; backup object 9 = the SYN kits */
 /* v11 (SLOOP 2.7): backup object 11 = your theme (gfx.c theme_t), the editor's Theme page */
 /* v12 (SLOOP 2.7): LIVE = 77, editor_live.c: the LIVE page (transport, sections, mix keys, punch-in FX, REC, undo) */
+#if FELUCCA_CANON
 /* v13 (Canon): CANON_TRK = 78, live bidirectional Canon Chords Spine sync with Companion webapp */
 #define ED_CANON_TRK 78u
 #define ED_PROTO 13u                                   /* the protocol version INFO ends with */
+#else
+#define ED_PROTO 12u                                   /* the protocol version INFO ends with */
+#endif
 
 static uint8_t ed_out[600];
 static uint32_t ed_n;
@@ -175,7 +179,9 @@ static struct {
     int16_t tv[ED_NT];                                   /* v4: trk[k].p[ED_TIDS[j]] at k * 3 + j */
     uint16_t tt[ED_NT];
     uint32_t tpos;
+#if FELUCCA_CANON
     uint32_t ct_sig;                                     /* v13: Canon Chords Spine signature */
+#endif
 } ed_w;
 
 UI_SMALL static int16_t *ed_val(uint32_t i) { return i < P_COUNT ? &TSEL->p[i] : &song.g[i - P_COUNT]; }
@@ -286,7 +292,9 @@ UI_SMALL static void ed_shadow(void)                              /* the editor 
     ed_w.eng = (uint8_t)ed_eng(TSEL);
     ed_w.preset = TSEL->preset;
     ed_w.sel = song.sel;
+#if FELUCCA_CANON
     ed_w.ct_sig = canon_trk_ed_sig();
+#endif
     sync_reload = 0;
 }
 UI_SMALL static int ed_room(void) { return so_w - so_r + 8u <= SXQ / 2u; }
@@ -370,21 +378,18 @@ UI_SMALL static void ed_sync(void)                                /* main loop *
         n++;
         ed_w.tpos = k + 1u;
     }
+#if FELUCCA_CANON
     {
         uint32_t cs = canon_trk_ed_sig();
         if (cs && cs != ed_w.ct_sig && ed_room()) {
-            uint8_t buf[96];
-            uint32_t cn = canon_trk_ed_pack(buf);
             ed_w.ct_sig = cs;
-            if (cn) {
-                ed_begin(ED_CANON_TRK);
-                ed_b(0u);
-                for (i = 0; i < cn; i++)
-                    ed_b(buf[i]);
-                ed_send();
-            }
+            ed_begin(ED_CANON_TRK);
+            ed_b(0u);
+            ed_n += canon_trk_ed_pack(ed_out + ed_n);
+            ed_send();
         }
     }
+#endif
 }
 
 /* descriptor of parameter id of track t: the engine parameters of the engine it asked for
@@ -724,19 +729,16 @@ UI_SMALL static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes b
             return;
         ed_live(a, na);
         break;
-    case ED_CANON_TRK: {                                   /* v13: Canon Chords Spine live sync */
-        uint8_t buf[96];
-        uint32_t cn;
+#if FELUCCA_CANON
+    case ED_CANON_TRK:                                     /* v13: Canon Chords Spine live sync */
         if (na >= 1u && a[0] >= 1u) {
             canon_trk_ed_apply(a, na);
             ed_w.ct_sig = canon_trk_ed_sig();
         }
-        cn = canon_trk_ed_pack(buf);
         ed_b(0u);
-        for (i = 0; i < cn; i++)
-            ed_b(buf[i]);
+        ed_n += canon_trk_ed_pack(ed_out + ed_n);
         break;
-    }
+#endif
     case ED_INFO:
         ed_str("FELUCCA " FELUCCA_VERSION, 24);
         ed_b(NENGINES);

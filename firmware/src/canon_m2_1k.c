@@ -12,12 +12,6 @@
  * Safe -> Color -> Bold with root-diversity deduplication (no float, no exp,
  * no heap allocation). Wired into the CANON / CANON TOP chord modes by
  * canon_harm.c (included from seq.c); see CANON-M2-1K.md and CANON-GUIDE.md. */
-#if FELUCCA_CANON_GAP           /* the FM-1: the model's 996 B with its code in the Canon gap (canon_gap.ld) */
-#include <stdint.h>
-#define CM_GAP_RO __attribute__((section(".canon_gap.rodata")))
-static const uint8_t cm_weights[954] CM_GAP_RO;
-static const int8_t cm_b1[22] CM_GAP_RO, cm_biv[12] CM_GAP_RO, cm_bu[8] CM_GAP_RO;
-#endif
 #include "canon_m2_1k.h"
 
 #define CM_BAND_SAFE  0u

@@ -1950,10 +1950,10 @@ CT_ENTRY UI_SMALL static void ct_trk_draw(void)
 }
 
 /* ---- Live Companion SysEx sync (ED_CANON_TRK = 78, editor.c): 85-byte 7-bit lossless Spine state ---- */
-CT_ENTRY static uint32_t ct_ed_sig(void)
+CT_ENTRY UI_SMALL static uint32_t ct_ed_sig(void)
 {
     uint32_t i, h = 0x811C9DC5u;
-    if (!ct.inited) ct_init();
+    if (!ct.inited) ct_trk_init();
     h = (h ^ ct.focus) * 16777619u;
     h = (h ^ ct.key_root) * 16777619u;
     h = (h ^ ct.scale) * 16777619u;
@@ -1968,10 +1968,10 @@ CT_ENTRY static uint32_t ct_ed_sig(void)
     }
     return h;
 }
-CT_ENTRY static uint32_t ct_ed_pack(uint8_t *out)
+CT_ENTRY UI_SMALL static uint32_t ct_ed_pack(uint8_t *out)
 {
     uint32_t i, n = 0;
-    if (!ct.inited) ct_init();
+    if (!ct.inited) ct_trk_init();
     out[n++] = ct.focus & 15u;
     out[n++] = ct.key_root % 12u;
     out[n++] = ct.scale % CT_SCALE_COUNT;
@@ -1987,10 +1987,10 @@ CT_ENTRY static uint32_t ct_ed_pack(uint8_t *out)
     }
     return n;
 }
-CT_ENTRY static void ct_ed_apply(const uint8_t *a, uint32_t na)
+CT_ENTRY UI_SMALL static void ct_ed_apply(const uint8_t *a, uint32_t na)
 {
     uint32_t i;
-    if (!ct.inited) ct_init();
+    if (!ct.inited) ct_trk_init();
     if (na < 1u) return;
     if (a[0] == 1u && na >= 6u + CT_BARS * 5u) {
         ct.focus = a[1] & 15u;
