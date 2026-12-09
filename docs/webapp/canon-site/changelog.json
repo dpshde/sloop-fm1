@@ -1,13 +1,14 @@
 [
   {
     "date": "2026-12-08",
-    "commit": "ace4b8e",
+    "commit": "1b18baf",
     "title": "FM-1 Canon Companion Webapp & Live Bidirectional Chords Sync",
     "summary": "Shipped the full OP-Z-inspired FM-1 Companion webapp (CHORD, SYNTH, SCORE, MIDI, and full-screen Playmode) powered by Canon's Rust WASM engraver, Felt Piano, and chord parser, plus live ED_CANON_TRK (SysEx cmd 78) firmware sync.",
     "highlights": [
       "Full FM-1 Companion at /live.html with Canon WASM grand-staff engraving (live emerald playing notes), interactive DAW MIDI Piano Roll, Canon Felt Piano / Pure Sine / Saw preview + live oscilloscope, ADSR curve shaping, and Playmode (Quiet Visualizer, Full-Screen Score, Full-Screen MIDI).",
       "Added ED_CANON_TRK (SysEx cmd 78, protocol v13) in canon_track.c and editor.c for lossless bidirectional live sync between the FM-1 CHORDS screen and the companion, alongside full 4-track synth sound sync on connect.",
-      "Lossless exports (.svg, .musicxml, .abc, .mid, .txt, ChordPro .cho, iReal Pro .html, full-state .sloop.json patches), localStorage auto-save, 50-step Undo/Redo history preview, and inline Canon chord typing."
+      "Lossless exports (.svg, .musicxml, .abc, .mid, .txt, ChordPro .cho, iReal Pro .html, full-state .sloop.json patches), localStorage auto-save, 50-step Undo/Redo history preview, and inline Canon chord typing.",
+      "Fit Canon firmware cleanly inside the FM-1 XIP app slot and 16 KiB Canon gap (moving the 996 B model into XIP under -Oz and fixing ct_trk_init), and aligned the Quiet Visualizer HUD button boxes and bottom progression bar."
     ]
   },
   {
