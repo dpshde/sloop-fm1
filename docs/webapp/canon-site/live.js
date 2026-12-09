@@ -943,30 +943,36 @@
     $("val-rel").textContent = t.rel;
   }
 
-  function renderRhythmIcon(patIdx) {
+  function renderRhythmStrip() {
+    const strip = $("rhythm-strip");
+    if (!strip) return;
+    const curPat = state.bars[state.focus].pat;
+    strip.innerHTML = CT_PAT.map((p, idx) => {
+      let barsHtml = "";
+      for (let bt = 0; bt < 4; bt++) {
+        const cls = ((p.hit >> bt) & 1) ? "hit" : (((p.tie >> bt) & 1) ? "tie" : "");
+        barsHtml += `<i class="${cls}"></i>`;
+      }
+      const act = idx === curPat ? " active" : "";
+      return `<button class="rhy-btn${act}" type="button" data-pat="${idx}" title="Set rhythm to ${p.name} (click active to cycle)">` +
+        `<span class="rhy-bars">${barsHtml}</span>` +
+        `<span class="rhy-name">${p.name}</span>` +
+        `</button>`;
+    }).join("");
+  }
+
+  function renderRhythmIcon() {
     const svg = $("svg-b3");
     if (!svg) return;
-    if (state.view === "synth") {
-      const w = state.tracks[state.track].lfoWave;
-      const paths = [
-        "M2,12 Q11,2 20,12 T38,12",
-        "M2,20 L14,4 L26,20 L38,4",
-        "M2,20 L20,4 L20,20 L38,4",
-        "M2,20 L2,4 L20,4 L20,20 L38,20 L38,4",
-        "M2,14 L10,14 L10,6 L20,6 L20,18 L30,18 L30,9 L38,9",
-      ];
-      svg.innerHTML = `<path d="${paths[w] || paths[0]}"></path>`;
-      return;
-    }
-    const p = CT_PAT[patIdx] || CT_PAT[0];
-    let html = "";
-    for (let b = 0; b < 4; b++) {
-      const x = 3 + b * 9;
-      if ((p.hit >> b) & 1) html += `<rect x="${x}" y="4" width="7" height="16" fill="#171716" stroke="none"></rect>`;
-      else if ((p.tie >> b) & 1) html += `<rect x="${x}" y="10" width="7" height="4" fill="#7c7c78" stroke="none"></rect>`;
-      else html += `<rect x="${x}" y="17" width="7" height="3" fill="#b4b4af" stroke="none"></rect>`;
-    }
-    svg.innerHTML = html;
+    const w = state.tracks[state.track].lfoWave;
+    const paths = [
+      "M2,12 Q11,2 20,12 T38,12",
+      "M2,20 L14,4 L26,20 L38,4",
+      "M2,20 L20,4 L20,20 L38,4",
+      "M2,20 L2,4 L20,4 L20,20 L38,20 L38,4",
+      "M2,14 L10,14 L10,6 L20,6 L20,18 L30,18 L30,9 L38,9",
+    ];
+    svg.innerHTML = `<path d="${paths[w] || paths[0]}"></path>`;
   }
 
   /* ---- Lossless Conversions: Canonical Timeline, Score SVG, DAW Piano Roll, .mid, .musicxml, .abc, .json ---- */
@@ -1119,8 +1125,8 @@
     if (!canonEngraverPromise) {
       canonEngraverPromise = (async () => {
         const base = document.baseURI || window.location.href;
-        const jsUrl = new URL("wasm/canon_wasm.js", base).href;
-        const wasmUrl = new URL("wasm/canon_wasm_bg.wasm", base).href;
+        const jsUrl = new URL("wasm/canon_wasm.js?v=a10d4f83", base).href;
+        const wasmUrl = new URL("wasm/canon_wasm_bg.wasm?v=a10d4f83", base).href;
         const mod = await import(jsUrl);
         const resp = await fetch(wasmUrl);
         if (!resp.ok) throw new Error(`wasm HTTP ${resp.status}`);
@@ -1641,10 +1647,8 @@
       }
     }
     grid.innerHTML = html;
-    $("val-loop").textContent = String(len);
     if ($("val-bars-ctl")) $("val-bars-ctl").textContent = `${len} BAR${len === 1 ? "" : "S"}`;
-    $("val-rate-num").textContent = CT_RATES[state.rate].num;
-    $("val-sum").textContent = String(len * (state.rate === 0 ? 0.5 : state.rate === 2 ? 2 : 1));
+    if ($("btn-rate-cycle")) $("btn-rate-cycle").textContent = CT_RATES[state.rate].name;
   }
 
   function render() {
@@ -1664,6 +1668,8 @@
     $("tab-score").setAttribute("aria-selected", String(state.view === "score"));
     $("tab-midi").setAttribute("aria-selected", String(state.view === "midi"));
     $("upper-controls").classList.toggle("hidden", isConv);
+    $("upper-controls").classList.toggle("with-rail", state.view === "synth");
+    $("rail-col")?.classList.toggle("hidden", state.view !== "synth");
     $("conv-stage").classList.toggle("hidden", !isConv);
     if (isConv) {
       $("score-scroll").classList.toggle("hidden", state.view !== "score");
@@ -1788,32 +1794,17 @@
     // Middle row
     $("panel-chord").classList.toggle("hidden", !isChord);
     $("panel-env").classList.toggle("hidden", isChord);
+    $("rhythm-strip")?.classList.toggle("hidden", !isChord);
+    $("row-lfo")?.classList.toggle("hidden", isChord);
     if (isChord) {
-      renderPitchStrip(eff || bar);
+      if ($("btn-chord-vlead")) {
+        $("btn-chord-vlead").textContent = t.vlead ? "VLEAD ON" : "VLEAD OFF";
+        $("btn-chord-vlead").classList.toggle("active", Boolean(t.vlead));
+      }
       renderSuggestions();
+      renderRhythmStrip();
     } else {
       renderEnvelope();
-    }
-
-    // Bottom left row: Chord Engine vs LFO
-    if (isChord) {
-      $("lbl-b0").textContent = "MODE";
-      $("lbl-b1").textContent = "STRUM";
-      $("lbl-b2").textContent = "VLEAD";
-      $("lbl-b3").textContent = "RHYTHM";
-      $("val-b0").textContent = CHORD_MODES[t.chordMode];
-      $("val-b1").textContent = `${t.strum} ms`;
-      $("val-b2").textContent = t.vlead ? "ON" : "OFF";
-      $("dot-b2").classList.toggle("on", Boolean(t.vlead));
-      $("val-b3").textContent = CT_PAT[bar.pat].name;
-      setDialAngle($("cell-b0"), t.chordMode / (CHORD_MODES.length - 1));
-      setDialAngle($("cell-b1"), (t.strum + 64) / 127, true);
-      renderRhythmIcon(bar.pat);
-    } else {
-      $("lbl-b0").textContent = "LFO DEPTH";
-      $("lbl-b1").textContent = "LFO RATE";
-      $("lbl-b2").textContent = "LFO DEST";
-      $("lbl-b3").textContent = "LFO SHAPE";
       $("val-b0").textContent = t.lfoDepth;
       $("val-b1").textContent = t.lfoRate;
       $("val-b2").textContent = LFO_DESTS[t.lfoDest];
@@ -1821,7 +1812,7 @@
       $("val-b3").textContent = LFO_WAVES[t.lfoWave];
       setDialAngle($("cell-b0"), t.lfoDepth / 127);
       setDialAngle($("cell-b1"), t.lfoRate / 127);
-      renderRhythmIcon(0);
+      renderRhythmIcon();
     }
 
     // Compact yellow-framed MIX dials (DLY, REV, PAN, LEVEL)
@@ -2641,12 +2632,25 @@
       render();
     });
 
-    $("metric-count").addEventListener("click", () => {
-      const opts = [0, 4, 8, 12, 16];
-      state.loopBars = opts[(opts.indexOf(state.loopBars) + 1) % opts.length];
+    // 1-Click 8-pattern Rhythm Strip (click any pattern directly; click active to cycle)
+    $("rhythm-strip")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pat]");
+      if (!btn) return;
+      const idx = Number(btn.dataset.pat);
+      const nextPat = idx === state.bars[state.focus].pat ? (idx + 1) % CT_PAT.length : idx;
+      for (const bi of targetBarIndices()) state.bars[bi].pat = nextPat;
       render();
     });
-    $("metric-len").addEventListener("click", () => {
+
+    // CHORD view VLEAD toggle & Sequencer bar-rate cycle
+    $("btn-chord-vlead")?.addEventListener("click", () => {
+      const t = state.tracks[0];
+      t.vlead = t.vlead ? 0 : 1;
+      midi.sendTrackParam(0, P.VLEAD, t.vlead);
+      render();
+      auditionFocus();
+    });
+    $("btn-rate-cycle")?.addEventListener("click", () => {
       state.rate = (state.rate + 1) % CT_RATES.length;
       render();
     });
@@ -2654,7 +2658,6 @@
     // Sequencer buttons
     $("btn-play").addEventListener("click", () => (state.playing ? stopTransport() : startTransport()));
     $("btn-rec").addEventListener("click", () => { state.recArmed = !state.recArmed; render(); });
-    $("btn-audition").addEventListener("click", auditionFocus);
     $("btn-clear-bar").addEventListener("click", () => {
       for (const bi of targetBarIndices()) state.bars[bi].root = CT_NO_CHORD;
       render();
@@ -2794,6 +2797,11 @@
       else if (e.key === "ArrowLeft") { selectBar((state.focus + 15) % 16, e); render(); }
       else if (e.key === "ArrowUp" || e.key === "]") { e.preventDefault(); adjustDial("d4", 1); }
       else if (e.key === "ArrowDown" || e.key === "[") { e.preventDefault(); adjustDial("d4", -1); }
+      else if (e.key === "r" || e.key === "R") {
+        const nextPat = (state.bars[state.focus].pat + 1) % CT_PAT.length;
+        for (const bi of targetBarIndices()) state.bars[bi].pat = nextPat;
+        render();
+      }
       else if (e.key === "Enter") { auditionFocus(); }
     });
   }
