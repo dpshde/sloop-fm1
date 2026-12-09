@@ -3640,6 +3640,8 @@
       downloadFile(`fm1-canon-${slug}.ireal.html`, buildIrealHtml(), "text/html");
     });
     $("btn-open-canon")?.addEventListener("click", async () => {
+      // Open synchronously inside the click gesture so Safari (desktop & iOS) and Chrome never block it
+      const win = window.open("", "_blank");
       try {
         const xml = buildMusicXml();
         const raw = new TextEncoder().encode(xml);
@@ -3651,10 +3653,11 @@
         };
         if (typeof CompressionStream !== "undefined") {
           const cs = new CompressionStream("gzip");
+          const outPromise = new Response(cs.readable).arrayBuffer();
           const w = cs.writable.getWriter();
           await w.write(raw);
           await w.close();
-          payload = toB64Url(new Uint8Array(await new Response(cs.readable).arrayBuffer()));
+          payload = toB64Url(new Uint8Array(await outPromise));
         } else {
           payload = `u:${toB64Url(raw)}`;
         }
@@ -3662,8 +3665,15 @@
         params.set("open", payload);
         params.set("name", `fm1-canon-${pcName(state.keyRoot).replace(/♭/g, "b").replace(/♯/g, "s").toLowerCase()}.musicxml`);
         params.set("view", "score");
-        window.open(`https://canonchords.com/convert#${params.toString()}`, "_blank", "noopener");
+        const targetUrl = `https://canonchords.com/convert#${params.toString()}`;
+        if (win) {
+          try { win.opener = null; } catch {}
+          win.location.href = targetUrl;
+        } else {
+          window.location.href = targetUrl;
+        }
       } catch (err) {
+        if (win) { try { win.close(); } catch {} }
         alert(`Could not open in Canon Convert: ${err?.message || err}`);
       }
     });
@@ -4614,6 +4624,39 @@
     $("mob-btn-sculpt")?.addEventListener("click", () => toggleSculpt());
     $("mob-btn-sculpt-close")?.addEventListener("click", () => toggleSculpt(false));
     $("mob-sculpt-backdrop")?.addEventListener("click", () => toggleSculpt(false));
+    $("mob-btn-copy")?.addEventListener("click", async () => {
+      const txt = buildTextChart();
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(txt);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.setAttribute("readonly", "");
+          ta.style.cssText = "position:fixed;top:-9999px;opacity:0;";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {}
+      }
+      const ico = $("mob-copy-ico");
+      const btn = $("mob-btn-copy");
+      if (ico && btn) {
+        const orig = ico.innerHTML;
+        ico.innerHTML = `<path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+        btn.classList.add("active");
+        setTimeout(() => {
+          ico.innerHTML = orig;
+          btn.classList.remove("active");
+        }, 1400);
+      }
+    });
     $("mob-btn-undo")?.addEventListener("click", () => { $("btn-undo")?.click(); syncMobileUI(); });
     $("mob-btn-setup")?.addEventListener("click", () => {
       document.body.classList.remove("mob-sculpt-open");
