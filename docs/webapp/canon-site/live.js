@@ -2679,6 +2679,12 @@
     if (mobUndo) mobUndo.disabled = undoStack.length === 0;
     const mobPlay = $("mob-btn-play");
     if (mobPlay) mobPlay.classList.toggle("play-on", state.playing);
+    const mobPlayIco = $("mob-play-ico");
+    if (mobPlayIco) {
+      mobPlayIco.innerHTML = state.playing
+        ? `<rect x="2.5" y="2.5" width="9" height="9" fill="currentColor"/>`
+        : `<polygon points="3,2 12,7 3,12" fill="currentColor"/>`;
+    }
     const mobPlayLbl = $("mob-play-lbl");
     if (mobPlayLbl) mobPlayLbl.textContent = state.playing ? "STOP" : "PLAY";
     const mobBpmLbl = $("mob-bpm-lbl");
