@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Canon SLOOP Handbook for the M-VAVE FM-1: every screen, held layer, and knob turn, set like a printed book with instant command-bar search.">
 <title>Canon SLOOP — Handbook &amp; Control Reference</title>
 <link rel="icon" href="./icon-192.png">
@@ -438,53 +438,128 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
 
 .cmd-close { background: none; border: 0; padding: 0 0.9rem; font-size: 0.88rem; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
 .cmd-close:hover { color: var(--ink); }
+.mob-live-pill { display: none; }
 
-/* Mobile & tablet optimizations */
+/* Touch-first Pocket Handbook (mobile <= 960px only; zero desktop impact) */
 @media (max-width: 960px) {
+  html, body {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
   .book { padding: 0; }
+  /* Native thumb-zone bottom navigation dock (no top web navbar) */
   .rail {
-    position: sticky; top: 0; z-index: 20; width: 100%; height: auto; bottom: auto;
-    padding: calc(0.65rem + env(safe-area-inset-top, 0px)) 1rem 0.65rem;
-    background: var(--ground); border-bottom: 1px solid var(--rule);
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: 100%;
+    height: auto;
+    padding: 0.55rem max(0.85rem, env(safe-area-inset-right, 0px)) calc(0.55rem + env(safe-area-inset-bottom, 0px)) max(0.85rem, env(safe-area-inset-left, 0px));
+    background: var(--ground);
+    border-top: 1px solid var(--rule-strong);
+    border-bottom: 0;
+    box-shadow: 0 -8px 24px rgba(31, 33, 36, 0.14);
     overflow: visible;
   }
-  .rail-top { display: flex; flex-direction: row; align-items: center; gap: 0.55rem; width: 100%; }
-  .rail-tools { margin-top: 0; flex: 1; height: 2.75rem; }
-  .book-button { min-height: 2.75rem; padding: 0.5rem 0.85rem; font-size: 0.96rem; white-space: nowrap; }
-  .history-btn { width: 2.5rem; }
-  .rail-search { font-size: 16px; padding: 0 0.75rem; }
+  .rail-top { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; width: 100%; }
+  .rail-tools { margin-top: 0; flex: 1; height: 48px; gap: 0.45rem; }
+  .book-button {
+    min-height: 48px;
+    min-width: 48px;
+    padding: 0 0.95rem;
+    font-size: 0.95rem;
+    white-space: nowrap;
+    border-radius: 6px;
+  }
+  .history-btn {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    border-radius: 6px;
+  }
+  .rail-search {
+    min-height: 48px;
+    height: 48px;
+    font-size: 16px;
+    padding: 0 0.85rem;
+    border-radius: 6px;
+    border: 1px solid var(--rule);
+  }
+  .mob-live-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 58px;
+    padding: 0 0.85rem;
+    border-radius: 6px;
+    border: 1px solid var(--rule-strong);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .mob-live-pill:active {
+    background: var(--ink);
+    color: var(--paper);
+  }
   .rail-chapter, .rail-foot { display: none; }
-  .page { margin: 0; padding: 2rem 1.25rem calc(4rem + env(safe-area-inset-bottom, 0px)); box-shadow: none; }
+  .page {
+    margin: 0;
+    padding: calc(1.75rem + env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) calc(6.25rem + env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
+    box-shadow: none;
+  }
   .page-title { font-size: 2.1rem; }
   .lede { font-size: 1.08rem; }
-  .chapter { font-size: 1.02rem; line-height: 1.66; }
+  .chapter { font-size: 1.04rem; line-height: 1.68; }
   .chapter h2 { font-size: 1.5rem; margin-top: 2.4rem; }
-  .chapter section, .chapter h2, .chapter tr { scroll-margin-top: 4.75rem; }
+  .chapter section, .chapter h2, .chapter tr { scroll-margin-top: 1.5rem; }
   .pat-matrix { grid-template-columns: repeat(2, 1fr); }
+  details.fam-ref summary { min-height: 52px; align-items: center; padding: 0.85rem 0; }
+  .inst-btn { min-height: 52px; font-size: 1rem; border-radius: 6px; }
+  .inst-btn-sec { min-height: 48px; padding: 0.65rem 1.1rem; border-radius: 6px; }
+  .inst-file-input { min-height: 48px; padding: 0.35rem 0; font-size: 14px; }
+  .inst-file-input::file-selector-button { min-height: 44px; padding: 0.5rem 0.9rem; border-radius: 6px; }
+  .drawer-panel {
+    width: 100%;
+    max-width: 100%;
+    margin-top: auto;
+    max-height: 86dvh;
+    border-radius: 16px 16px 0 0;
+    padding: 1.25rem 1.25rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  .drawer-close { min-width: 48px; min-height: 48px; font-size: 1.25rem; }
+  .drawer-list button { min-height: 48px; padding: 0.75rem 0; font-size: 1rem; }
+  .command { padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.65rem 0.75rem; }
+  .command-bar { max-height: 82dvh; padding: 0.85rem 0.9rem 0.8rem; border-radius: 12px; }
+  .command-input { min-height: 48px; font-size: 16px; padding: 0.65rem 0.8rem; }
+  .cmd-close { min-width: 48px; min-height: 48px; }
+  .cmd-tab { min-height: 44px; padding: 0.5rem 0.6rem; font-size: 0.9rem; }
+  .page-hit { min-height: 48px; padding: 0.75rem 0.6rem; }
+  footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.2rem; }
 }
 
 @media (max-width: 640px) {
   .history { display: none; }
-  .book-button { padding: 0.5rem 0.75rem; font-size: 0.92rem; }
-  .page { padding: 1.65rem 1rem calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+  .book-button { padding: 0 0.8rem; font-size: 0.92rem; }
+  .page {
+    padding: calc(1.4rem + env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) calc(6rem + env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+  }
   .page-title { font-size: 1.85rem; }
-  .chapter table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 0.88rem; }
-  .chapter th, .chapter td { padding: 0.55rem 0.75rem 0.55rem 0; }
+  .chapter table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 0.9rem; }
+  .chapter th, .chapter td { padding: 0.6rem 0.75rem 0.6rem 0; }
   .chapter td:first-child { white-space: normal; min-width: 5.5rem; }
   .lcd-stage { flex-direction: column; align-items: stretch; gap: 1.1rem; }
   .lcd-bezel { align-self: center; max-width: 100%; }
   .lcd { max-width: 100%; }
   .cl-shot { width: 10.5rem; }
-  .command { padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.65rem 0.75rem; }
-  .command-bar { max-height: 82dvh; padding: 0.75rem 0.85rem 0.7rem; }
-  .command-input { font-size: 16px; padding: 0.65rem 0.75rem; }
-  .cmd-tab { padding: 0.5rem 0; font-size: 0.88rem; }
-  .page-hit { padding: 0.75rem 0.5rem; }
-  details.fam-ref summary { padding: 1rem 0; }
-  .drawer-panel { padding: calc(1.5rem + env(safe-area-inset-top, 0px)) 1.25rem calc(2rem + env(safe-area-inset-bottom, 0px)); }
-  .drawer-close { width: 2.75rem; height: 2.75rem; font-size: 1.25rem; }
-  .drawer-list button { padding: 0.85rem 0; }
-  .inst-btn { min-height: 3rem; }
 }
 </style>
 </head>
@@ -508,6 +583,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
         </div>
         <input id="rail-search" class="rail-search" type="search" readonly placeholder="Search  /" aria-label="Open command search">
       </div>
+      <a class="mob-live-pill" href="./live.html" aria-label="Open FM-1 Live Companion">LIVE</a>
     </div>
 
     <div class="rail-chapter">

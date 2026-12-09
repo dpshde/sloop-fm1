@@ -2336,27 +2336,942 @@ a { color: inherit; text-decoration: none; }
 
 .sb-mix-btn { display: none; }
 
-/* ---- Responsive tablet / mobile: collapse utility rail into slide-over drawer ---- */
+/* Mobile-only hardware elements are completely invisible on desktop */
+.mob-hdr-actions,
+.mob-sculpt-head,
+.mob-sheet-head,
+.mob-setup-quick,
+.mob-dock,
+.mob-sculpt-backdrop {
+  display: none;
+}
+
+/* ---- Touch-First Handheld Hardware Layout (mobile <= 960px only; zero desktop impact) ---- */
 @media (max-width: 960px) {
-  html, body { overflow: auto; height: auto; }
-  .app { height: auto; min-height: 100dvh; grid-template-rows: auto 1fr 44px; }
-  .hdr { grid-template-columns: 1fr auto; }
-  .hdr-right { display: none; }
-  .workspace { grid-template-columns: 1fr; overflow: visible; }
-  .upper { grid-template-columns: 1fr; }
+  html, body {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: calc(56px + env(safe-area-inset-top, 0px)) minmax(0, 1fr) auto;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  /* 1. Top Instrument Display Bar */
+  .hdr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
+    gap: 8px;
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .hdr-left,
+  .hdr-right {
+    display: none !important;
+  }
+  .hdr-center {
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .hdr-title {
+    font-size: 24px;
+    padding: 6px 8px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-radius: 4px;
+    background: var(--cell-alt);
+    border: 1px solid var(--line);
+  }
+  .hdr-title:active {
+    background: var(--strip);
+  }
+  .hdr-chord-inp {
+    width: min(190px, 52vw);
+    height: 44px;
+    font-size: 18px;
+    border-radius: 4px;
+  }
+  .hdr-engine {
+    height: 44px;
+    min-height: 44px;
+    font-size: 15px;
+    padding: 0 10px;
+    max-width: 58vw;
+    border-radius: 4px;
+  }
+  .hdr-roman {
+    font-size: 14px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mob-hdr-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .mob-hdr-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 11px;
+    background: var(--cell-alt);
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mob-hdr-btn:active {
+    background: var(--ink);
+    color: var(--ink-inv);
+  }
+  .mob-hdr-btn.active {
+    background: var(--ink);
+    color: var(--ink-inv);
+    border-color: var(--ink);
+  }
+  .mob-hdr-btn:disabled {
+    opacity: 0.36;
+  }
+
+  /* 2. Main Workspace Shell */
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .main-col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .upper {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .left-block {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* 3. CHORD View: Sculpt Controls live in a touch-first bottom sheet (zero clutter on stage) */
+  body:not([data-view="synth"]) .row-top {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 46;
+    max-height: 82dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border-top: 2px solid var(--ink);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.28);
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+  body:not([data-view="synth"]).mob-sculpt-open .row-top {
+    display: grid;
+  }
+  body:not([data-view="synth"]).mob-sculpt-open .mob-sculpt-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(18, 15, 11, 0.45);
+    z-index: 45;
+  }
+  body:not([data-view="synth"]).mob-sculpt-open .mob-sculpt-head {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: var(--bar-bg);
+    color: var(--bar-ink);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    border-radius: 14px 14px 0 0;
+  }
+  .mob-sculpt-close {
+    min-width: 56px;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid #4a4238;
+    border-radius: 4px;
+    background: #2b2620;
+    color: var(--bar-ink);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }
+  .mob-sculpt-close:active {
+    background: var(--gold-hi);
+    color: #181410;
+  }
+
+  /* Sculpt sheet cell touch sizing (>= 48px targets) */
+  .row-top .cell {
+    min-height: 92px;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .row-top .sound-cell {
+    grid-column: 1 / -1;
+    min-height: 104px;
+  }
+  .row-top #cell-d2,
+  .row-top #cell-d3,
+  .row-top #cell-d4 {
+    grid-column: 1 / -1;
+    min-height: 86px;
+  }
+  .sound-top-row {
+    gap: 8px;
+  }
+  .key-toggles {
+    gap: 6px;
+  }
+  .key-tog {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+    border-radius: 4px;
+  }
+  .key-dial-row {
+    gap: 14px;
+    align-items: center;
+  }
+  .key-dial-row .dial-wrap {
+    width: 52px;
+    height: 52px;
+    touch-action: none;
+  }
+  .key-dial-row .dial-svg {
+    width: 48px;
+    height: 48px;
+  }
+  .sound-main {
+    font-size: 20px;
+  }
+  .mini-select,
+  .disc-select {
+    min-height: 46px;
+    height: 46px;
+    font-size: 16px;
+    padding: 0 10px;
+    border-radius: 4px;
+  }
+  .disc-segs {
+    gap: 6px;
+  }
+  .disc-seg {
+    min-height: 46px;
+    min-width: 44px;
+    font-size: 15px;
+    border-radius: 4px;
+  }
+
+  /* 4. SYNTH View: Touch-first scrollable synth rack */
+  body[data-view="synth"] .left-block {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  body[data-view="synth"] .row-top {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    flex-shrink: 0;
+  }
+  body[data-view="synth"] .row-top .sound-cell {
+    grid-column: 1 / -1;
+    min-height: 76px;
+  }
+  body[data-view="synth"] .row-top #cell-d2,
+  body[data-view="synth"] .row-top #cell-d3,
+  body[data-view="synth"] .row-top #cell-d4 {
+    grid-column: auto;
+  }
+  body[data-view="synth"] .row-top .cell,
+  body[data-view="synth"] .row-bot .cell {
+    min-height: 98px;
+    padding: 10px;
+  }
+  body[data-view="synth"] .dial-wrap {
+    touch-action: none;
+    min-height: 58px;
+    min-width: 58px;
+  }
+  body[data-view="synth"] .dial-svg {
+    width: 48px;
+    height: 48px;
+  }
+  body[data-view="synth"] .row-mid {
+    min-height: 220px;
+    flex: 0 0 auto;
+  }
+  body[data-view="synth"] .env-panel {
+    padding: 12px;
+    gap: 10px;
+  }
+  body[data-view="synth"] .env-svg {
+    touch-action: none;
+    min-height: 140px;
+  }
+  body[data-view="synth"] .env-vals {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  body[data-view="synth"] .env-val {
+    min-height: 48px;
+    touch-action: none;
+    justify-content: center;
+    border-radius: 4px;
+  }
+  body[data-view="synth"] .row-bot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    flex-shrink: 0;
+  }
+
+  /* 5. CHORD Suggestion Stage: Large MPC-style tactile chord pads */
+  .row-mid {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mid-content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chord-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sug-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sug-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .sug-tabs::-webkit-scrollbar { display: none; }
+  .sug-tab-group {
+    display: inline-flex;
+    flex-shrink: 0;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .sug-tab {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 13px;
+    font-size: 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .sug-type-wrap {
+    display: inline-flex;
+    flex-shrink: 0;
+    height: 44px;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .sug-type-inp {
+    height: 44px;
+    width: 138px;
+    font-size: 14px;
+    padding: 0 10px;
+  }
+  .sug-type-add {
+    height: 44px;
+    min-width: 44px;
+    font-size: 18px;
+  }
+  .sug-meta {
+    display: none;
+  }
+
+  .sug-grid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 10px 14px;
+    gap: 14px;
+  }
+  .sug-lane {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .sug-lane-lbl {
+    padding: 6px 0 0;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+  .sug-lane-cards,
+  .sug-flat-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: minmax(64px, auto);
+    gap: 8px;
+  }
+  @media (max-width: 379px) {
+    .sug-lane-cards,
+    .sug-flat-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .sug-pill {
+    min-height: 64px;
+    padding: 10px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    transition: transform 0.08s ease, background-color 0.1s ease;
+  }
+  .sug-pill:active {
+    transform: scale(0.96);
+  }
+  .sug-ch {
+    font-size: 20px;
+  }
+  .sug-rn {
+    font-size: 12px;
+  }
+
+  /* 6. Touch-First Rhythm Strip (48px tall, horizontal touch scroll when open) */
+  .rhythm-strip {
+    height: 46px;
+    flex-shrink: 0;
+    border-top: 1px solid var(--line);
+  }
+  .rhy-dock-layer {
+    grid-template-columns: 1fr !important;
+    display: flex !important;
+  }
+  .rhy-dock-btn {
+    grid-column: auto !important;
+    width: 100%;
+    height: 46px;
+    min-height: 46px;
+    font-size: 13px;
+    gap: 8px;
+  }
+  .rhy-tray {
+    display: flex !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    clip-path: none !important;
+    transform: translateY(100%);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease;
+    scrollbar-width: none;
+  }
+  .rhy-tray::-webkit-scrollbar { display: none; }
+  .rhythm-strip.expanded .rhy-tray {
+    transform: translateY(0);
+  }
+  .rhy-btn {
+    flex: 0 0 auto;
+    min-width: 78px;
+    height: 46px;
+    padding: 0 10px;
+  }
+  .rhy-close-btn {
+    flex: 0 0 48px;
+    min-width: 48px;
+    height: 46px;
+    position: sticky;
+    right: 0;
+  }
+
+  /* 7. Swipeable Harmonic Spine Strip (large thumb-friendly bar pads) */
+  .seq-section {
+    display: block;
+    flex-shrink: 0;
+    background: var(--cell);
+    border-top: 1px solid var(--line-strong);
+  }
+  .seq-grid {
+    display: flex !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    gap: 1px;
+    touch-action: pan-x;
+    scrollbar-width: none;
+  }
+  .seq-grid::-webkit-scrollbar { display: none; }
+  .step-cell {
+    flex: 0 0 84px;
+    min-width: 84px;
+    min-height: 74px;
+    padding: 6px 8px 6px;
+    scroll-snap-align: start;
+  }
+  .step-cell .step-dice {
+    display: none;
+  }
+  .step-ch {
+    font-size: 17px;
+  }
+  .step-rn {
+    font-size: 11px;
+  }
+
+  /* 8. SCORE & MIDI Conversion Stage (touch-first toolbar, zero clipping) */
+  .conv-stage {
+    flex: 1;
+    min-height: 0;
+  }
+  .conv-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 1px;
+    scrollbar-width: none;
+    flex-shrink: 0;
+  }
+  .conv-bar::-webkit-scrollbar { display: none; }
+  .conv-cell,
+  .conv-cell.grow {
+    flex: 0 0 auto !important;
+    min-width: max-content !important;
+    overflow: visible !important;
+    padding: 6px 10px;
+  }
+  .conv-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .conv-step-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 18px;
+  }
+  .score-scroll {
+    padding: 12px 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .score-sheet {
+    padding: 16px 12px;
+  }
+  .roll-wrap {
+    touch-action: pan-x pan-y;
+  }
+
+  /* Chart Export Popover becomes a centered/bottom touch sheet */
+  .chart-pop {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: calc(118px + env(safe-area-inset-bottom, 0px)) !important;
+    top: auto !important;
+    width: auto !important;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.3);
+  }
+  .chart-pop button {
+    min-height: 48px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+
+  /* 9. Right Channel Strip (Mix + XY Strum Pad) -> Full-width Bottom Sheet */
   .rail-col {
     display: none;
     position: fixed;
-    right: 10px;
-    bottom: 50px;
-    width: min(260px, calc(100vw - 20px));
-    border: 2px solid var(--ink);
-    z-index: 35;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 82dvh;
+    border: 0;
+    border-top: 2px solid var(--ink);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.32);
+    z-index: 46;
+    background: var(--chassis);
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
   }
-  .rail-col.mobile-open { display: grid; }
-  .sb-mix-btn { display: inline-flex; }
-  .seq-grid { grid-template-columns: repeat(8, 1fr); }
-  .seq-section { grid-template-rows: 30px auto 34px; }
+  .rail-col.mobile-open {
+    display: flex !important;
+    flex-direction: column;
+  }
+  .rail-col .mob-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bar-bg);
+    color: var(--bar-ink);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .rail-col .mix-block {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto !important;
+    height: auto !important;
+    gap: 1px;
+    flex: 0 0 auto;
+  }
+  .rail-col .mix-block .cell {
+    min-height: 88px;
+    padding: 8px 4px;
+  }
+  .rail-col .mix-block .dial-wrap {
+    touch-action: none;
+    min-width: 48px;
+    min-height: 48px;
+  }
+  .rail-col .touch-pad {
+    min-height: 220px;
+    height: 220px;
+    touch-action: none;
+    flex: 1;
+  }
+
+  /* 10. Setup & Import Drawers -> Native Bottom Sheets */
+  .drawer {
+    position: fixed;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    top: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 86dvh;
+    border: 0;
+    border-top: 2px solid var(--ink);
+    border-radius: 16px 16px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .drawer-head {
+    min-height: 52px;
+    padding: 8px 14px;
+    border-radius: 14px 14px 0 0;
+  }
+  .drawer-head .sb-pill {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .drawer-body {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px;
+    gap: 12px;
+  }
+  .drawer-row {
+    grid-template-columns: 110px minmax(0, 1fr);
+    min-height: 46px;
+  }
+  .drawer-row select,
+  .drawer-row input,
+  .drawer-row .exp-btn {
+    min-height: 46px;
+    font-size: 15px;
+    padding: 0 12px;
+    border-radius: 4px;
+  }
+  .mob-setup-quick {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .mob-quick-lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--label);
+  }
+  .mob-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .mob-quick-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .mob-quick-grid.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mob-qbtn {
+    min-height: 46px;
+    padding: 0 8px;
+    background: var(--cell-alt);
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--ink);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .mob-qbtn.active {
+    background: var(--ink);
+    color: var(--ink-inv);
+    border-color: var(--ink);
+  }
+  .mob-qbtn.accent {
+    background: var(--green);
+    color: #fff;
+    border-color: var(--green);
+  }
+  .mob-qbtn.danger {
+    color: var(--red);
+    border-color: var(--red);
+  }
+  .mob-qbtn:active {
+    opacity: 0.85;
+  }
+
+  /* 11. Hide Desktop Statusbar & Show Thumb-Zone Handheld Hardware Dock */
+  .statusbar {
+    display: none !important;
+  }
+
+  .mob-dock {
+    display: flex;
+    flex-direction: column;
+    background: var(--bar-bg);
+    color: var(--bar-ink);
+    border-top: 1px solid #352f28;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    z-index: 30;
+    flex-shrink: 0;
+  }
+  .mob-transport {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr 1fr;
+    gap: 6px;
+    padding: 7px 10px 5px;
+    border-bottom: 1px solid #2b2620;
+  }
+  .mob-tbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 8px;
+    background: #24201b;
+    border: 1px solid #3c352d;
+    border-radius: 6px;
+    color: var(--bar-ink);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    touch-action: manipulation;
+    white-space: nowrap;
+  }
+  .mob-tbtn:active {
+    background: #383028;
+    color: #fff;
+  }
+  .mob-tbtn.play-on {
+    background: var(--green);
+    border-color: var(--green);
+    color: #fff;
+  }
+  .mob-tbtn.active {
+    background: var(--gold-hi);
+    border-color: var(--gold-hi);
+    color: #181410;
+  }
+  .mob-bpm-btn {
+    touch-action: none;
+  }
+
+  .mob-tabbar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px 8px 5px;
+  }
+  .mob-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    height: 48px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--bar-dim);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mob-tab.active {
+    background: #2b251e;
+    color: var(--gold-hi);
+  }
+  .mob-tab svg {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Playmode HUD on mobile: large 48px touch controls */
+  .pm-hud {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+    padding: 6px;
+    gap: 6px;
+  }
+  .pm-hud .sb-btn,
+  .pm-lens-btn {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  /* Landscape phone compact mode: merge transport + tabs cleanly so workspace stays tall */
+  @media (max-height: 460px) {
+    .app {
+      grid-template-rows: 48px minmax(0, 1fr) auto;
+    }
+    .hdr {
+      height: 48px;
+    }
+    .mob-dock {
+      flex-direction: row;
+      align-items: center;
+      padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+      gap: 6px;
+    }
+    .mob-transport {
+      flex: 1;
+      padding: 0;
+      border-bottom: 0;
+    }
+    .mob-tabbar {
+      flex: 1;
+      padding: 0;
+    }
+    .mob-tab {
+      flex-direction: row;
+      height: 44px;
+      min-height: 44px;
+      gap: 5px;
+    }
+    .mob-tbtn {
+      height: 44px;
+      min-height: 44px;
+    }
+    .step-cell {
+      min-height: 58px;
+    }
+    .sug-pill {
+      min-height: 52px;
+    }
+    .rhythm-strip,
+    .rhy-dock-btn,
+    .rhy-btn,
+    .rhy-close-btn {
+      height: 44px;
+      min-height: 44px;
+    }
+  }
 }
 </style>
 </head>
@@ -2400,6 +3315,15 @@ a { color: inherit; text-decoration: none; }
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
     </div>
+    <div class="mob-hdr-actions">
+      <button id="mob-btn-sculpt" class="mob-hdr-btn" type="button" aria-label="Sculpt active chord and song key">SCULPT</button>
+      <button id="mob-btn-undo" class="mob-hdr-btn" type="button" disabled aria-label="Undo last edit">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5H10a3.5 3.5 0 0 1 0 7H7.5M4.5 6.5 7 4M4.5 6.5 7 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="mob-btn-setup" class="mob-hdr-btn" type="button" aria-label="Open FM-1 setup and hardware sync">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="2.5" y1="8" x2="13.5" y2="8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="2.5" y1="11.5" x2="13.5" y2="11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </div>
   </header>
 
   <!-- MAIN WORKSPACE -->
@@ -2411,6 +3335,10 @@ a { color: inherit; text-decoration: none; }
         <div class="left-block">
           <!-- ROW 1: SOUND/KEY + 4 CROSSHAIR DIALS -->
           <div class="row-top">
+            <div class="mob-sculpt-head">
+              <span id="mob-sculpt-title">SCULPT CHORD · KEY</span>
+              <button id="mob-btn-sculpt-close" class="mob-sculpt-close" type="button">DONE</button>
+            </div>
             <div class="cell sound-cell scope-global" id="cell-sound">
               <div class="sound-top-row">
                 <div class="cell-lbl" id="lbl-sound">KEY · SONG</div>
@@ -2642,6 +3570,10 @@ a { color: inherit; text-decoration: none; }
 
         <!-- COMPACT RIGHT CHANNEL STRIP (MIX + EXPLICIT SEGMENTED CONTROLS + HATCHED STRUM PAD) -->
         <aside id="rail-col" class="rail-col" aria-label="Mix, Timing, and Strum Pad">
+          <div class="mob-sheet-head">
+            <span>MIX &amp; XY STRUM PAD</span>
+            <button id="mob-btn-mix-close" class="mob-sculpt-close" type="button">DONE</button>
+          </div>
           <div class="mix-block" aria-label="FX Sends, Pan, and Level">
             <div class="cell selectable" data-dial="fx1" id="cell-fx1">
               <div class="cell-lbl">DLY</div>
@@ -2868,6 +3800,43 @@ a { color: inherit; text-decoration: none; }
     </div>
   </footer>
 
+  <!-- MOBILE THUMB-ZONE HARDWARE DOCK (hidden on desktop via display:none) -->
+  <nav id="mob-dock" class="mob-dock" aria-label="Handheld FM-1 Controls">
+    <div class="mob-transport">
+      <button id="mob-btn-play" class="mob-tbtn" type="button" aria-label="Play or stop sequence">
+        <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><polygon points="3,2 12,7 3,12" fill="currentColor"/></svg>
+        <span id="mob-play-lbl">PLAY</span>
+      </button>
+      <button id="mob-btn-bpm" class="mob-tbtn mob-bpm-btn" type="button" data-dial-drag="bpm" aria-label="Drag vertically to change tempo">
+        <span id="mob-bpm-lbl">116 BPM</span>
+      </button>
+      <button id="mob-btn-voice" class="mob-tbtn" type="button" aria-label="Switch preview instrument voice">
+        <span id="mob-voice-lbl">FELT</span>
+      </button>
+      <button id="mob-btn-pad" class="mob-tbtn" type="button" aria-label="Open Mix and XY Strum Pad">
+        <span>PAD·MIX</span>
+      </button>
+    </div>
+    <div class="mob-tabbar" role="tablist" aria-label="Mobile workspace mode">
+      <button class="mob-tab active" type="button" role="tab" data-mob-view="chord" aria-selected="true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="6.5" height="6" rx="1"/><rect x="11" y="3" width="6.5" height="6" rx="1"/><rect x="2.5" y="11" width="6.5" height="6" rx="1"/><rect x="11" y="11" width="6.5" height="6" rx="1"/></svg>
+        <span>CHORD</span>
+      </button>
+      <button class="mob-tab" type="button" role="tab" data-mob-view="synth" aria-selected="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 14.5 6.5 5.5 11.5 10 15.5 10 17.5 14.5"/></svg>
+        <span>SYNTH</span>
+      </button>
+      <button class="mob-tab" type="button" role="tab" data-mob-view="score" aria-selected="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><line x1="3" y1="6" x2="17" y2="6"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14" x2="17" y2="14"/><circle cx="7.5" cy="12" r="2" fill="currentColor" stroke="none"/><line x1="9.5" y1="12" x2="9.5" y2="4.5"/></svg>
+        <span>SCORE</span>
+      </button>
+      <button class="mob-tab" type="button" role="tab" data-mob-view="midi" aria-selected="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="6" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="8" y="8.5" width="9" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="5" y="13" width="7" height="3" rx="0.8" fill="currentColor" stroke="none"/></svg>
+        <span>MIDI</span>
+      </button>
+    </div>
+  </nav>
+
   <!-- CHORD CHART EXPORT MENU (FIXED TOP-LEVEL TO AVOID OVERFLOW CLIPPING) -->
   <div id="chart-pop" class="chart-pop hidden" role="menu" aria-label="Chord chart export formats">
     <button id="exp-chart-copy" type="button">COPY TEXT CHART <span>CLIP</span></button>
@@ -2890,6 +3859,7 @@ a { color: inherit; text-decoration: none; }
 </div>
 
 <!-- SETUP BACKDROP & MODAL -->
+<div id="mob-sculpt-backdrop" class="mob-sculpt-backdrop" aria-hidden="true"></div>
 <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
 <div id="setup-drawer" class="drawer" role="dialog" aria-label="FM-1 Companion Setup">
   <div class="drawer-head">
@@ -2897,6 +3867,36 @@ a { color: inherit; text-decoration: none; }
     <button id="btn-setup-close" class="sb-pill" type="button">✕</button>
   </div>
   <div class="drawer-body">
+    <div class="mob-setup-quick" aria-label="Quick Hardware Controls">
+      <div class="mob-quick-lbl">FM-1 HARDWARE SYNC</div>
+      <div class="mob-quick-grid cols-3">
+        <button id="mob-q-midi" class="mob-qbtn" type="button">CONNECT</button>
+        <button id="mob-q-push" class="mob-qbtn" type="button">PUSH</button>
+        <button id="mob-q-pull" class="mob-qbtn" type="button">PULL</button>
+      </div>
+      <div class="mob-quick-lbl">TRACKS 1–4</div>
+      <div class="mob-quick-grid">
+        <button class="mob-qbtn mob-q-trk active" type="button" data-mob-trk="0">T1</button>
+        <button class="mob-qbtn mob-q-trk" type="button" data-mob-trk="1">T2</button>
+        <button class="mob-qbtn mob-q-trk" type="button" data-mob-trk="2">T3</button>
+        <button class="mob-qbtn mob-q-trk" type="button" data-mob-trk="3">T4</button>
+      </div>
+      <div class="mob-quick-lbl">SPINE LENGTH &amp; BAR ACTIONS</div>
+      <div class="mob-quick-grid cols-3">
+        <button id="mob-q-bars-dec" class="mob-qbtn" type="button">− BAR</button>
+        <button id="mob-q-bars-val" class="mob-qbtn" type="button" disabled>8 BARS</button>
+        <button id="mob-q-bars-inc" class="mob-qbtn" type="button">+ BAR</button>
+      </div>
+      <div class="mob-quick-grid cols-3">
+        <button id="mob-q-rate" class="mob-qbtn" type="button">1 BAR</button>
+        <button id="mob-q-rec" class="mob-qbtn" type="button">REC</button>
+        <button id="mob-q-rest" class="mob-qbtn danger" type="button">REST BAR</button>
+      </div>
+      <div class="mob-quick-grid cols-2">
+        <button id="mob-q-theme" class="mob-qbtn" type="button">DARK THEME</button>
+        <button id="mob-q-playmode" class="mob-qbtn" type="button">PLAYMODE</button>
+      </div>
+    </div>
     <div class="drawer-row">
       <label for="midi-in">MIDI IN</label>
       <select id="midi-in"><option value="">No FM-1 detected</option></select>
