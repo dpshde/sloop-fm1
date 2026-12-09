@@ -3450,22 +3450,22 @@
       render();
     });
 
-    // Separate Score sheet light/dark toggle (defaults to app theme, independently toggleable)
+    // Separate Score sheet light/dark toggle (always defaults to crisp light paper; independently toggleable)
     const applyScoreTheme = (st) => {
       $("score-sheet")?.setAttribute("data-score-theme", st);
       if ($("btn-score-theme")) $("btn-score-theme").textContent = st === "dark" ? "SHEET: DARK" : "SHEET: LIGHT";
       updateScoreOverlay();
     };
+    applyScoreTheme("light");
     $("btn-score-theme")?.addEventListener("click", () => {
       const cur = $("score-sheet")?.getAttribute("data-score-theme") || "light";
       applyScoreTheme(cur === "dark" ? "light" : "dark");
     });
 
-    // Dark / Light Theme toggle (persisted + respects system preference)
+    // Dark / Light Theme toggle (persisted + respects system preference; score stays light unless toggled)
     const applyTheme = (theme) => {
       document.documentElement.setAttribute("data-theme", theme);
       if ($("btn-theme")) $("btn-theme").textContent = theme === "dark" ? "LIGHT" : "DARK";
-      applyScoreTheme(theme);
       try { localStorage.setItem("fm1-theme", theme); } catch {}
     };
     let initTheme = "light";
