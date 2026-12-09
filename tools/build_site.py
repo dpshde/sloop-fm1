@@ -164,11 +164,17 @@ def stage(allow_dirty):
     SITE.mkdir(parents=True)
     (SITE / "index.html").write_text(html)
     shutil.copy2(FWSC, SITE / "felucca.fwsc")
+    gap_len = None
+    gap_crc32 = None
     if meta.get("gap"):                          # the Canon gap the page's step writes (tools/canon_installer.py)
         gapf = SRC_HTML.parent / "canon_gap.bin"
         if meta["gap"] != "./canon_gap.bin" or not gapf.is_file() or \
                 hashlib.sha256(gapf.read_bytes()).hexdigest() != meta.get("gap_sha256"):
             die("the page's canon_gap.bin is missing or differs (rebuild: mise run build:fw)")
+        gap_raw = gapf.read_bytes()
+        if len(gap_raw) >= 64 and gap_raw[:4] == b"CNGP":
+            gap_len = int.from_bytes(gap_raw[12:16], "little")
+            gap_crc32 = int.from_bytes(gap_raw[16:20], "little")
         shutil.copy2(gapf, SITE / "canon_gap.bin")
     shutil.copy2(ICON, SITE / "icon-192.png")
     shutil.copy2(THEME / "guide.html", SITE / "guide.html")
@@ -186,7 +192,10 @@ def stage(allow_dirty):
     (SITE / "404.html").write_text('<!DOCTYPE html><meta charset="utf-8"><title>Not found</title>'
                                    '<p>Not found. <a href="/">SLOOP installer</a></p>\n')
     version = {"version": meta["version"], "product": product, "sha256": sha, "bytes": len(raw), "commit": ref,
-               "source": f"{REPO}/tree/{commit}"}
+               "source": f"{REPO}/tree/{commit}", "min_proto": 5, "canon_trk_cmd": 78}
+    if gap_len is not None and gap_crc32 is not None:
+        version["gap_len"] = gap_len
+        version["gap_crc32"] = gap_crc32
     (SITE / "version.json").write_text(json.dumps(version, indent=1) + "\n")
     csp = "; ".join([
         "default-src 'none'",

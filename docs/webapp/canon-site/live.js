@@ -716,6 +716,8 @@
     }
 
     async syncInitial() {
+      // 0. Check firmware version + Canon gap compatibility against ./version.json (cmd 1 INFO + cmd 96 GAP_INFO)
+      await this.checkFirmwareCompat();
       // 1. Get active track + all 4 tracks' engines/levels
       const tr = await this.sendSysEx(27, []); // ED_TRACK
       if (tr && tr.length >= 2 && this.onTrackSelect) {
@@ -738,8 +740,91 @@
       }
     }
 
+    async checkFirmwareCompat() {
+      const pill = $("fw-compat-pill");
+      if (!pill) return;
+      try {
+        let latest = null;
+        try {
+          const r = await fetch(new URL("version.json", document.baseURI || window.location.href).href, { cache: "no-cache" });
+          if (r.ok) latest = await r.json();
+        } catch {}
+        const minProto = Number(latest?.min_proto) || 5;
+
+        // cmd 1 INFO: null-terminated version string, NENGINES, P_COUNT, G_COUNT, NSTEP, P_E0, NENGINES strings, [NTRK], [proto]
+        const info = await this.sendSysEx(1, []);
+        let devVer = "";
+        let proto = 0;
+        if (info && info.length >= 6) {
+          const z = info.indexOf(0);
+          if (z > 0) {
+            devVer = String.fromCharCode(...info.slice(0, z));
+            const nEng = info[z + 1] || 0;
+            let p = z + 6;
+            for (let i = 0; i < nEng && p < info.length; i++) {
+              const nz = info.indexOf(0, p);
+              if (nz < 0) { p = info.length; break; }
+              p = nz + 1;
+            }
+            if (p + 1 < info.length) proto = info[p + 1];
+          }
+        }
+
+        // cmd 96 CANON_GAP INFO: state, live, len (3x7b), crc (5x7b)
+        const gap = await this.sendSysEx(96, []);
+        const hasGap = Boolean(gap && gap.length >= 10);
+        const gapState = hasGap ? gap[0] : -1;
+        const gapLive = hasGap ? gap[1] : 0;
+        const gapLen = hasGap ? (gap[2] | (gap[3] << 7) | (gap[4] << 14)) : 0;
+        const gapCrc = hasGap
+          ? ((gap[5] | (gap[6] << 7) | (gap[7] << 14) | (gap[8] << 21) | ((gap[9] & 15) * (2 ** 28))) >>> 0)
+          : 0;
+
+        const wantCrc = typeof latest?.gap_crc32 === "number" ? (latest.gap_crc32 >>> 0) : null;
+        const wantLen = typeof latest?.gap_len === "number" ? latest.gap_len : null;
+        const wantVer = latest?.version || "2.8.5-canon";
+
+        let status = "ok";
+        let text = "";
+        let tip = `FM-1 ${devVer || "SLOOP"} (proto v${proto})`;
+        if (proto && proto < minProto) {
+          status = "upgrade";
+          text = "UPGRADE FW →";
+          tip = `FM-1 protocol v${proto} is older than companion requirement v${minProto}. Click to upgrade to ${wantVer}.`;
+        } else if (wantCrc !== null && (!hasGap || !gapLive || gapState !== 1)) {
+          status = "upgrade";
+          text = "UPGRADE FW →";
+          tip = `FM-1 (${devVer || "unknown"}) does not have an active Canon firmware gap. Click to install ${wantVer}.`;
+        } else if (!hasGap && devVer && !/canon/i.test(devVer)) {
+          status = "upgrade";
+          text = "UPGRADE FW →";
+          tip = `FM-1 (${devVer}) is not running Canon SLOOP. Click to install ${wantVer}.`;
+        } else if (wantCrc !== null && (gapCrc !== wantCrc || (wantLen !== null && gapLen !== wantLen))) {
+          status = "update";
+          text = "FW UPDATE →";
+          tip = `Connected FM-1 (${devVer || "canon"}, gap 0x${gapCrc.toString(16).padStart(8, "0")}) differs from latest ${wantVer} (0x${wantCrc.toString(16).padStart(8, "0")}). Click to update.`;
+        } else if (latest?.version && devVer && devVer !== latest.version) {
+          status = "update";
+          text = "FW UPDATE →";
+          tip = `Connected FM-1 ${devVer}; latest is ${latest.version}. Click to update.`;
+        }
+
+        pill.title = tip;
+        if (status === "ok") {
+          pill.classList.add("hidden");
+          pill.textContent = "";
+        } else {
+          pill.textContent = text;
+          pill.style.borderColor = status === "upgrade" ? "#b8332a" : "#c88d20";
+          pill.style.color = status === "upgrade" ? "#b8332a" : "#9e6b00";
+          pill.classList.remove("hidden");
+        }
+      } catch {}
+    }
+
     updateStatus() {
       this.connected = Boolean(this.input || this.output);
+      if (!this.connected) $("fw-compat-pill")?.classList.add("hidden");
       const name = (this.output?.name || this.input?.name || "OFFLINE").slice(0, 12).toUpperCase();
       this.onStatus(this.connected, this.connected ? name : "CONNECT FM-1");
     }

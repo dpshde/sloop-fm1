@@ -245,6 +245,30 @@ echo "Open http://localhost:8766 (or Rex forwarded port) in Chrome to flash 2.8.
 python3 -m http.server 8766 --bind 0.0.0.0 --directory build/installer
 """
 
+[tasks."fw:check"]
+description = "Check if a USB-connected FM-1 firmware + Canon gap matches local build/canon_gap.bin"
+run = """
+python3 - <<'PY'
+import pathlib, subprocess, sys
+gap = pathlib.Path("build/canon_gap.bin")
+if not gap.is_file():
+    sys.exit("build/canon_gap.bin missing — run: mise run build:canon")
+raw = gap.read_bytes()
+want_len = int.from_bytes(raw[12:16], "little")
+want_crc = int.from_bytes(raw[16:20], "little")
+p = subprocess.run([sys.executable, "tools/fm1_canon_gap.py", "info"], text=True, capture_output=True)
+out = (p.stdout + p.stderr).strip()
+print(out)
+if p.returncode != 0:
+    sys.exit(p.returncode)
+if f"{want_crc:08x}" in out.lower() and str(want_len) in out:
+    print(f"OK: FM-1 Canon gap matches local build (len={want_len}, crc=0x{want_crc:08x})")
+else:
+    print(f"UPGRADE NEEDED: local build expects len={want_len}, crc=0x{want_crc:08x} — run: mise run flash")
+    sys.exit(2)
+PY
+"""
+
 [tasks.flash]
 description = "Gate-checked USB-MIDI CLI install of the Canon build (runs tests + builds .fwsc + flashes local FM-1)"
 depends = ["test:canon-all", "test:canon", "build:canon"]
