@@ -261,6 +261,7 @@
 
     const cmd = document.getElementById("command");
     const cmdScrim = document.getElementById("cmd-scrim");
+    const cmdClose = document.getElementById("cmd-close");
     const input = document.getElementById("q");
     const list = document.getElementById("q-results");
     const meta = document.getElementById("q-meta");
@@ -373,6 +374,7 @@
     railSearch?.addEventListener("focus", () => { railSearch.blur(); openCommand(); });
     railSearch?.addEventListener("click", () => openCommand());
     cmdScrim?.addEventListener("click", closeCommand);
+    cmdClose?.addEventListener("click", closeCommand);
     input?.addEventListener("input", renderSearch);
     chips.forEach((c) => c.addEventListener("click", () => {
       activeCat = c.dataset.cat;

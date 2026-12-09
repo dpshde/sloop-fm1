@@ -75,7 +75,7 @@
 
   const CT_INV = ["ROOT", "1ST", "2ND", "3RD"];
 
-  /* All 8 four-beat rhythm patterns (canon_track.c CT_PAT) */
+  /* Four-beat rhythm patterns (canon_track.c CT_PAT + offbeat syncopations) */
   const CT_PAT = [
     { name: "WHOLE", hit: 0x1, tie: 0xE },
     { name: "HALF",  hit: 0x5, tie: 0xA },
@@ -84,6 +84,8 @@
     { name: "1--4",  hit: 0x9, tie: 0x6 },
     { name: "1-34",  hit: 0xD, tie: 0x2 },
     { name: "12-4",  hit: 0xB, tie: 0x4 },
+    { name: "--34",  hit: 0xC, tie: 0x0 },
+    { name: "-234",  hit: 0xE, tie: 0x0 },
     { name: "STAB",  hit: 0x1, tie: 0x0 },
   ];
 
@@ -388,23 +390,125 @@
     },
   };
 
-  /* ---- Built-in Web Audio Polyphonic Preview Synth ---- */
+  /* ---- Built-in Web Audio Polyphonic Preview Synth (Canon Felt Piano · Pure Sine · Analog Saw · FM-1 HW) ---- */
+  const VOICE_MODES_PREVIEW = [
+    { id: "felt", label: "FELT" },
+    { id: "sine", label: "SINE" },
+    { id: "saw",  label: "SAW" },
+    { id: "fm1",  label: "FM-1" },
+  ];
+
   class PreviewSynth {
     constructor() {
       this.ctx = null;
+      this.analyser = null;
+      this.outBus = null;
       this.enabled = true;
+      this.voice = localStorage.getItem("sloop-voice-mode") || "felt";
+      this.wasmMod = null;
+      this.feltBufs = new Map();
+      this.scopeStarted = false;
     }
     ensure() {
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         this.ctx = new AC();
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 256;
+        this.analyser.smoothingTimeConstant = 0.72;
+        this.outBus = this.ctx.createGain();
+        this.outBus.gain.value = 1.0;
+        this.liveFilter = this.ctx.createBiquadFilter();
+        this.liveFilter.type = "lowpass";
+        this.liveFilter.frequency.value = 18000;
+        this.liveFilter.Q.value = 0.7;
+        this.outBus.connect(this.liveFilter);
+        this.liveFilter.connect(this.analyser);
+        this.analyser.connect(this.ctx.destination);
       }
       if (this.ctx.state === "suspended") this.ctx.resume();
+      if (!this.scopeStarted) this.startScope();
       return this.ctx;
     }
+    setLiveFilter(flt, res) {
+      if (!this.liveFilter || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const cutoff = 240 + Math.pow(Math.max(0, Math.min(127, flt)) / 127, 2) * 14000;
+      const q = 0.5 + (Math.max(0, Math.min(127, res)) / 127) * 9;
+      this.liveFilter.frequency.setTargetAtTime(cutoff, now, 0.015);
+      this.liveFilter.Q.setTargetAtTime(q, now, 0.015);
+    }
+    prewarmFelt() {
+      if (this.wasmMod) return;
+      if (typeof getCanonWasm === "function") {
+        getCanonWasm().then((m) => { this.wasmMod = m; }).catch(() => {});
+      }
+    }
+    getFeltBuffer(ctx, midi) {
+      if (this.feltBufs.has(midi)) return this.feltBufs.get(midi);
+      const mod = this.wasmMod;
+      if (!mod || typeof mod.renderFeltStereo !== "function") return null;
+      const sr = 24000;
+      const pcm = mod.renderFeltStereo(
+        new Uint8Array([midi]),
+        new Float32Array([0]),
+        new Float32Array([1.5]),
+        new Float32Array([0.78]),
+        sr,
+        (midi * 31) & 0xffff
+      );
+      if (!pcm || pcm.length < 4) return null;
+      const half = pcm.length >>> 1;
+      const buf = ctx.createBuffer(2, half, sr);
+      buf.getChannelData(0).set(pcm.subarray(0, half));
+      buf.getChannelData(1).set(pcm.subarray(half, half * 2));
+      this.feltBufs.set(midi, buf);
+      return buf;
+    }
+    startScope() {
+      const canvas = $("scope-canvas");
+      if (!canvas) return;
+      this.scopeStarted = true;
+      const g = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const buf = new Uint8Array(128);
+      const draw = () => {
+        g.clearRect(0, 0, w, h);
+        let hasSignal = false;
+        if (this.analyser && this.ctx && this.ctx.state === "running") {
+          this.analyser.getByteTimeDomainData(buf);
+          for (let i = 0; i < buf.length; i++) {
+            if (Math.abs(buf[i] - 128) > 1) { hasSignal = true; break; }
+          }
+        }
+        g.beginPath();
+        g.lineWidth = 2;
+        g.strokeStyle = hasSignal ? "#e8be5a" : "#7a6f62";
+        if (hasSignal) {
+          for (let i = 0; i < buf.length; i++) {
+            const x = (i / (buf.length - 1)) * w;
+            const v = (buf[i] - 128) / 128;
+            const y = h * 0.5 + Math.max(-1, Math.min(1, v * 2.6)) * (h * 0.42);
+            if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+          }
+        } else {
+          // Calm miniature sine glyph at rest
+          for (let i = 0; i <= 32; i++) {
+            const u = i / 32;
+            const x = u * w;
+            const y = h * 0.5 + Math.sin(u * Math.PI * 2) * (h * 0.24);
+            if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+          }
+        }
+        g.stroke();
+        requestAnimationFrame(draw);
+      };
+      requestAnimationFrame(draw);
+    }
     playChord(notes, params, durationSec = 0.75) {
-      if (!this.enabled || !notes.length) return;
+      if (!this.enabled || !notes.length || this.voice === "fm1") return;
       const ctx = this.ensure();
       if (!ctx) return;
       const now = ctx.currentTime;
@@ -412,48 +516,106 @@
       const rel = 0.12 + (params.rel / 127) * 0.9;
       const cutoff = 260 + Math.pow(params.flt / 127, 2) * 5800;
       const res = 0.5 + (params.res / 127) * 8;
-      const gainLvl = (params.level / 127) * 0.22 / Math.max(1, Math.sqrt(notes.length));
+      const gainLvl = (params.level / 127) * 0.24 / Math.max(1, Math.sqrt(notes.length));
       const panVal = (params.pan / 64);
       const strumSec = (params.strum || 0) / 1000;
+      const ordered = strumSec < 0 ? [...notes].reverse() : notes;
+      const absStrum = Math.abs(strumSec);
+
+      // Canon WASM Stereo Felt Piano mode
+      if (this.voice === "felt" && this.wasmMod) {
+        const master = ctx.createGain();
+        const feltGain = (params.level / 127) * 0.65 / Math.max(1, Math.sqrt(notes.length) * 0.75);
+        master.gain.setValueAtTime(feltGain, now);
+        master.gain.setValueAtTime(feltGain, now + durationSec);
+        master.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + Math.max(0.28, rel));
+        if (ctx.createStereoPanner) {
+          const panner = ctx.createStereoPanner();
+          panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panVal)), now);
+          master.connect(panner);
+          panner.connect(this.outBus);
+        } else {
+          master.connect(this.outBus);
+        }
+        let playedAny = false;
+        ordered.forEach((midi, idx) => {
+          const buf = this.getFeltBuffer(ctx, midi);
+          if (!buf) return;
+          playedAny = true;
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(master);
+          const t0 = now + idx * absStrum;
+          src.start(t0);
+          src.stop(now + durationSec + Math.max(0.32, rel) + 0.08);
+        });
+        if (playedAny) return;
+      }
 
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.frequency.setValueAtTime(cutoff, now);
-      filter.Q.setValueAtTime(res, now);
+      filter.frequency.setValueAtTime(this.voice === "sine" ? 4800 : cutoff, now);
+      filter.Q.setValueAtTime(this.voice === "sine" ? 0.5 : res, now);
 
       const master = ctx.createGain();
+      const dec = 0.04 + (params.dec / 127) * 0.45;
+      const susLvl = Math.max(0.0001, gainLvl * (0.08 + (params.sus / 127) * 0.92));
+      const shapeCurve = (v0, v1, t0, dur, curve) => {
+        const d = Math.max(0.004, dur);
+        const c = Math.max(-1, Math.min(1, Number(curve) || 0));
+        if (Math.abs(c) < 0.02) {
+          master.gain.linearRampToValueAtTime(v1, t0 + d);
+          return;
+        }
+        const n = 24;
+        const arr = new Float32Array(n);
+        const mid = (v0 + v1) * 0.5;
+        const ctrl = Math.max(0.0001, mid + c * Math.abs(v1 - v0) * 0.5);
+        for (let i = 0; i < n; i++) {
+          const u = i / (n - 1);
+          const inv = 1 - u;
+          arr[i] = Math.max(0.0001, inv * inv * v0 + 2 * inv * u * ctrl + u * u * v1);
+        }
+        master.gain.setValueCurveAtTime(arr, t0, d);
+      };
+      const tAtkEnd = now + atk;
+      const tDecEnd = Math.min(now + durationSec, tAtkEnd + dec);
+      const tRelStart = Math.max(tDecEnd, now + durationSec);
       master.gain.setValueAtTime(0.0001, now);
-      master.gain.linearRampToValueAtTime(gainLvl, now + atk);
-      master.gain.exponentialRampToValueAtTime(Math.max(0.0001, gainLvl * (0.25 + (params.sus / 127) * 0.75)), now + atk + 0.15);
-      master.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + rel);
+      shapeCurve(0.0001, gainLvl, now, atk, params.atkCurve);
+      shapeCurve(gainLvl, susLvl, tAtkEnd, Math.max(0.01, tDecEnd - tAtkEnd), params.decCurve);
+      if (tRelStart > tDecEnd) master.gain.setValueAtTime(susLvl, tRelStart);
+      shapeCurve(susLvl, 0.0001, tRelStart, rel, params.relCurve);
 
       if (ctx.createStereoPanner) {
         const panner = ctx.createStereoPanner();
         panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panVal)), now);
         filter.connect(master);
         master.connect(panner);
-        panner.connect(ctx.destination);
+        panner.connect(this.outBus);
       } else {
         filter.connect(master);
-        master.connect(ctx.destination);
+        master.connect(this.outBus);
       }
 
-      const ordered = strumSec < 0 ? [...notes].reverse() : notes;
-      const absStrum = Math.abs(strumSec);
+      const isSine = this.voice !== "saw";
       ordered.forEach((midi, idx) => {
         const t0 = now + idx * absStrum;
         const freq = 440 * Math.pow(2, (midi - 69) / 12);
         const osc = ctx.createOscillator();
         const osc2 = ctx.createOscillator();
-        osc.type = "sawtooth";
-        osc2.type = "triangle";
+        osc.type = isSine ? "sine" : "sawtooth";
+        osc2.type = isSine ? "sine" : "triangle";
         osc.frequency.setValueAtTime(freq, t0);
-        osc2.frequency.setValueAtTime(freq * 1.003, t0);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.55, t0);
-        osc.connect(g);
-        osc2.connect(g);
-        g.connect(filter);
+        osc2.frequency.setValueAtTime(isSine ? freq * 2 : freq * 1.003, t0);
+        const g1 = ctx.createGain();
+        const g2 = ctx.createGain();
+        g1.gain.setValueAtTime(isSine ? 0.85 : 0.55, t0);
+        g2.gain.setValueAtTime(isSine ? 0.08 : 0.55, t0);
+        osc.connect(g1);
+        osc2.connect(g2);
+        g1.connect(filter);
+        g2.connect(filter);
         osc.start(t0);
         osc2.start(t0);
         osc.stop(now + durationSec + rel + 0.05);
@@ -462,9 +624,13 @@
     }
   }
 
-  /* ---- SLOOP WebMIDI SysEx Transport ---- */
+  /* ---- SLOOP WebMIDI SysEx Transport (v13: Full Synth Sync + Live Canon Chords Sync) ---- */
+  const G_BPM = 0;
+  const G_ENGSEL = 20;
+  const ED_CANON_TRK = 78;
+
   class SloopMidi {
-    constructor(onStatus, onNote, onParamPush) {
+    constructor(onStatus, onNote, onParamPush, onCanonSync, onTrackSelect) {
       this.access = null;
       this.input = null;
       this.output = null;
@@ -472,9 +638,12 @@
       this.onStatus = onStatus;
       this.onNote = onNote;
       this.onParamPush = onParamPush;
+      this.onCanonSync = onCanonSync;
+      this.onTrackSelect = onTrackSelect;
       this.pending = null;
       this.queue = Promise.resolve();
       this.connected = false;
+      this.pingTimer = null;
     }
 
     async connect() {
@@ -520,23 +689,52 @@
     bindOutput(out) {
       this.output = out || null;
       this.updateStatus();
+      if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
       if (this.output && this.input) {
-        this.sendSysEx(22, [3]).catch(() => {}); // WATCH on (v4)
+        this.sendSysEx(22, [3]).catch(() => {}); // WATCH on (v4: CHANGED + RELOAD + TRACK_CHANGED + CANON_TRK)
         this.syncInitial();
+        // Keep WATCH alive (FM-1 drops WATCH after 3000ms without a request)
+        this.pingTimer = setInterval(() => {
+          if (this.output && this.input) this.sendSysEx(25, []).catch(() => {});
+        }, 1500);
+      }
+    }
+
+    async dumpTrack(trkIdx) {
+      const d = await this.sendSysEx(29, [trkIdx & 3]); // ED_TRACK_DUMP: track, engine, preset, P_COUNT x v14
+      if (!d || d.length < 5) return;
+      const t = d[0] & 3;
+      const eng = d[1];
+      const count = Math.floor((d.length - 3) / 2);
+      if (this.onParamPush) {
+        this.onParamPush(t, -1, eng, false);
+        for (let id = 0; id < Math.min(71, count); id++) {
+          const val = SloopMidi.decV14(d[3 + id * 2], d[4 + id * 2]);
+          this.onParamPush(t, id, val, false);
+        }
       }
     }
 
     async syncInitial() {
-      const dump = await this.sendSysEx(4, []); // DUMP selected track + globals
-      if (!dump || dump.length < 4) return;
-      const eng = dump[0];
-      const count = Math.floor((dump.length - 2) / 2);
-      if (this.onParamPush) {
-        this.onParamPush(null, -1, eng); // -1 = engine
-        for (let id = 0; id < Math.min(54, count); id++) {
-          const val = SloopMidi.decV14(dump[2 + id * 2], dump[3 + id * 2]);
-          this.onParamPush(null, id, val);
-        }
+      // 1. Get active track + all 4 tracks' engines/levels
+      const tr = await this.sendSysEx(27, []); // ED_TRACK
+      if (tr && tr.length >= 2 && this.onTrackSelect) {
+        this.onTrackSelect(tr[0] & 3);
+      }
+      // 2. Pull full synth parameters for all 4 tracks
+      for (let t = 0; t < 4; t++) await this.dumpTrack(t);
+      // 3. Pull global BPM via ED_DUMP
+      const dump = await this.sendSysEx(4, []);
+      if (dump && dump.length >= 2 + 72 * 2 && this.onParamPush) {
+        const bpm = SloopMidi.decV14(dump[2 + 71 * 2], dump[3 + 71 * 2]);
+        if (bpm >= 40 && bpm <= 240) this.onParamPush(null, -2, bpm, false);
+      }
+      // 4. Pull live Canon Chords Spine (ED_CANON_TRK = 78, op 0)
+      const ct = await this.sendSysEx(ED_CANON_TRK, [0]);
+      if (ct && ct.length >= 86 && ct[0] === 0 && this.onCanonSync) {
+        this.onCanonSync(ct.slice(1));
+      } else {
+        render();
       }
     }
 
@@ -562,7 +760,7 @@
         const timer = setTimeout(() => {
           if (this.pending && this.pending.cmd === cmd) this.pending = null;
           resolve(null);
-        }, 120);
+        }, 160);
         this.pending = { cmd, resolve: (data) => { clearTimeout(timer); resolve(data); } };
         try { this.output.send(frame); } catch { clearTimeout(timer); this.pending = null; resolve(null); }
       }));
@@ -573,6 +771,30 @@
       if (!this.output) return;
       const [lo, hi] = SloopMidi.encV14(val);
       this.sendSysEx(31, [trk & 3, id & 0x7F, lo, hi]);
+    }
+
+    sendGlobalParam(id, val) {
+      if (!this.output) return;
+      const [lo, hi] = SloopMidi.encV14(val);
+      this.sendSysEx(3, [1, id & 0x7F, lo, hi]); // ED_SET scope=1 (global)
+    }
+
+    sendCanonSpine(st) {
+      if (!this.output) return;
+      const args = [
+        1, // op 1 = SET FULL
+        st.focus & 15,
+        mod12(st.keyRoot),
+        st.scale & 0x7F,
+        Math.max(0, Math.min(16, st.loopBars || 0)),
+        st.rate & 3,
+      ];
+      for (let i = 0; i < 16; i++) {
+        const b = st.bars[i] || { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, pat: 0 };
+        const r = b.root < 12 ? b.root : (b.root === CT_HOLD ? 12 : 13);
+        args.push(r, b.quality & 0x7F, b.ext & 0x7F, b.inv & 3, b.pat & 7);
+      }
+      return this.sendSysEx(ED_CANON_TRK, args).catch(() => null);
     }
 
     sendNotes(notes, on, vel = 96, ch = 0) {
@@ -594,12 +816,20 @@
           cb(payload);
           return;
         }
-        if (cmd === 23 && payload.length >= 4) { // CHANGED push
+        if (cmd === 23 && payload.length >= 4) { // ED_CHANGED push
           const scope = payload[0], id = payload[1], val = SloopMidi.decV14(payload[2], payload[3]);
-          if (scope === 0) this.onParamPush(null, id, val);
-        } else if (cmd === 32 && payload.length >= 4) { // TRACK_CHANGED push
+          if (scope === 0 && this.onParamPush) this.onParamPush(null, id, val, true);
+          else if (scope === 1 && id === G_BPM && this.onParamPush) this.onParamPush(null, -2, val, true);
+        } else if (cmd === 24 && payload.length >= 3) { // ED_RELOAD push (engine, preset, or track changed on FM-1)
+          const eng = payload[0], sel = payload[2] & 3;
+          if (this.onTrackSelect) this.onTrackSelect(sel);
+          if (this.onParamPush) this.onParamPush(sel, -1, eng, false);
+          this.dumpTrack(sel).then(() => render());
+        } else if (cmd === 32 && payload.length >= 4) { // ED_TRACK_CHANGED push
           const trk = payload[0], id = payload[1], val = SloopMidi.decV14(payload[2], payload[3]);
-          this.onParamPush(trk, id, val);
+          if (this.onParamPush) this.onParamPush(trk, id, val, true);
+        } else if (cmd === ED_CANON_TRK && payload.length >= 86 && payload[0] === 0) { // Live Canon Chords push from FM-1
+          if (this.onCanonSync) this.onCanonSync(payload.slice(1));
         }
         return;
       }
@@ -617,6 +847,7 @@
       engine: i === 0 ? 0 : i === 1 ? 2 : i === 2 ? 12 : 0,
       p1: 59, p2: 12, flt: 88, res: 26,
       atk: 4, dec: 52, sus: 88, rel: 64,
+      atkCurve: 0, decCurve: -0.4, relCurve: -0.5,
       lfoDepth: 0, lfoRate: 29, lfoDest: 0, lfoWave: 1,
       fx1: 26, fx2: 45, pan: 0, level: 96,
       voice: 0, quant: 1, glide: 0, swing: 0,
@@ -640,6 +871,9 @@
     loopBars: 8, // explicit 1..16 bar spine length
     scorePerSys: 4, // 4 or 8 bars per engraved system
     rate: 1,     // 0=1/2 BAR, 1=1 BAR, 2=2 BAR
+    rhythmOpen: false,
+    playmode: false,
+    playLens: "quiet", // "quiet" | "score" | "midi"
     sugMode: "suggest", // "suggest" | "browse" | "vary"
     selectedDial: "d0",
     bpm: 116,
@@ -725,6 +959,26 @@
   const synth = new PreviewSynth();
   const activeMidiNotes = new Set();
   let playTimer = null;
+  let suppressFm1CanonPush = false;
+  let lastPushedCanonSig = "";
+  let canonPushTimer = null;
+
+  function canonSpineSig() {
+    return `${state.focus}|${state.keyRoot}|${state.scale}|${state.loopBars}|${state.rate}|` +
+      state.bars.map((b) => `${b.root},${b.quality},${b.ext},${b.inv},${b.pat}`).join(";");
+  }
+
+  function scheduleCanonSync() {
+    if (suppressFm1CanonPush || !midi.connected || !midi.output) return;
+    const sig = canonSpineSig();
+    if (sig === lastPushedCanonSig) return;
+    lastPushedCanonSig = sig;
+    if (canonPushTimer) clearTimeout(canonPushTimer);
+    canonPushTimer = setTimeout(() => {
+      canonPushTimer = null;
+      if (midi.connected && midi.output) midi.sendCanonSpine(state);
+    }, 28);
+  }
 
   const midi = new SloopMidi(
     (connected, label) => {
@@ -732,6 +986,10 @@
       const txt = $("midi-status");
       if (txt) txt.textContent = label;
       btn?.classList.toggle("on", connected);
+      if (connected && synth.voice !== "fm1") {
+        synth.voice = "fm1";
+        if ($("voice-mode-lbl")) $("voice-mode-lbl").textContent = "FM-1";
+      }
     },
     (note, isOn) => {
       if (isOn) {
@@ -749,7 +1007,13 @@
         activeMidiNotes.delete(note);
       }
     },
-    (trk, id, val) => {
+    (trk, id, val, doRender = true) => {
+      if (id === -2) {
+        state.bpm = Math.max(40, Math.min(240, val));
+        if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+        if (doRender) render();
+        return;
+      }
       const t = state.tracks[trk ?? state.track];
       if (!t) return;
       if (id === -1) t.engine = Math.max(0, Math.min(ENGINES.length - 1, val));
@@ -766,6 +1030,9 @@
       else if (id === P.ED_SHP) t.p1 = Math.max(0, Math.min(127, val));
       else if (id === P.DIST) t.res = Math.max(0, Math.min(127, val));
       else if (id === P.GLIDE) t.glide = Math.max(0, Math.min(127, val));
+      else if (id === P.LRATE) t.lfoRate = Math.max(0, Math.min(127, val));
+      else if (id === P.LWAVE) t.lfoWave = Math.max(0, Math.min(LFO_WAVES.length - 1, val));
+      else if (id === P.LD_FLT) t.lfoDepth = Math.max(0, Math.min(127, val));
       else if (id === P.VOICE) t.voice = Math.max(0, Math.min(3, val));
       else if (id === P.QUANT) t.quant = Math.max(0, Math.min(2, val));
       else if (id === P.ROOT) state.keyRoot = mod12(val);
@@ -773,7 +1040,34 @@
       else if (id === P.CHORD) t.chordMode = Math.max(0, Math.min(7, val));
       else if (id === P.STRUM) t.strum = Math.max(-64, Math.min(63, val));
       else if (id === P.VLEAD) t.vlead = val ? 1 : 0;
+      if (doRender) render();
+    },
+    (buf) => {
+      if (!buf || buf.length < 85) return;
+      suppressFm1CanonPush = true;
+      state.focus = buf[0] & 15;
+      state.selectedBars = new Set([state.focus]);
+      state.keyRoot = mod12(buf[1]);
+      state.scale = Math.max(0, Math.min(SCALES.length - 1, buf[2]));
+      state.loopBars = buf[3] <= 16 ? buf[3] : 0;
+      state.rate = buf[4] % 3;
+      for (let i = 0; i < 16; i++) {
+        const off = 5 + i * 5;
+        const r = buf[off] < 12 ? buf[off] : (buf[off] === 12 ? CT_HOLD : CT_NO_CHORD);
+        const q = Math.min(CT_QUAL.length - 1, buf[off + 1]);
+        const ex = Math.min(CT_EXT.length - 1, buf[off + 2]);
+        const inv = buf[off + 3] & 3;
+        const pat = Math.min(CT_PAT.length - 1, buf[off + 4]);
+        const prev = state.bars[i];
+        const sameChord = prev && prev.root === r && prev.quality === q && prev.ext === ex && prev.inv === inv;
+        state.bars[i] = { root: r, quality: q, ext: ex, inv, oct: sameChord ? (prev.oct || 0) : 0, pat, customNotes: null };
+      }
+      lastPushedCanonSig = canonSpineSig();
       render();
+      suppressFm1CanonPush = false;
+    },
+    (selTrk) => {
+      state.track = selTrk & 3;
     }
   );
 
@@ -838,11 +1132,12 @@
 
   function renderHeaderChord(bar) {
     const titleEl = $("hdr-title");
+    const engEl = $("hdr-engine");
     const romanEl = $("hdr-roman");
-    const trkNames = ["CHORD 1", "SYNTH 2", "SYNTH 3", "DRUMS 4"];
-    if (state.view !== "synth" && state.track === 0) {
-      const name = formatBarName(bar);
-      titleEl.textContent = `${trkNames[0]} — ${name}`;
+    if (state.view !== "synth") {
+      titleEl.textContent = formatBarName(bar);
+      titleEl.classList.remove("hidden");
+      engEl?.classList.add("hidden");
       const rn = formatRoman(bar, state.keyRoot);
       const q = bar && bar.root < 12 ? CT_QUAL[bar.quality] : null;
       romanEl.textContent = rn || (bar?.root === CT_HOLD ? "HOLD" : "REST");
@@ -850,7 +1145,11 @@
       romanEl.classList.remove("hidden");
     } else {
       const t = state.tracks[state.track];
-      titleEl.textContent = `${trkNames[state.track]} — ${ENGINES[t.engine] || "SYNTH"}`;
+      titleEl.classList.add("hidden");
+      if (engEl) {
+        engEl.value = String(t.engine);
+        engEl.classList.remove("hidden");
+      }
       romanEl.classList.add("hidden");
     }
   }
@@ -897,27 +1196,63 @@
       items = buildVariations(bar, state.keyRoot, state.scale);
       if (meta) meta.textContent = `${scopeTxt} · ${voicedStr} · ${items.length} VARY`;
     }
-    grid.innerHTML = items.map((c, idx) => {
+    const renderCard = (c, idx) => {
       const tmp = { root: c.root, quality: c.quality, ext: c.ext || 0, inv: 0, oct: 0, pat: 0 };
       const label = formatBarName(tmp);
       const rn = formatRoman(tmp, state.keyRoot);
       const sel = bar.root === c.root && bar.quality === c.quality && bar.ext === (c.ext || 0) ? " selected" : "";
-      const tierLbl = c.tier === "safe" ? "SAFE" : c.tier === "color" ? "COLOR" : "BOLD";
-      return `<button class="sug-pill t-${c.tier}${sel}" type="button" data-sug-idx="${idx}">` +
+      return `<button class="sug-pill${sel}" type="button" data-sug-idx="${idx}">` +
         `<span class="sug-ch">${label}</span>` +
-        `<span class="sug-foot"><span class="sug-rn">${rn}</span><span class="sug-tier">${tierLbl}</span></span>` +
+        `<span class="sug-rn">${rn}</span>` +
         `</button>`;
-    }).join("");
+    };
+
+    if (state.sugMode === "suggest") {
+      const lanes = [
+        ["safe", "SAFE"],
+        ["color", "COLOR"],
+        ["bold", "BOLD"],
+      ];
+      grid.innerHTML = lanes.map(([tier, lbl]) => {
+        const cards = items
+          .map((c, idx) => (c.tier === tier ? renderCard(c, idx) : ""))
+          .filter(Boolean)
+          .join("");
+        if (!cards) return "";
+        return `<div class="sug-lane"><div class="sug-lane-lbl t-${tier}">${lbl}</div><div class="sug-lane-cards">${cards}</div></div>`;
+      }).join("");
+    } else {
+      grid.innerHTML = `<div class="sug-flat-cards">${items.map((c, idx) => renderCard(c, idx)).join("")}</div>`;
+    }
     grid._items = items;
   }
 
   function renderEnvelope() {
     const t = state.tracks[state.track];
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const ax = 16 + (t.atk / 127) * 90;
     const dx = ax + 24 + (t.dec / 127) * 95;
     const sy = 126 - (t.sus / 127) * 102;
+    const sx = dx + 28;
     const rx = Math.min(344, dx + 26 + (t.rel / 127) * 110);
-    $("env-path")?.setAttribute("d", `M 16 126 L ${ax.toFixed(1)} 24 L ${dx.toFixed(1)} ${sy.toFixed(1)} L ${(dx + 28).toFixed(1)} ${sy.toFixed(1)} Q ${((dx + 28 + rx) / 2).toFixed(1)} ${sy.toFixed(1)} ${rx.toFixed(1)} 126`);
+
+    const atkC = clamp(Number(t.atkCurve) || 0, -1, 1);
+    const decC = clamp(Number(t.decCurve) || 0, -1, 1);
+    const relC = clamp(Number(t.relCurve) || 0, -1, 1);
+
+    const mxA = (16 + ax) / 2;
+    const cyA = clamp(75 - atkC * 51, 10, 140);
+    const mxD = (ax + dx) / 2;
+    const cyD = clamp((24 + sy) / 2 - decC * Math.max(18, Math.abs(sy - 24)) * 0.85, 10, 140);
+    const mxR = (sx + rx) / 2;
+    const cyR = clamp((sy + 126) / 2 - relC * Math.max(18, Math.abs(126 - sy)) * 0.85, 10, 140);
+
+    const d = `M 16 126 Q ${mxA.toFixed(1)} ${cyA.toFixed(1)} ${ax.toFixed(1)} 24 ` +
+      `Q ${mxD.toFixed(1)} ${cyD.toFixed(1)} ${dx.toFixed(1)} ${sy.toFixed(1)} ` +
+      `L ${sx.toFixed(1)} ${sy.toFixed(1)} ` +
+      `Q ${mxR.toFixed(1)} ${cyR.toFixed(1)} ${rx.toFixed(1)} 126`;
+    $("env-path")?.setAttribute("d", d);
+    $("env-fill")?.setAttribute("d", `${d} Z`);
     $("env-guide")?.setAttribute("x1", dx.toFixed(1));
     $("env-guide")?.setAttribute("x2", dx.toFixed(1));
     $("env-guide")?.setAttribute("y1", sy.toFixed(1));
@@ -933,9 +1268,18 @@
       lines[1].setAttribute("x1", x);       lines[1].setAttribute("x2", x);
       lines[1].setAttribute("y1", y - 4.5); lines[1].setAttribute("y2", y + 4.5);
     };
+    const moveCurve = (id, x, y) => {
+      const c = $(id)?.querySelector("circle");
+      if (!c) return;
+      c.setAttribute("cx", x.toFixed(1));
+      c.setAttribute("cy", y.toFixed(1));
+    };
     moveNode("env-n0", ax, 24);
     moveNode("env-n1", dx, sy);
     moveNode("env-n2", rx, 126);
+    moveCurve("env-c0", mxA, 0.25 * 126 + 0.5 * cyA + 0.25 * 24);
+    moveCurve("env-c1", mxD, 0.25 * 24 + 0.5 * cyD + 0.25 * sy);
+    moveCurve("env-c2", mxR, 0.25 * sy + 0.5 * cyR + 0.25 * 126);
 
     $("val-atk").textContent = t.atk;
     $("val-dec").textContent = t.dec;
@@ -947,18 +1291,64 @@
     const strip = $("rhythm-strip");
     if (!strip) return;
     const curPat = state.bars[state.focus].pat;
-    strip.innerHTML = CT_PAT.map((p, idx) => {
-      let barsHtml = "";
+    const len = loopLen();
+    const isScore = state.view === "score";
+    const mkBars = (p) => {
+      let s = "";
       for (let bt = 0; bt < 4; bt++) {
         const cls = ((p.hit >> bt) & 1) ? "hit" : (((p.tie >> bt) & 1) ? "tie" : "");
-        barsHtml += `<i class="${cls}"></i>`;
+        s += `<i class="${cls}"></i>`;
       }
-      const act = idx === curPat ? " active" : "";
-      return `<button class="rhy-btn${act}" type="button" data-pat="${idx}" title="Set rhythm to ${p.name} (click active to cycle)">` +
-        `<span class="rhy-bars">${barsHtml}</span>` +
-        `<span class="rhy-name">${p.name}</span>` +
+      return s;
+    };
+
+    // Mount persistent dock + tray layers once so CSS clip-path & height transitions animate smoothly
+    let dockLayer = strip.querySelector(".rhy-dock-layer");
+    let trayLayer = strip.querySelector(".rhy-tray");
+    if (!dockLayer || !trayLayer) {
+      strip.innerHTML = `<div class="rhy-dock-layer"></div><div class="rhy-tray"></div>`;
+      dockLayer = strip.querySelector(".rhy-dock-layer");
+      trayLayer = strip.querySelector(".rhy-tray");
+    }
+
+    const colIdx = Math.max(0, Math.min(len - 1, state.focus));
+    const leftPct = isScore ? 42 : (colIdx / len) * 100;
+    const rightPct = isScore ? 42 : ((len - 1 - colIdx) / len) * 100;
+    strip.style.setProperty("--rhy-l", `${leftPct.toFixed(2)}%`);
+    strip.style.setProperty("--rhy-r", `${rightPct.toFixed(2)}%`);
+    strip.classList.toggle("score-dock", isScore);
+    strip.classList.toggle("expanded", state.rhythmOpen);
+
+    // Horizontal expand/collapse chevrons: › expands outward, ‹ collapses back into the bar
+    const chevRight = `<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.25 2.5 7.75 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const chevLeft  = `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.75 2.5 4.25 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+    const p = CT_PAT[curPat] || CT_PAT[0];
+    const selN = state.selectedBars.size;
+    const scopePre = isScore
+      ? `<span class="rhy-name" style="opacity:0.75">${selN > 1 ? `${selN} BARS` : `BAR ${state.focus + 1}`} ·</span>`
+      : (selN > 1 ? `<span class="rhy-name" style="opacity:0.75">×${selN}</span>` : "");
+
+    if (isScore) {
+      dockLayer.style.gridTemplateColumns = "";
+      dockLayer.innerHTML = `<button class="rhy-dock-btn" type="button" data-rhy-toggle title="Expand rhythm picker (or press R to cycle)">` +
+        `${scopePre}<span class="rhy-bars">${mkBars(p)}</span><span class="rhy-name">${p.name}</span><span class="rhy-chev">${chevRight}</span>` +
         `</button>`;
-    }).join("");
+    } else {
+      dockLayer.style.gridTemplateColumns = `repeat(${len}, minmax(0, 1fr))`;
+      dockLayer.innerHTML = `<button class="rhy-dock-btn" type="button" data-rhy-toggle style="grid-column:${colIdx + 1}" title="Expand rhythm picker for Bar ${state.focus + 1} (or press R to cycle)">` +
+        `<span class="rhy-bars">${mkBars(p)}</span><span class="rhy-name">${p.name}</span>${scopePre}<span class="rhy-chev">${chevRight}</span>` +
+        `</button>`;
+    }
+
+    trayLayer.innerHTML = CT_PAT.map((pat, idx) => {
+      const act = idx === curPat ? " active" : "";
+      return `<button class="rhy-btn${act}" type="button" data-pat="${idx}" title="Set rhythm to ${pat.name}">` +
+        `<span class="rhy-bars">${mkBars(pat)}</span>` +
+        `<span class="rhy-name">${pat.name}</span>` +
+        `</button>`;
+    }).join("") +
+      `<button class="rhy-close-btn" type="button" data-rhy-toggle title="Collapse rhythm picker (Esc)" aria-label="Collapse rhythm picker">${chevLeft}</button>`;
   }
 
   function renderRhythmIcon() {
@@ -1006,43 +1396,48 @@
     return { step: info.step, alter: info.alter, oct, diatonic, name: `${info.step}${acc}${oct}` };
   }
 
-  /* Voice leading (matches seq.c VLEAD): chooses the closest inversion/octave to prevNotes
-     while keeping every pitch class of the chord intact (skipped if bar has manual customNotes). */
+  /* Voice leading (matches canon-theory voiceleading.rs + firmware): pins the chord's bass note
+     at the bottom so root/slash-bass identity is never broken, and chooses the closest upper-voice
+     inversion/octave to prevNotes (skipped if bar has manual customNotes). */
   function voiceLedNotes(bar, prevNotes) {
     const base = ctVoice(bar);
-    if (!base.notes.length) return base;
+    if (base.notes.length <= 1) return base;
     if (!state.tracks[0].vlead || !prevNotes || !prevNotes.length || (Array.isArray(bar.customNotes) && bar.customNotes.length)) {
       return base;
     }
-    const prevMean = prevNotes.reduce((a, b) => a + b, 0) / prevNotes.length;
-    const baseNotes = base.notes;
-    let bestNotes = baseNotes;
+    const bass = base.notes[0];
+    const upper = base.notes.slice(1);
+    const prevUpper = prevNotes.length > 1 ? prevNotes.slice(1) : prevNotes;
+    const prevMean = prevUpper.reduce((a, b) => a + b, 0) / prevUpper.length;
+    const homeCenter = bass + 12;
+    let bestUpper = upper;
     let bestCost = Infinity;
 
-    // Test inversions (rotating lowest tone up an octave) + octave shifts (-1, 0, +1)
+    // Test upper-voice inversions (rotating lowest upper tone up an octave) + octave shifts (-1, 0, +1)
     for (let octShift = -1; octShift <= 1; octShift++) {
-      let cur = baseNotes.map((n) => n + octShift * 12);
-      for (let inv = 0; inv < baseNotes.length; inv++) {
+      let cur = upper.map((n) => n + octShift * 12);
+      for (let inv = 0; inv < upper.length; inv++) {
         const cand = [...cur].sort((a, b) => a - b);
-        if (cand[0] >= 36 && cand[cand.length - 1] <= 84) {
+        if (cand[0] > bass && cand[cand.length - 1] <= 84) {
           const mean = cand.reduce((a, b) => a + b, 0) / cand.length;
-          // Sum of nearest-neighbor distances from prevNotes + gentle center pull
+          // Nearest-neighbor motion from previous upper voices + soft gravity toward home register
           let cost = Math.abs(mean - prevMean) * 1.5;
           for (const cn of cand) {
             let dMin = 99;
-            for (const pn of prevNotes) dMin = Math.min(dMin, Math.abs(cn - pn));
-            cost += dMin;
+            for (const pn of prevUpper) dMin = Math.min(dMin, Math.abs(cn - pn));
+            const g = Math.max(0, Math.abs(cn - homeCenter) - 7);
+            cost += dMin + g * g * 0.1;
           }
           if (cost < bestCost) {
             bestCost = cost;
-            bestNotes = cand;
+            bestUpper = cand;
           }
         }
-        // Rotate lowest note up an octave for next inversion candidate
+        // Rotate lowest upper note up an octave for next inversion candidate
         cur = [...cand.slice(1), cand[0] + 12];
       }
     }
-    return { notes: bestNotes, bassPc: mod12(bestNotes[0]) };
+    return { notes: [bass, ...bestUpper], bassPc: base.bassPc };
   }
 
   function voiceSpineBar(barIdx) {
@@ -1116,45 +1511,72 @@
     return events;
   }
 
-  let canonEngraverPromise = null;
+  let canonWasmPromise = null;
   let lastEngravedSvgs = [];
   let lastEngraveKey = "";
   let lastEngraveReport = null;
 
-  async function getCanonEngraver() {
-    if (!canonEngraverPromise) {
-      canonEngraverPromise = (async () => {
+  async function getCanonWasm() {
+    if (!canonWasmPromise) {
+      canonWasmPromise = (async () => {
         const base = document.baseURI || window.location.href;
-        const jsUrl = new URL("wasm/canon_wasm.js?v=a10d4f83", base).href;
-        const wasmUrl = new URL("wasm/canon_wasm_bg.wasm?v=a10d4f83", base).href;
+        const jsUrl = new URL("wasm/canon_wasm.js?v=c8ddf108", base).href;
+        const wasmUrl = new URL("wasm/canon_wasm_bg.wasm?v=c8ddf108", base).href;
         const mod = await import(jsUrl);
         const resp = await fetch(wasmUrl);
         if (!resp.ok) throw new Error(`wasm HTTP ${resp.status}`);
         const buf = await resp.arrayBuffer();
         await mod.default({ module_or_path: buf });
-        return mod.engrave;
+        return mod;
       })().catch((err) => {
-        canonEngraverPromise = null;
+        canonWasmPromise = null;
         throw err;
       });
     }
-    return canonEngraverPromise;
+    return canonWasmPromise;
   }
 
-  /* Lightweight live overlay on top of Canon's engraved SVG: playing bar + playhead + focus/multi-select + Roman numerals */
+  async function getCanonEngraver() {
+    const mod = await getCanonWasm();
+    return mod.engrave;
+  }
+
+  function parseFrac(s) {
+    if (typeof s === "number") return s;
+    const str = String(s || "0");
+    const i = str.indexOf("/");
+    return i < 0 ? Number(str) || 0 : (Number(str.slice(0, i)) || 0) / (Number(str.slice(i + 1)) || 1);
+  }
+
+  /* Lightweight live overlay on top of Canon's engraved SVG: playing notes + focus/multi-select + Roman numerals */
   function updateScoreOverlay() {
     const pagesEl = $("score-pages");
     if (!pagesEl || !lastEngraveReport) return;
     const svgs = pagesEl.querySelectorAll("svg");
     if (!svgs.length) return;
-    const { systems = [], measures = [] } = lastEngraveReport;
+    const { systems = [], measures = [], events = [] } = lastEngraveReport;
     const isDarkSheet = $("score-sheet")?.getAttribute("data-score-theme") === "dark";
     const famColors = isDarkSheet
       ? { perfect: "#6ab0de", major: "#e8be5a", minor: "#56c989", tension: "#ee7167" }
       : { perfect: "#2d5e82", major: "#9e6b00", minor: "#2c6e49", tension: "#b8332a" };
     const ns = "http://www.w3.org/2000/svg";
 
+    // Color the currently sounding engraved notes directly (no full-bar green box)
+    const playingEvs = new Set();
+    if (state.playing && state.playBar >= 0) {
+      const curBeat = state.playBeat % 4;
+      for (const ev of events) {
+        if (ev.rest || ev.measure !== state.playBar) continue;
+        const off = parseFrac(ev.offset);
+        const dur = parseFrac(ev.duration);
+        if (curBeat >= off && curBeat < off + dur) playingEvs.add(String(ev.id));
+      }
+    }
+
     svgs.forEach((svg, pageIdx) => {
+      svg.querySelectorAll("g.ev[data-ev]").forEach((g) => {
+        g.classList.toggle("ev-playing", playingEvs.has(g.getAttribute("data-ev")));
+      });
       let ov = svg.querySelector("g.score-overlay");
       if (!ov) {
         ov = document.createElementNS(ns, "g");
@@ -1173,33 +1595,35 @@
         const yBot = sys.staffTops[sys.staffTops.length - 1] + 5.2;
         const h = yBot - yTop;
 
-        const isPlaying = state.playing && state.playBar === bi;
         const isFocus = state.focus === bi;
         const isMulti = state.selectedBars.size > 1 && state.selectedBars.has(bi);
+        const focusInk = isDarkSheet ? "#efe9de" : "#241d14";
+        const multiInk = isDarkSheet ? "#6ab0de" : "#2d5e82";
 
-        let fill = "transparent";
-        if (isPlaying) fill = "rgba(44, 110, 73, 0.16)";
-        else if (isMulti) fill = "rgba(45, 94, 130, 0.13)";
-        else if (isFocus) fill = "rgba(200, 141, 32, 0.13)";
-
-        parts.push(`<rect class="score-m-hit" data-score-bar="${bi}" x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${fill}"></rect>`);
-        if (isPlaying) {
-          parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.32" fill="#2c6e49" pointer-events="none"></rect>`);
-          const px = x + ((state.playBeat % 4) / 4) * w;
-          parts.push(`<line x1="${px.toFixed(2)}" y1="${yTop.toFixed(2)}" x2="${px.toFixed(2)}" y2="${yBot.toFixed(2)}" stroke="#2c6e49" stroke-width="0.22" pointer-events="none"></line>`);
-        } else if (isFocus) {
-          parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.28" fill="#c88d20" pointer-events="none"></rect>`);
+        parts.push(`<rect class="score-m-hit" data-score-bar="${bi}" x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="transparent"></rect>`);
+        if (isFocus) {
+          parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.3" fill="${focusInk}" pointer-events="none"></rect>`);
+          parts.push(`<rect x="${x.toFixed(2)}" y="${(yBot - 0.16).toFixed(2)}" width="${w.toFixed(2)}" height="0.16" fill="${focusInk}" opacity="0.45" pointer-events="none"></rect>`);
         } else if (isMulti) {
-          parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.28" fill="#2d5e82" pointer-events="none"></rect>`);
+          parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.3" fill="${multiInk}" pointer-events="none"></rect>`);
         }
 
-        // Roman numeral harmonic analysis cleanly engraved under each measure
+        // Roman numeral harmonic analysis aligned cleanly with the chord symbol, below bass stems
         const eff = effectiveBar(bi);
         if (eff && state.bars[bi].root < 12) {
           const rn = formatRoman(eff, state.keyRoot);
           const fam = CT_QUAL[eff.quality]?.fam || "perfect";
           if (rn) {
-            parts.push(`<text x="${(x + 0.6).toFixed(2)}" y="${(yBot + 1.15).toFixed(2)}" font-size="1.45" font-weight="700" font-family="Amaron,Georgia,serif" fill="${famColors[fam] || "currentColor"}" pointer-events="none">${rn}</text>`);
+            const pt = CT_PAT[state.bars[bi]?.pat] || CT_PAT[0];
+            let firstBeat = 0;
+            if (state.bars[bi]?.root !== CT_HOLD) {
+              while (firstBeat < 4 && !((pt.hit >> firstBeat) & 1)) firstBeat++;
+              if (firstBeat >= 4) firstBeat = 0;
+            }
+            const rnX = (typeof m.chords?.[0]?.x === "number")
+              ? m.chords[0].x
+              : (x + 1.0 + (firstBeat / 4) * Math.max(0, w - 1.2));
+            parts.push(`<text x="${rnX.toFixed(2)}" y="${(yBot + 2.35).toFixed(2)}" font-size="1.45" font-weight="700" font-family="Amaron,Georgia,serif" fill="${famColors[fam] || "currentColor"}" pointer-events="none">${rn}</text>`);
           }
         }
       }
@@ -1224,7 +1648,7 @@
     }
 
     getCanonEngraver().then((engraveFn) => {
-      if (state.view !== "score") return;
+      if (state.view !== "score" && !(state.playmode && state.playLens === "score")) return;
       const res = engraveFn(xml, "reflow", targetW, null, null, state.scorePerSys, 8, false);
       const svgs = Array.isArray(res?.svgs) ? res.svgs : [];
       lastEngravedSvgs = svgs;
@@ -1237,10 +1661,10 @@
       pagesEl.querySelectorAll("svg").forEach((svg) => {
         const vb = (svg.getAttribute("viewBox") || "").split(/\s+/).map(Number);
         if (vb.length === 4) {
-          vb[3] += 2.4;
+          vb[3] += 3.6;
           svg.setAttribute("viewBox", vb.join(" "));
           const h = Number(svg.getAttribute("height") || 0);
-          if (h > 0) svg.setAttribute("height", String(Math.round(h + 20)));
+          if (h > 0) svg.setAttribute("height", String(Math.round(h + 28)));
         }
       });
       updateScoreOverlay();
@@ -1465,7 +1889,9 @@
           const bAlt = spB.alter ? `<bass-alter>${spB.alter}</bass-alter>` : "";
           bassXml = `<bass><bass-step>${spB.step}</bass-step>${bAlt}</bass>`;
         }
-        m += `      <harmony><root><root-step>${spR.step}</root-step>${altXml}</root><kind text="${suffix}">${kindStr}</kind>${bassXml}</harmony>\n`;
+        const firstHit = barEvs.find((ev) => !ev.isRest);
+        const offXml = firstHit && firstHit.beat > 0 ? `<offset>${firstHit.beat}</offset>` : "";
+        m += `      <harmony><root><root-step>${spR.step}</root-step>${altXml}</root><kind text="${suffix}">${kindStr}</kind>${bassXml}${offXml}</harmony>\n`;
       }
 
       // Voice 1 (Treble, MIDI >= 60)
@@ -1564,48 +1990,412 @@
     downloadFile(`fm1-canon-${keyStr.toLowerCase()}.abc`, lines.join("\n") + "\n", "text/vnd.abc");
   }
 
-  /* ---- Lossless Canon Spine JSON Export & Import ---- */
-  function exportCanonJson() {
-    const payload = {
-      format: "fm1-canon-spine-v1",
+  /* ---- Chord Chart Exporters (Plain Text, ChordPro .cho, iReal Pro .html) ---- */
+  function asciiChordName(bar) {
+    if (!bar || bar.root === CT_NO_CHORD) return "N.C.";
+    if (bar.root === CT_HOLD) return "%";
+    return formatBarName(bar)
+      .replace(/♭/g, "b")
+      .replace(/♯/g, "#")
+      .replace(/Δ/g, "maj")
+      .replace(/ø/g, "m7b5")
+      .replace(/°/g, "dim");
+  }
+
+  function irealChordName(bar) {
+    if (!bar || bar.root === CT_NO_CHORD) return "n";
+    if (bar.root === CT_HOLD) return "x";
+    const root = pcName(bar.root).replace(/♭/g, "b").replace(/♯/g, "#");
+    const qMap = ["", "-", "7", "-7", "^7", "sus", "o", "+", "sus2", "5", "6", "-6", "h7", "o7", "-^7", "7sus", "7+", "^7#5", "7b5"];
+    let sym = root + (qMap[bar.quality] ?? "");
+    const e = CT_EXT[bar.ext];
+    if (e && e.a && bar.ext > 0) {
+      const en = e.name.replace(/♭/g, "b").replace(/♯/g, "#").split(",")[0];
+      if (/^(9|11|13|b9|#9|#11|b13)$/.test(en) && !sym.endsWith(en)) sym += en;
+    }
+    if (bar.inv > 0) {
+      const { bassPc } = ctVoice(bar);
+      if (bassPc !== bar.root) sym += "/" + pcName(bassPc).replace(/♭/g, "b").replace(/♯/g, "#");
+    }
+    return sym;
+  }
+
+  function buildTextChart() {
+    const len = loopLen();
+    const keyStr = `${pcName(state.keyRoot).replace(/♭/g, "b").replace(/♯/g, "#")} ${SCALES[state.scale].name}`;
+    const lines = [`FM-1 Canon Spine — ${keyStr} (${state.bpm} BPM · 4/4)`, ""];
+    for (let r = 0; r < len; r += 4) {
+      const cells = [];
+      for (let c = 0; c < 4 && r + c < len; c++) {
+        cells.push(asciiChordName(state.bars[r + c]).padEnd(10, " "));
+      }
+      lines.push(`| ${cells.join(" | ")} |`);
+    }
+    return lines.join("\n") + "\n";
+  }
+
+  function buildChordPro() {
+    const len = loopLen();
+    const keyStr = pcName(state.keyRoot).replace(/♭/g, "b").replace(/♯/g, "#") + (isMinorKey(state.scale) ? "m" : "");
+    const lines = [
+      `{title: FM-1 Canon Spine}`,
+      `{subtitle: ${SCALES[state.scale].name} · ${len} bars}`,
+      `{key: ${keyStr}}`,
+      `{tempo: ${state.bpm}}`,
+      `{time: 4/4}`,
+      "",
+    ];
+    for (let r = 0; r < len; r += 4) {
+      const cells = [];
+      for (let c = 0; c < 4 && r + c < len; c++) {
+        cells.push(`[${asciiChordName(state.bars[r + c])}]`);
+      }
+      lines.push(cells.join("   |   ") + "   |");
+    }
+    return lines.join("\n") + "\n";
+  }
+
+  function buildIrealHtml() {
+    const len = loopLen();
+    const keyStr = pcName(state.keyRoot).replace(/♭/g, "b").replace(/♯/g, "#") + (isMinorKey(state.scale) ? "-" : "");
+    const measures = [];
+    for (let i = 0; i < len; i++) measures.push(irealChordName(state.bars[i]) + " ");
+    const body = `T44*A{${measures.join("|")}Z`;
+    const title = `FM-1 Canon Spine (${keyStr})`;
+    const uri = `irealb://${encodeURIComponent(title)}=FM-1=Medium%20Swing=${encodeURIComponent(keyStr)}=n=${encodeURIComponent(body)}`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head>` +
+      `<body><p><a href="${uri}">${title} — Open in iReal Pro</a></p></body></html>\n`;
+  }
+
+  /* ---- Full-State Patch Serialization, Local Auto-Save, Export & Import ---- */
+  const PATCH_STORAGE_KEY = "sloop-companion-patch-v2";
+  let persistTimer = null;
+
+  function serializeFullPatch() {
+    return {
+      format: "fm1-canon-patch-v2",
+      savedAt: new Date().toISOString(),
       keyRoot: state.keyRoot,
       scale: state.scale,
+      useSharps: state.useSharps,
+      transposeFollow: state.transposeFollow,
       bpm: state.bpm,
       rate: state.rate,
       loopBars: state.loopBars,
-      chordMode: state.tracks[0].chordMode,
-      strum: state.tracks[0].strum,
-      vlead: state.tracks[0].vlead,
-      bars: state.bars,
+      track: state.track,
+      previewVoice: synth.voice,
+      bars: state.bars.map((b) => ({
+        root: b.root, quality: b.quality, ext: b.ext, inv: b.inv, oct: b.oct || 0, pat: b.pat || 0,
+        ...(Array.isArray(b.customNotes) ? { customNotes: [...b.customNotes] } : {}),
+      })),
+      tracks: state.tracks.map((t) => ({ ...t, steps: [...t.steps] })),
     };
-    downloadFile(`fm1-canon-spine.canon.json`, JSON.stringify(payload, null, 2) + "\n", "application/json");
+  }
+
+  function applyFullPatch(data, opts = {}) {
+    if (!data || !Array.isArray(data.bars) || data.bars.length !== 16) return false;
+    state.keyRoot = mod12(Number(data.keyRoot) || 0);
+    state.scale = Math.max(0, Math.min(SCALES.length - 1, Number(data.scale) || 0));
+    if (typeof data.useSharps === "boolean") state.useSharps = data.useSharps;
+    if (typeof data.transposeFollow === "boolean") state.transposeFollow = data.transposeFollow;
+    state.bpm = Math.max(40, Math.min(240, Number(data.bpm) || 116));
+    state.rate = Math.max(0, Math.min(2, Number(data.rate) || 1));
+    state.loopBars = Math.max(0, Math.min(16, Number(data.loopBars) || 8));
+    if (typeof data.track === "number") state.track = Math.max(0, Math.min(3, data.track));
+    if (typeof data.previewVoice === "string" && VOICE_MODES_PREVIEW.some((v) => v.id === data.previewVoice)) {
+      synth.voice = data.previewVoice;
+      const m = VOICE_MODES_PREVIEW.find((v) => v.id === synth.voice);
+      if ($("voice-mode-lbl") && m) $("voice-mode-lbl").textContent = m.label;
+    }
+    if (Array.isArray(data.tracks) && data.tracks.length === 4) {
+      state.tracks = data.tracks.map((tr, i) => ({
+        ...makeTrackState(i),
+        ...tr,
+        steps: Array.isArray(tr.steps) && tr.steps.length === 16 ? [...tr.steps] : makeTrackState(i).steps,
+      }));
+    } else {
+      // Backwards-compatible v1 spine-only fields
+      if (typeof data.chordMode === "number") state.tracks[0].chordMode = Math.max(0, Math.min(7, data.chordMode));
+      if (typeof data.strum === "number") state.tracks[0].strum = Math.max(-64, Math.min(63, data.strum));
+      if (typeof data.vlead === "number") state.tracks[0].vlead = data.vlead ? 1 : 0;
+    }
+    state.bars = data.bars.map((b) => ({
+      root: typeof b.root === "number" ? b.root : CT_NO_CHORD,
+      quality: Math.max(0, Math.min(CT_QUAL.length - 1, Number(b.quality) || 0)),
+      ext: Math.max(0, Math.min(CT_EXT.length - 1, Number(b.ext) || 0)),
+      inv: Math.max(0, Math.min(3, Number(b.inv) || 0)),
+      oct: Math.max(-2, Math.min(2, Number(b.oct) || 0)),
+      pat: Math.max(0, Math.min(CT_PAT.length - 1, Number(b.pat) || 0)),
+      customNotes: Array.isArray(b.customNotes) ? b.customNotes.map(Number) : null,
+    }));
+    state.focus = 0;
+    state.selectedBars = new Set([0]);
+    if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+    if (opts.render !== false) render();
+    if (opts.audition) auditionFocus();
+    return true;
+  }
+
+  function schedulePersistPatch() {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      try { localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(serializeFullPatch())); } catch {}
+    }, 250);
+  }
+
+  function restorePersistedPatch() {
+    try {
+      const raw = localStorage.getItem(PATCH_STORAGE_KEY);
+      if (!raw) return false;
+      return applyFullPatch(JSON.parse(raw), { render: false, audition: false });
+    } catch { return false; }
+  }
+
+  function exportCanonJson() {
+    const keySlug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
+    downloadFile(`fm1-canon-${keySlug}.sloop.json`, JSON.stringify(serializeFullPatch(), null, 2) + "\n", "application/json");
   }
 
   function importCanonJson(text) {
     try {
       const data = JSON.parse(text);
-      if (!Array.isArray(data.bars) || data.bars.length !== 16) return;
-      state.keyRoot = mod12(Number(data.keyRoot) || 0);
-      state.scale = Math.max(0, Math.min(SCALES.length - 1, Number(data.scale) || 0));
-      state.bpm = Math.max(40, Math.min(240, Number(data.bpm) || 116));
-      state.rate = Math.max(0, Math.min(2, Number(data.rate) || 1));
-      state.loopBars = Math.max(0, Math.min(16, Number(data.loopBars) || 0));
-      if (typeof data.chordMode === "number") state.tracks[0].chordMode = Math.max(0, Math.min(7, data.chordMode));
-      if (typeof data.strum === "number") state.tracks[0].strum = Math.max(-64, Math.min(63, data.strum));
-      if (typeof data.vlead === "number") state.tracks[0].vlead = data.vlead ? 1 : 0;
-      state.bars = data.bars.map((b) => ({
-        root: typeof b.root === "number" ? b.root : CT_NO_CHORD,
-        quality: Math.max(0, Math.min(CT_QUAL.length - 1, Number(b.quality) || 0)),
-        ext: Math.max(0, Math.min(CT_EXT.length - 1, Number(b.ext) || 0)),
-        inv: Math.max(0, Math.min(3, Number(b.inv) || 0)),
-        oct: Math.max(-2, Math.min(2, Number(b.oct) || 0)),
-        pat: Math.max(0, Math.min(CT_PAT.length - 1, Number(b.pat) || 0)),
-      }));
-      state.focus = 0;
-      $("inp-bpm").value = String(state.bpm);
-      render();
-      auditionFocus();
+      pushUndo("Before Load Patch");
+      applyFullPatch(data, { render: true, audition: true });
     } catch {}
+  }
+
+  /* ---- Universal Song Import (ChordPro, Praise Sheets, MusicXML, MuseScore, MIDI -> A-D Sections + Song Chain) ---- */
+  let importedSong = null;
+  let activeImportedSlot = 0;
+
+  function mapCanonQualityToFm1(q) {
+    // Map canon-theory type_name() -> { quality: 0..18, ext: 0..15 }
+    const s = String(q || "M");
+    const table = {
+      M: [0, 0], "": [0, 0], maj: [0, 0],
+      m: [1, 0], min: [1, 0],
+      "7": [2, 0], dom7: [2, 0],
+      m7: [3, 0], min7: [3, 0],
+      maj7: [4, 0], M7: [4, 0],
+      sus4: [5, 0], sus: [5, 0],
+      dim: [6, 0],
+      aug: [7, 0], "+": [7, 0],
+      sus2: [8, 0],
+      "5": [9, 0],
+      "6": [10, 0],
+      m6: [11, 0],
+      m7b5: [12, 0],
+      dim7: [13, 0],
+      mmaj7: [14, 0], mM7: [14, 0],
+      "7sus4": [15, 0], "9sus4": [15, 1], "13sus4": [15, 6],
+      aug7: [16, 0], "7#5": [16, 0],
+      augmaj7: [17, 0], "maj7#5": [17, 0],
+      "7b5": [18, 0],
+      add9: [0, 1], madd9: [1, 1], "6/9": [10, 1],
+      "9": [2, 1], m9: [3, 1], maj9: [4, 1],
+      "7b9": [2, 2], "7#9": [2, 3],
+      "11": [2, 4], m11: [3, 4],
+      "7#11": [2, 5], "maj7#11": [4, 5],
+      "13": [2, 6], m13: [3, 6], maj13: [4, 6],
+      "7b13": [2, 7],
+      "7b9b13": [2, 13], "7#9b13": [2, 14],
+    };
+    const hit = table[s];
+    if (hit) return { quality: hit[0], ext: hit[1] };
+    if (s.startsWith("m7b5")) return { quality: 12, ext: 0 };
+    if (s.startsWith("dim7")) return { quality: 13, ext: 0 };
+    if (s.startsWith("dim")) return { quality: 6, ext: 0 };
+    if (s.startsWith("aug")) return { quality: 7, ext: 0 };
+    if (s.startsWith("maj")) return { quality: 4, ext: s.includes("9") ? 1 : s.includes("13") ? 6 : 0 };
+    if (s.startsWith("m")) return { quality: s.includes("7") || s.includes("9") || s.includes("11") ? 3 : 1, ext: s.includes("9") ? 1 : 0 };
+    if (s.includes("sus4")) return { quality: s.includes("7") ? 15 : 5, ext: 0 };
+    if (s.includes("sus2")) return { quality: 8, ext: 0 };
+    if (s.includes("7") || s.includes("9") || s.includes("13")) return { quality: 2, ext: s.includes("b9") ? 2 : s.includes("#9") ? 3 : s.includes("13") ? 6 : s.includes("9") ? 1 : 0 };
+    return { quality: 0, ext: 0 };
+  }
+
+  function mapArrangedBarToFm1(ab) {
+    if (!ab || ab.rest || typeof ab.rootPc !== "number") {
+      if (ab?.hold) return { root: CT_HOLD, quality: 0, ext: 0, inv: 0, oct: 0, pat: 0 };
+      return { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, oct: 0, pat: 0 };
+    }
+    const root = mod12(ab.rootPc);
+    const { quality, ext } = mapCanonQualityToFm1(ab.quality);
+    let inv = 0;
+    if (typeof ab.bassPc === "number" && mod12(ab.bassPc) !== root) {
+      const targetBass = mod12(ab.bassPc);
+      for (let candInv = 1; candInv <= 3; candInv++) {
+        const v = ctVoice({ root, quality, ext, inv: candInv, oct: 0, pat: 0 });
+        if (v.bassPc === targetBass) { inv = candInv; break; }
+      }
+    }
+    return { root, quality, ext, inv, oct: 0, pat: 0 };
+  }
+
+  function showSongImportView(mode) {
+    const showResults = mode === "results" && Boolean(importedSong);
+    if ($("song-imp-drop")) $("song-imp-drop").style.display = showResults ? "none" : "flex";
+    if ($("song-imp-paste-wrap")) $("song-imp-paste-wrap").style.display = showResults ? "none" : "flex";
+    if ($("song-imp-results")) $("song-imp-results").style.display = showResults ? "flex" : "none";
+    if (!showResults && $("song-imp-title")) $("song-imp-title").textContent = "IMPORT SONG → FM-1 SECTIONS A–D";
+  }
+
+  function openSongImportDrawer(mode = "picker") {
+    showSongImportView(mode);
+    if (mode === "results" && importedSong) renderSongImportDrawer();
+    $("song-import-drawer")?.classList.add("open");
+    $("drawer-backdrop")?.classList.add("open");
+  }
+
+  function closeSongImportDrawer() {
+    $("song-import-drawer")?.classList.remove("open");
+    if (!$("setup-drawer")?.classList.contains("open")) {
+      $("drawer-backdrop")?.classList.remove("open");
+    }
+  }
+
+  function renderImportedSectionsBar() {
+    const barEl = $("imported-sections-bar");
+    if (!barEl) return;
+    if (!importedSong || !importedSong.slotSections.some((s) => s !== null)) {
+      barEl.classList.add("hidden");
+      barEl.innerHTML = "";
+      return;
+    }
+    barEl.classList.remove("hidden");
+    const slotNames = ["A", "B", "C", "D"];
+    const pills = importedSong.slotSections.map((secIdx, slot) => {
+      if (secIdx === null || !importedSong.sections[secIdx]) return "";
+      const sec = importedSong.sections[secIdx];
+      const on = slot === activeImportedSlot ? " primary" : "";
+      return `<button type="button" class="exp-btn${on}" data-imp-slot="${slot}" title="${sec.bars.map((b) => b.symbol).join(" ")}">${slotNames[slot]}: ${sec.label} (${sec.bars.length})</button>`;
+    }).join("");
+    const chainTxt = importedSong.arrangement
+      .map((st) => {
+        const sl = importedSong.slotSections.indexOf(st.section);
+        return sl >= 0 ? slotNames[sl] : st.label;
+      })
+      .join(" → ");
+    barEl.innerHTML = `<span style="color:var(--label);font-weight:700;">${importedSong.title}</span>${pills}<span style="color:var(--label);margin-left:auto;">CHAIN: ${chainTxt}</span><button type="button" class="exp-btn" id="btn-reopen-imp">SECTIONS</button>`;
+    barEl.querySelectorAll("[data-imp-slot]").forEach((btn) => {
+      btn.addEventListener("click", () => loadImportedSlot(Number(btn.dataset.impSlot)));
+    });
+    $("btn-reopen-imp")?.addEventListener("click", () => openSongImportDrawer("results"));
+  }
+
+  function loadImportedSlot(slotIdx) {
+    if (!importedSong) return;
+    const secIdx = importedSong.slotSections[slotIdx];
+    if (secIdx === null || !importedSong.sections[secIdx]) return;
+    const sec = importedSong.sections[secIdx];
+    activeImportedSlot = slotIdx;
+    state.keyRoot = mod12(importedSong.keyTonicPc || 0);
+    state.scale = importedSong.keyMinor ? 2 : 1; // 1 = MAJOR, 2 = NAT MINOR
+    state.bpm = Math.max(40, Math.min(240, Number(importedSong.bpm) || 116));
+    state.rate = sec.halfBar ? 0 : 1;
+    const bars = Array.from({ length: 16 }, (_, i) =>
+      i < sec.bars.length
+        ? mapArrangedBarToFm1(sec.bars[i])
+        : { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, oct: 0, pat: 0 }
+    );
+    state.bars = bars;
+    state.loopBars = Math.max(1, Math.min(16, sec.bars.length));
+    state.focus = 0;
+    if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+    renderImportedSectionsBar();
+    render();
+    auditionFocus();
+  }
+
+  function renderSongImportDrawer() {
+    if (!importedSong) return;
+    const slotNames = ["A", "B", "C", "D"];
+    $("song-imp-title").textContent = `IMPORT: ${importedSong.title.toUpperCase()}`;
+    $("song-imp-meta").textContent = `KEY: ${importedSong.keyLabel} · ${importedSong.bpm} BPM · ${importedSong.sections.length} UNIQUE SECTION${importedSong.sections.length === 1 ? "" : "S"} · ${importedSong.arrangement.length} SONG STEPS`;
+    const warnEl = $("song-imp-warn");
+    if (importedSong.warnings?.length) {
+      warnEl.style.display = "block";
+      warnEl.textContent = importedSong.warnings.join(" · ");
+    } else {
+      warnEl.style.display = "none";
+    }
+    const slotsEl = $("song-imp-slots");
+    slotsEl.innerHTML = [0, 1, 2, 3].map((slot) => {
+      const curIdx = importedSong.slotSections[slot];
+      const curSec = curIdx !== null ? importedSong.sections[curIdx] : null;
+      const opts = `<option value="-1"${curIdx === null ? " selected" : ""}>— Empty —</option>` +
+        importedSong.sections.map((s, idx) =>
+          `<option value="${idx}"${curIdx === idx ? " selected" : ""}>${s.label} (${s.bars.length} bars · ×${s.occurrences})</option>`
+        ).join("");
+      const preview = curSec ? curSec.bars.map((b) => b.symbol).join(" · ") : "No section assigned";
+      return `<div style="border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong style="font-family:var(--mono);min-width:22px;">${slotNames[slot]}</strong>
+          <select data-slot-pick="${slot}" style="flex:1;font-family:var(--mono);font-size:11px;padding:3px 6px;">${opts}</select>
+          <button type="button" class="exp-btn" data-slot-load="${slot}"${curSec ? "" : " disabled"}>LOAD ${slotNames[slot]}</button>
+        </div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${preview}</div>
+      </div>`;
+    }).join("");
+    slotsEl.querySelectorAll("[data-slot-pick]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const slot = Number(sel.dataset.slotPick);
+        const val = Number(sel.value);
+        importedSong.slotSections[slot] = val >= 0 ? val : null;
+        renderSongImportDrawer();
+        renderImportedSectionsBar();
+      });
+    });
+    slotsEl.querySelectorAll("[data-slot-load]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        loadImportedSlot(Number(btn.dataset.slotLoad));
+        closeSongImportDrawer();
+      });
+    });
+    const chainStr = importedSong.arrangement
+      .map((st) => {
+        const sl = importedSong.slotSections.indexOf(st.section);
+        return sl >= 0 ? `${slotNames[sl]} (${st.label})` : st.label;
+      })
+      .join(" → ");
+    $("song-imp-chain").textContent = `SONG MODE CHAIN: ${chainStr || "—"}`;
+  }
+
+  async function importSongBytes(bytes, filename) {
+    try {
+      const mod = await getCanonWasm();
+      if (typeof mod.importSongArrangement !== "function") {
+        alert("Canon WASM does not include importSongArrangement yet. Hard-refresh to load the new WASM.");
+        return;
+      }
+      const arr = mod.importSongArrangement(bytes, filename, 4, 16);
+      if (!arr || !Array.isArray(arr.sections) || !arr.sections.length) {
+        alert(`No chords found in ${filename}.`);
+        return;
+      }
+      const slotSections = [null, null, null, null];
+      arr.sections.forEach((s, idx) => {
+        if (typeof s.slot === "number" && s.slot >= 0 && s.slot < 4) {
+          slotSections[s.slot] = idx;
+        }
+      });
+      importedSong = { ...arr, slotSections };
+      renderImportedSectionsBar();
+      openSongImportDrawer("results");
+    } catch (err) {
+      alert(`Could not import ${filename}: ${err?.message || err}`);
+    }
+  }
+
+  async function importSongFile(file) {
+    if (file.name.toLowerCase().endsWith(".json")) {
+      importCanonJson(await file.text());
+      closeSongImportDrawer();
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await importSongBytes(bytes, file.name);
   }
 
   function renderSequencer() {
@@ -1613,11 +2403,13 @@
     if (!grid) return;
     const len = loopLen();
     const showSpine = state.track === 0 || state.view !== "synth";
+    const count = showSpine ? len : 16;
+    grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
     const t = state.tracks[state.track];
     let html = "";
-    for (let i = 0; i < 16; i++) {
+    const stepDiceSvg = `<svg class="dice-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>`;
+    for (let i = 0; i < count; i++) {
       const bar = state.bars[i];
-      const out = i >= len ? " out-loop" : "";
       const foc = i === state.focus ? " focus" : "";
       const msel = showSpine && state.selectedBars.size > 1 && state.selectedBars.has(i) ? " multi-sel" : "";
       const ply = i === state.playBar ? " playing" : "";
@@ -1631,15 +2423,16 @@
           const cls = ((pt.hit >> bt) & 1) ? "hit" : (((pt.tie >> bt) & 1) ? "tie" : "");
           pips += `<i class="${cls}"></i>`;
         }
-        html += `<div class="step-cell${out}${foc}${msel}${ply}${has}" data-step="${i}">` +
+        html += `<div class="step-cell${foc}${msel}${ply}${has}" data-step="${i}">` +
           `<div class="step-num">${i + 1}</div>` +
+          `<button class="step-dice dice-btn" type="button" data-step-shuffle="${i}" title="Shuffle Bar ${i + 1} chord (Cmd+Z to undo)" aria-label="Shuffle Bar ${i + 1} chord">${stepDiceSvg}</button>` +
           `<div class="step-ch">${ch}</div>` +
           `<div class="step-rn">${rn}</div>` +
           `<div class="step-foot"><span class="step-dot"></span><span class="step-pips">${pips}</span></div>` +
           `</div>`;
       } else {
         const has = t.steps[i] ? " has-note" : "";
-        html += `<div class="step-cell${out}${foc}${ply}${has}" data-step="${i}">` +
+        html += `<div class="step-cell${foc}${ply}${has}" data-step="${i}">` +
           `<div class="step-num">${i + 1}</div>` +
           `<div class="step-ch"></div>` +
           `<div class="step-foot"><span class="step-dot"></span></div>` +
@@ -1647,7 +2440,8 @@
       }
     }
     grid.innerHTML = html;
-    if ($("val-bars-ctl")) $("val-bars-ctl").textContent = `${len} BAR${len === 1 ? "" : "S"}`;
+    const barsInp = $("val-bars-ctl");
+    if (barsInp && document.activeElement !== barsInp) barsInp.value = String(len);
     if ($("btn-rate-cycle")) $("btn-rate-cycle").textContent = CT_RATES[state.rate].name;
   }
 
@@ -1656,7 +2450,21 @@
     const bar = state.bars[state.focus];
     const eff = effectiveBar(state.focus);
     const isChord = state.view === "chord";
-    const isConv = state.view === "score" || state.view === "midi";
+    const activeLens = state.playmode ? state.playLens : state.view;
+    const isConv = state.playmode || state.view === "score" || state.view === "midi";
+
+    // Playmode frame & HUD
+    $("app-root")?.classList.toggle("playmode", state.playmode);
+    $("pm-hud")?.classList.toggle("hidden", !state.playmode);
+    if (state.playmode) {
+      document.querySelectorAll("[data-pm-lens]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.pmLens === state.playLens);
+      });
+      if ($("pm-play")) {
+        $("pm-play").textContent = state.playing ? "STOP" : "PLAY";
+        $("pm-play").classList.toggle("play-on", state.playing);
+      }
+    }
 
     // Header & view tabs
     $("tab-chord").classList.toggle("active", state.view === "chord");
@@ -1672,18 +2480,16 @@
     $("rail-col")?.classList.toggle("hidden", state.view !== "synth");
     $("conv-stage").classList.toggle("hidden", !isConv);
     if (isConv) {
-      $("score-scroll").classList.toggle("hidden", state.view !== "score");
-      $("roll-wrap").classList.toggle("hidden", state.view !== "midi");
+      $("score-scroll").classList.toggle("hidden", activeLens !== "score");
+      $("roll-wrap").classList.toggle("hidden", activeLens !== "midi");
+      $("play-vis")?.classList.toggle("hidden", activeLens !== "quiet");
       document.querySelectorAll("[data-only]").forEach((el) => {
-        el.classList.toggle("hidden", el.dataset.only !== state.view);
+        el.classList.toggle("hidden", el.dataset.only !== activeLens);
       });
-      $("conv-info").innerHTML = state.view === "score"
-        ? `<strong>CANON SCORE</strong> · ${pcName(state.keyRoot)} ${SCALES[state.scale].name} · ${loopLen()} BARS · ♩=${state.bpm}`
-        : `<strong>DAW MIDI ROLL</strong> · ${loopLen()} BARS · 480 PPQN · STRUM ${t.strum}ms`;
       if ($("btn-score-sys")) $("btn-score-sys").textContent = `${state.scorePerSys} / SYS`;
       // Update inline chord control strip in Score / MIDI views
       const octVal = Math.max(-2, Math.min(2, Number(bar.oct) || 0));
-      $("conv-vlead").textContent = t.vlead ? "VLEAD ON" : "VLEAD OFF";
+      $("conv-vlead").textContent = t.vlead ? "VLEAD" : "VLEAD OFF";
       $("conv-vlead").classList.toggle("on", Boolean(t.vlead));
       $("conv-acc").textContent = state.useSharps ? "♯" : "♭";
       $("conv-acc").classList.toggle("on", state.useSharps);
@@ -1692,15 +2498,18 @@
       $("cv-ext").textContent = bar.root < 12 ? CT_EXT[bar.ext].name : "—";
       $("cv-inv").textContent = bar.root < 12 ? CT_INV[bar.inv] : "—";
       $("cv-oct").textContent = bar.root < 12 ? (octVal > 0 ? `+${octVal}` : String(octVal)) : "—";
-      $("conv-rhythm").textContent = `RHY: ${CT_PAT[bar.pat].name}`;
-      if (state.view === "score") renderScore();
-      else renderPianoRoll();
+      if (activeLens === "score") renderScore();
+      else if (activeLens === "midi") renderPianoRoll();
+      else renderPlayVis();
     }
     renderHeaderChord(eff || bar);
 
     // Top row: Sound/Key Transpose + 5 dials
     const selCount = state.selectedBars.size;
     $("app-root")?.classList.toggle("is-multi", isChord && selCount > 1);
+    const shuffleLbl = selCount > 1 ? `SHUFFLE ${selCount} BARS` : "SHUFFLE ALL";
+    document.querySelectorAll(".shuffle-all-lbl").forEach((el) => { el.textContent = shuffleLbl; });
+    updateUndoBtn();
     const barScopeLabel = isChord ? (selCount > 1 ? `${selCount} BARS` : `BAR ${state.focus + 1}`) : "TRK";
     document.querySelectorAll("[data-scope-bar]").forEach((el) => { el.textContent = barScopeLabel; });
     ["cell-d0", "cell-d1", "cell-d2", "cell-d3", "cell-d4", "cell-b3", "row-seg0"].forEach((id) => {
@@ -1710,6 +2519,7 @@
       el.classList.toggle("scope-global", !isChord);
     });
 
+    $("cell-sound")?.classList.toggle("hidden", !isChord);
     if (isChord) {
       $("lbl-sound").textContent = "KEY · SONG";
       $("val-sound").textContent = `${pcName(state.keyRoot)} ${SCALES[state.scale].name}`;
@@ -1791,19 +2601,21 @@
       el.classList.toggle("active-red", !isDiscChordCell && el.dataset.dial === state.selectedDial);
     });
 
-    // Middle row
+    // Middle row & shared 10-pattern Rhythm Strip (shown on CHORD, SCORE & MIDI; hidden on SYNTH)
+    const showRhythm = state.view !== "synth";
     $("panel-chord").classList.toggle("hidden", !isChord);
     $("panel-env").classList.toggle("hidden", isChord);
-    $("rhythm-strip")?.classList.toggle("hidden", !isChord);
-    $("row-lfo")?.classList.toggle("hidden", isChord);
+    $("rhythm-strip")?.classList.toggle("hidden", !showRhythm);
+    $("seq-section")?.classList.toggle("hidden", state.view === "score");
+    $("row-lfo")?.classList.toggle("hidden", state.view !== "synth");
+    if (showRhythm) renderRhythmStrip();
     if (isChord) {
       if ($("btn-chord-vlead")) {
         $("btn-chord-vlead").textContent = t.vlead ? "VLEAD ON" : "VLEAD OFF";
         $("btn-chord-vlead").classList.toggle("active", Boolean(t.vlead));
       }
       renderSuggestions();
-      renderRhythmStrip();
-    } else {
+    } else if (state.view === "synth") {
       renderEnvelope();
       $("val-b0").textContent = t.lfoDepth;
       $("val-b1").textContent = t.lfoRate;
@@ -1825,45 +2637,481 @@
     setDialAngle($("cell-pan"), (t.pan + 64) / 127, true);
     setDialAngle($("cell-level"), t.level / 127);
 
-    // Explicit segmented controls (BAR MODE / VOICE, BAR RATE, QUANTIZE)
-    const segMode = $("seg-mode");
-    if (isChord) {
-      $("lbl-seg0").textContent = "BAR MODE";
-      const curMode = bar.root < 12 ? "play" : (bar.root === CT_HOLD ? "hold" : "rest");
-      segMode.innerHTML = [
-        ["play", "PLAY"], ["hold", "HOLD"], ["rest", "REST"]
-      ].map(([v, lbl]) => `<button class="seg-btn${curMode === v ? " active" : ""}" type="button" data-bmode="${v}">${lbl}</button>`).join("");
-      $("lbl-seq").textContent = state.selectedBars.size > 1
-        ? `SEQUENCER · ${state.selectedBars.size} BARS SELECTED`
-        : "SEQUENCER · 16-BAR HARMONIC SPINE";
-      $("touch-hint").textContent = "STRUM / FILTER";
-    } else {
-      $("lbl-seg0").textContent = "VOICE";
-      segMode.innerHTML = [
-        [0, "POLY"], [1, "MONO"], [2, "LEG"]
-      ].map(([v, lbl]) => `<button class="seg-btn${t.voice === v ? " active" : ""}" type="button" data-voice="${v}">${lbl}</button>`).join("");
-      $("lbl-seq").textContent = `SEQUENCER · TRACK ${state.track + 1}`;
-      $("touch-hint").textContent = "FILTER / PITCH";
+    // Sync XY pad resting crosshair X to current track Filter cutoff
+    const fltPct = Math.max(5, Math.min(95, Math.round(((t.flt - 20) / 107) * 100)));
+    if ($("touch-reticle") && !$("touch-pad")?.classList.contains("active")) {
+      $("touch-reticle").style.left = `${fltPct}%`;
+      if ($("touch-axis-y")) $("touch-axis-y").style.left = `${fltPct}%`;
     }
-    $("btn-multi")?.classList.toggle("multi-on", state.multiMode || state.selectedBars.size > 1);
-    $("seg-rate").querySelectorAll("[data-rate]").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.rate) === state.rate);
-    });
-    $("seg-quant").querySelectorAll("[data-quant]").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.quant) === t.quant);
-    });
+    if ($("sel-engine")) $("sel-engine").value = String(t.engine);
+    if ($("sel-voice"))  $("sel-voice").value  = String(t.voice);
+    if ($("sel-quant"))  $("sel-quant").value  = String(t.quant);
 
     // Sequencer + footer
     renderSequencer();
 
     // Bottom hardware bar
     $("bpm-status").textContent = `${state.bpm} BPM`;
+    setDialAngle($("cell-bpm"), (state.bpm - 40) / 200);
     $("btn-play").classList.toggle("play-on", state.playing);
     $("btn-play").textContent = state.playing ? "STOP" : "PLAY";
     $("btn-rec").classList.toggle("rec-on", state.recArmed);
     document.querySelectorAll(".trk-btn").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.trk) === state.track);
     });
+    scheduleCanonSync();
+    schedulePersistPatch();
+  }
+
+  /* ---- 50-Step Undo / Redo Stack with Version Preview (Cmd/Ctrl+Z · Cmd/Ctrl+Shift+Z) ---- */
+  const UNDO_MAX = 50;
+  const undoStack = [];
+  const redoStack = [];
+  let undoPopOpen = false;
+
+  function formatProgressionPreview(bars, len) {
+    const n = Math.max(1, Math.min(len || 8, bars.length));
+    const names = [];
+    for (let i = 0; i < Math.min(n, 6); i++) names.push(formatBarName(bars[i]));
+    return names.join(" · ") + (n > 6 ? " …" : "");
+  }
+
+  function takeSnapshot() {
+    return JSON.stringify({
+      keyRoot: state.keyRoot,
+      scale: state.scale,
+      loopBars: state.loopBars,
+      focus: state.focus,
+      bars: state.bars.map((b) => ({
+        root: b.root, quality: b.quality, ext: b.ext, inv: b.inv, oct: b.oct, pat: b.pat,
+        customNotes: Array.isArray(b.customNotes) ? [...b.customNotes] : null,
+      })),
+    });
+  }
+
+  function applySnapshot(raw) {
+    try {
+      const s = JSON.parse(raw);
+      state.keyRoot = s.keyRoot;
+      state.scale = s.scale;
+      state.loopBars = s.loopBars;
+      state.focus = Math.max(0, Math.min(15, s.focus || 0));
+      state.selectedBars = new Set([state.focus]);
+      state.bars = s.bars;
+      auditionFocus();
+      render();
+    } catch {}
+  }
+
+  function renderUndoPopover() {
+    const pop = $("undo-popover");
+    const list = $("undo-pop-list");
+    const redoBtn = $("btn-redo-pop");
+    const histBtn = $("btn-undo-hist");
+    if (!pop || !list) return;
+    pop.classList.toggle("hidden", !undoPopOpen);
+    histBtn?.setAttribute("aria-expanded", String(undoPopOpen));
+    if (redoBtn) redoBtn.classList.toggle("hidden", redoStack.length === 0);
+    if (!undoPopOpen) return;
+
+    const curPreview = formatProgressionPreview(state.bars, loopLen());
+    const rows = [
+      `<div class="undo-item current">` +
+        `<div class="undo-item-top"><span>CURRENT</span><span class="undo-item-tag">${pcName(state.keyRoot)} ${SCALES[state.scale].name}</span></div>` +
+        `<div class="undo-item-chords">${curPreview}</div>` +
+      `</div>`,
+    ];
+    for (let i = undoStack.length - 1; i >= 0; i--) {
+      const entry = undoStack[i];
+      const agoSec = Math.max(0, Math.round((Date.now() - entry.time) / 1000));
+      const agoTxt = agoSec < 10 ? "now" : (agoSec < 60 ? `${agoSec}s` : `${Math.round(agoSec / 60)}m`);
+      rows.push(
+        `<button class="undo-item" type="button" data-undo-idx="${i}">` +
+          `<div class="undo-item-top"><span>${entry.label}</span><span class="undo-item-tag">${agoTxt}</span></div>` +
+          `<div class="undo-item-chords">${entry.preview}</div>` +
+        `</button>`
+      );
+    }
+    list.innerHTML = rows.join("");
+  }
+
+  function updateUndoBtn() {
+    const hasUndo = undoStack.length > 0;
+    const hasAny = hasUndo || redoStack.length > 0;
+    if ($("btn-undo")) $("btn-undo").disabled = !hasUndo;
+    if ($("btn-undo-hist")) $("btn-undo-hist").disabled = !hasAny;
+    if (!hasAny) undoPopOpen = false;
+    if (undoPopOpen) renderUndoPopover();
+  }
+
+  function pushUndo(label = "Edit") {
+    const snap = takeSnapshot();
+    if (undoStack.length && undoStack[undoStack.length - 1].snap === snap) return;
+    undoStack.push({
+      snap,
+      label,
+      preview: formatProgressionPreview(state.bars, loopLen()),
+      time: Date.now(),
+    });
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    redoStack.length = 0;
+    updateUndoBtn();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    const prev = undoStack.pop();
+    redoStack.push({
+      snap: takeSnapshot(),
+      label: prev.label,
+      preview: formatProgressionPreview(state.bars, loopLen()),
+      time: Date.now(),
+    });
+    applySnapshot(prev.snap);
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    const next = redoStack.pop();
+    undoStack.push({
+      snap: takeSnapshot(),
+      label: next.label,
+      preview: formatProgressionPreview(state.bars, loopLen()),
+      time: Date.now(),
+    });
+    applySnapshot(next.snap);
+  }
+
+  function jumpToUndo(targetIdx) {
+    if (targetIdx < 0 || targetIdx >= undoStack.length) return;
+    redoStack.push({
+      snap: takeSnapshot(),
+      label: "Before Jump",
+      preview: formatProgressionPreview(state.bars, loopLen()),
+      time: Date.now(),
+    });
+    const entry = undoStack[targetIdx];
+    undoStack.length = targetIdx;
+    undoPopOpen = false;
+    applySnapshot(entry.snap);
+  }
+
+  /* ---- Magic Canon Chord Shuffle (single bar, multi-selection, or full Spine) ---- */
+  function animateDice(btn) {
+    if (!btn) return;
+    btn.classList.remove("rolling");
+    void btn.offsetWidth;
+    btn.classList.add("rolling");
+    setTimeout(() => btn.classList.remove("rolling"), 380);
+  }
+
+  function pickWeightedSuggestion(cands, isBarZero) {
+    if (!cands.length) return null;
+    if (isBarZero) {
+      const anchors = cands.filter((c) => c.tier !== "bold" && (c.root === state.keyRoot || c.tier === "safe"));
+      if (anchors.length) return anchors[Math.floor(Math.random() * Math.min(6, anchors.length))];
+    }
+    const safe  = cands.filter((c) => c.tier === "safe");
+    const color = cands.filter((c) => c.tier === "color");
+    const bold  = cands.filter((c) => c.tier === "bold");
+    const r = Math.random();
+    const pool = (r < 0.55 && safe.length) ? safe
+      : (r < 0.88 && color.length) ? color
+      : (bold.length ? bold : (color.length ? color : safe));
+    const topN = Math.max(1, Math.min(pool.length, 8));
+    return pool[Math.floor(Math.random() * topN)];
+  }
+
+  function shuffleBars(indices, btnEl) {
+    const lbl = indices.length === 1
+      ? `Before Shuffle Bar ${indices[0] + 1}`
+      : (indices.length === loopLen() ? `Before Shuffle All (${indices.length} bars)` : `Before Shuffle ${indices.length} Bars`);
+    pushUndo(lbl);
+    animateDice(btnEl);
+    const sorted = [...indices].sort((a, b) => a - b);
+    const fullSpine = sorted.length > 1;
+    for (const bi of sorted) {
+      const prev = bi > 0 ? effectiveBar(bi - 1) : null;
+      const cur = state.bars[bi];
+      const raw = buildSuggestions(state.bars, bi, state.keyRoot, state.scale);
+      let cands = raw.filter((c) => !(c.root === cur.root && c.quality === cur.quality && (c.ext || 0) === (cur.ext || 0)));
+      if (prev && cands.length > 3) {
+        const noDup = cands.filter((c) => !(c.root === prev.root && c.quality === prev.quality));
+        if (noDup.length) cands = noDup;
+      }
+      const pick = pickWeightedSuggestion(cands.length ? cands : raw, fullSpine && bi === 0);
+      if (pick) {
+        state.bars[bi] = {
+          ...state.bars[bi],
+          root: pick.root,
+          quality: pick.quality,
+          ext: pick.ext || 0,
+          inv: 0,
+          customNotes: null,
+        };
+      }
+    }
+    auditionFocus();
+    render();
+  }
+
+  function shuffleSpineOrSelection(btnEl) {
+    const indices = state.selectedBars.size > 1
+      ? targetBarIndices()
+      : Array.from({ length: loopLen() }, (_, i) => i);
+    shuffleBars(indices, btnEl);
+  }
+
+  /* ---- Playmode (Full-Screen Score · Full-Screen MIDI · Quiet Visualizer + Auto-Hiding HUD) ---- */
+  let pmHudTimer = null;
+  let visRaf = 0;
+
+  function wakePlayHud() {
+    const hud = $("pm-hud");
+    if (!hud || !state.playmode) return;
+    hud.classList.remove("idle");
+    if (pmHudTimer) clearTimeout(pmHudTimer);
+    pmHudTimer = setTimeout(() => {
+      if (state.playmode) hud.classList.add("idle");
+    }, 2200);
+  }
+
+  function renderPlayVis() {
+    if (!$("play-vis")) return;
+    const len = loopLen();
+    const bi = (state.playing && state.playBar >= 0) ? (state.playBar % len) : Math.min(state.focus, len - 1);
+    const nextBi = (bi + 1) % len;
+    const raw = state.bars[bi];
+    const eff = effectiveBar(bi);
+    const nextRaw = state.bars[nextBi];
+    const q = eff && eff.root < 12 ? CT_QUAL[eff.quality] : null;
+    const rn = eff && eff.root < 12 ? formatRoman(eff, state.keyRoot) : (raw?.root === CT_HOLD ? "HOLD" : "REST");
+    const voiced = voiceSpineBar(bi).notes;
+
+    $("vis-meta").textContent = `${pcName(state.keyRoot)} ${SCALES[state.scale].name} · ${state.bpm} BPM · BAR ${bi + 1} / ${len}`;
+    $("vis-chord").textContent = formatBarName(eff || raw);
+    const rnEl = $("vis-roman");
+    rnEl.textContent = rn;
+    rnEl.className = `vis-roman${q ? ` f-${q.fam}` : ""}`;
+    $("vis-notes").textContent = voiced.length ? voiced.map((n) => spellMidi(n).name).join(" · ") : "—";
+    $("vis-next").innerHTML = `NEXT <strong>${formatBarName(effectiveBar(nextBi) || nextRaw)}</strong>`;
+
+    const barsEl = $("vis-bars");
+    barsEl.innerHTML = Array.from({ length: len }, (_, i) => {
+      const cls = (state.playing && i === bi) ? " playing" : (i === bi ? " focus" : "");
+      return `<div class="vis-bar-seg${cls}" data-vis-bar="${i}" title="Bar ${i + 1}: ${formatBarName(state.bars[i])}"></div>`;
+    }).join("");
+  }
+
+  function startVisWave() {
+    if (visRaf) return;
+    const canvas = $("vis-canvas");
+    if (!canvas) return;
+    const g = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    const buf = new Uint8Array(256);
+    let phase = 0;
+
+    const frame = () => {
+      if (!state.playmode || state.playLens !== "quiet") {
+        visRaf = 0;
+        return;
+      }
+      g.clearRect(0, 0, w, h);
+      let hasSig = false;
+      if (synth.analyser && synth.ctx && synth.ctx.state === "running") {
+        synth.analyser.getByteTimeDomainData(buf);
+        for (let i = 0; i < buf.length; i++) {
+          if (Math.abs(buf[i] - 128) > 1) { hasSig = true; break; }
+        }
+      }
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      g.beginPath();
+      g.lineWidth = hasSig ? 2.6 : 1.8;
+      g.strokeStyle = hasSig
+        ? (isDark ? "#e8be5a" : "#8a5c00")
+        : (isDark ? "rgba(239, 233, 222, 0.28)" : "rgba(36, 29, 20, 0.24)");
+      if (hasSig) {
+        for (let i = 0; i < buf.length; i++) {
+          const u = i / (buf.length - 1);
+          const env = Math.sin(u * Math.PI); // soft tapered ends
+          const v = ((buf[i] - 128) / 128) * 2.4;
+          const x = u * w;
+          const y = h * 0.5 + Math.max(-1, Math.min(1, v)) * (h * 0.42) * env;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+      } else {
+        phase += state.playing ? 0.045 : 0.015;
+        const amp = state.playing ? h * 0.16 : h * 0.08;
+        for (let i = 0; i <= 120; i++) {
+          const u = i / 120;
+          const env = Math.sin(u * Math.PI);
+          const x = u * w;
+          const y = h * 0.5 + (Math.sin(u * Math.PI * 4 + phase) * 0.65 + Math.sin(u * Math.PI * 2 - phase * 0.6) * 0.35) * amp * env;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+      }
+      g.stroke();
+      visRaf = requestAnimationFrame(frame);
+    };
+    visRaf = requestAnimationFrame(frame);
+  }
+
+  let pmPrevScoreTheme = null;
+
+  function enterPlaymode(lens) {
+    state.playmode = true;
+    state.playLens = lens || (state.view === "score" ? "score" : state.view === "midi" ? "midi" : "quiet");
+    // Default sheet music to crisp light paper in Playmode
+    const sheet = $("score-sheet");
+    if (sheet) {
+      pmPrevScoreTheme = sheet.getAttribute("data-score-theme") || "light";
+      sheet.setAttribute("data-score-theme", "light");
+    }
+    render();
+    if (state.playLens === "quiet") startVisWave();
+    wakePlayHud();
+  }
+
+  function exitPlaymode() {
+    state.playmode = false;
+    if (pmHudTimer) { clearTimeout(pmHudTimer); pmHudTimer = null; }
+    const sheet = $("score-sheet");
+    if (sheet && pmPrevScoreTheme) {
+      sheet.setAttribute("data-score-theme", pmPrevScoreTheme);
+      pmPrevScoreTheme = null;
+    }
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    render();
+  }
+
+  /* ---- Canon WASM Live Chord Parser (symbols + Roman numerals, replace or append) ---- */
+  function noteNameToPc(name) {
+    const m = /^([A-Ga-g])([#b♯♭]*)/.exec(String(name || "").trim());
+    if (!m) return -1;
+    const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+    let acc = 0;
+    for (const ch of m[2]) {
+      if (ch === "#" || ch === "♯") acc++;
+      else if (ch === "b" || ch === "♭") acc--;
+    }
+    return mod12(base + acc);
+  }
+
+  async function parseTypedChordToken(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    if (s === "-" || /^rest$/i.test(s) || /^n\.?c\.?$/i.test(s)) {
+      return { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, customNotes: null };
+    }
+    if (s === "==" || s === "=" || s === "." || /^hold$/i.test(s)) {
+      return { root: CT_HOLD, quality: 0, ext: 0, inv: 0, customNotes: null };
+    }
+    const mod = synth.wasmMod || await getCanonWasm().catch(() => null);
+    let sym = s.replace(/♭/g, "b").replace(/♯/g, "#").replace(/Δ/g, "maj");
+    // Try Roman numeral resolution first if input looks like a Roman numeral
+    if (mod && typeof mod.romanNumeralToChord === "function" && /^[b#]?[ivIV]+/.test(sym) && !/^[A-Ga-g]/.test(sym)) {
+      try {
+        const tonic = PC_FLAT[state.keyRoot].replace("♭", "b");
+        const resolved = mod.romanNumeralToChord(sym, tonic, isMinorKey(state.scale));
+        if (resolved && typeof resolved === "string") sym = resolved;
+      } catch {}
+    }
+    if (!mod || typeof mod.chordToNotes !== "function") return null;
+    try {
+      const noteNames = mod.chordToNotes(sym);
+      if (!Array.isArray(noteNames) || !noteNames.length) return null;
+      const pcs = noteNames.map(noteNameToPc).filter((p) => p >= 0);
+      if (!pcs.length) return null;
+      // Convert pitch classes into ascending MIDI notes around C3..C5 for exact chord detection
+      const midi = [];
+      let cur = 48 + pcs[0];
+      midi.push(cur);
+      for (let i = 1; i < pcs.length; i++) {
+        let n = 48 + pcs[i];
+        while (n <= cur) n += 12;
+        midi.push(n);
+        cur = n;
+      }
+      // If slash chord (e.g. Am7/C), detect quality from upper chord then match bass inversion
+      const slashIdx = sym.indexOf("/");
+      if (slashIdx > 0) {
+        const upperSym = sym.slice(0, slashIdx);
+        const bassPc = noteNameToPc(sym.slice(slashIdx + 1));
+        try {
+          const upperNames = mod.chordToNotes(upperSym);
+          const upPcs = Array.isArray(upperNames) ? upperNames.map(noteNameToPc).filter((p) => p >= 0) : [];
+          if (upPcs.length) {
+            const upMidi = [];
+            let c2 = 48 + upPcs[0];
+            upMidi.push(c2);
+            for (let i = 1; i < upPcs.length; i++) {
+              let n = 48 + upPcs[i];
+              while (n <= c2) n += 12;
+              upMidi.push(n);
+              c2 = n;
+            }
+            const det = detectChordFromNotes(upMidi);
+            if (det && bassPc >= 0) {
+              const invIdx = upPcs.indexOf(bassPc);
+              det.inv = invIdx > 0 && invIdx < 4 ? invIdx : 0;
+              return { ...det, customNotes: null };
+            }
+          }
+        } catch {}
+      }
+      const det = detectChordFromNotes(midi);
+      return det ? { ...det, customNotes: null } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function applyTypedChords(rawText, append = false) {
+    let text = String(rawText || "").trim();
+    if (!text) return false;
+    if (text.startsWith("+")) {
+      append = true;
+      text = text.slice(1).trim();
+    }
+    const tokens = text.split(/[\s,|]+/).filter(Boolean);
+    if (!tokens.length) return false;
+    const parsed = [];
+    for (const tok of tokens) {
+      const ch = await parseTypedChordToken(tok);
+      if (ch) parsed.push(ch);
+    }
+    if (!parsed.length) return false;
+    pushUndo(append ? `Before Append "${text}"` : `Before Type "${text}"`);
+    if (append) {
+      let curLen = loopLen();
+      for (const ch of parsed) {
+        if (curLen >= 16) break;
+        state.bars[curLen] = { ...state.bars[curLen], ...ch };
+        curLen++;
+      }
+      state.loopBars = curLen;
+      state.focus = Math.max(0, curLen - 1);
+      state.selectedBars = new Set([state.focus]);
+    } else if (parsed.length === 1) {
+      for (const bi of targetBarIndices()) {
+        state.bars[bi] = { ...state.bars[bi], ...parsed[0] };
+      }
+    } else {
+      let idx = state.focus;
+      for (const ch of parsed) {
+        if (idx >= 16) break;
+        state.bars[idx] = { ...state.bars[idx], ...ch };
+        idx++;
+      }
+      if (idx > loopLen()) state.loopBars = Math.min(16, idx);
+      state.focus = Math.min(15, idx - 1);
+      state.selectedBars = new Set([state.focus]);
+    }
+    auditionFocus();
+    render();
+    return true;
   }
 
   /* ---- Audition & Transport ---- */
@@ -1901,8 +3149,10 @@
         setTimeout(() => midi.sendNotes(notes, false, 0, 0), beatMs * durBeats * 0.85);
       }
       renderSequencer();
-      if (state.view === "score") updateScoreOverlay();
-      else if (state.view === "midi") renderPianoRoll();
+      const liveLens = state.playmode ? state.playLens : state.view;
+      if (liveLens === "score") updateScoreOverlay();
+      else if (liveLens === "midi") renderPianoRoll();
+      else if (state.playmode && liveLens === "quiet") renderPlayVis();
       state.playBeat = (bt + 1) % 4;
       if (state.playBeat === 0) state.playBar = (b + 1) % len;
       playTimer = setTimeout(tick, beatMs);
@@ -1924,6 +3174,8 @@
       await midi.connect();
       if (!midi.output) return;
     }
+    // 1. Push full Canon Chords Spine via ED_CANON_TRK (cmd 78, v13 firmware: updates FM-1 CHORDS screen + Track 1 seq)
+    const ctAck = await midi.sendCanonSpine(state);
     const t = state.tracks[0];
     const len = loopLen();
     midi.sendTrackParam(0, P.VOICE, 0); // POLY
@@ -1936,34 +3188,37 @@
     midi.sendTrackParam(0, P.STRUM, t.strum);
     midi.sendTrackParam(0, P.VLEAD, t.vlead);
 
-    for (let b = 0; b < 16; b++) {
-      const eff = effectiveBar(b);
-      const isHold = state.bars[b].root === CT_HOLD;
-      const notes = eff ? voiceSpineBar(b).notes : [];
-      const pt = CT_PAT[state.bars[b].pat] || CT_PAT[0];
-      for (let bt = 0; bt < 4; bt++) {
-        const idx = b * 4 + bt;
-        let time = 2, n = 0;
-        const nt = [0, 0, 0, 0];
-        if (!notes.length) {
-          time = 2; // REST
-        } else if (isHold && bt === 0) {
-          time = 1; // TIE
-        } else if ((pt.hit >> bt) & 1) {
-          time = 0; // NOTE
-          n = Math.min(4, notes.length);
-          for (let i = 0; i < n; i++) nt[i] = notes[i];
-        } else if ((pt.tie >> bt) & 1) {
-          time = 1; // TIE
+    // 2. If firmware didn't ACK ED_CANON_TRK (pre-v13), fall back to writing Track 1's 64 steps directly
+    if (!ctAck) {
+      for (let b = 0; b < 16; b++) {
+        const eff = effectiveBar(b);
+        const isHold = state.bars[b].root === CT_HOLD;
+        const notes = eff ? voiceSpineBar(b).notes : [];
+        const pt = CT_PAT[state.bars[b].pat] || CT_PAT[0];
+        for (let bt = 0; bt < 4; bt++) {
+          const idx = b * 4 + bt;
+          let time = 2, n = 0;
+          const nt = [0, 0, 0, 0];
+          if (!notes.length) {
+            time = 2; // REST
+          } else if (isHold && bt === 0) {
+            time = 1; // TIE
+          } else if ((pt.hit >> bt) & 1) {
+            time = 0; // NOTE
+            n = Math.min(4, notes.length);
+            for (let i = 0; i < n; i++) nt[i] = notes[i];
+          } else if ((pt.tie >> bt) & 1) {
+            time = 1; // TIE
+          }
+          await midi.sendSysEx(30, [0, idx, n, nt[0], nt[1], nt[2], nt[3], time, 0, 96]);
         }
-        await midi.sendSysEx(30, [0, idx, n, nt[0], nt[1], nt[2], nt[3], time, 0, 96]);
       }
     }
     const btn = $("btn-sync-push");
     if (btn) {
-      btn.textContent = "PUSHED ✓";
+      btn.textContent = ctAck ? "PUSHED ✓" : "SEQ ONLY";
       btn.classList.add("live");
-      setTimeout(() => { btn.textContent = "PUSH FM-1"; btn.classList.remove("live"); }, 1400);
+      setTimeout(() => { btn.textContent = "PUSH"; btn.classList.remove("live"); }, 1600);
     }
   }
 
@@ -1972,6 +3227,14 @@
       await midi.connect();
       if (!midi.output || !midi.input) return;
     }
+    // 1. Try instant lossless pull from FM-1 CHORDS screen (ED_CANON_TRK = 78, op 0)
+    const ct = await midi.sendSysEx(ED_CANON_TRK, [0]);
+    if (ct && ct.length >= 86 && ct[0] === 0 && midi.onCanonSync) {
+      midi.onCanonSync(ct.slice(1));
+      auditionFocus();
+      return;
+    }
+    // 2. Fallback for older firmware: reconstruct from Track 1's 64 steps
     for (let b = 0; b < 16; b++) {
       let hit = 0, tie = 0, firstNotes = null, firstTie = false;
       for (let bt = 0; bt < 4; bt++) {
@@ -2009,7 +3272,15 @@
     const isChord = state.view === "chord";
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-    if (key === "key") {
+    if (key === "bpm") {
+      state.bpm = clamp(state.bpm + delta, 40, 240);
+      if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+      midi.sendGlobalParam(G_BPM, state.bpm);
+    } else if (key === "key") {
+      if (delta !== 0) {
+        pushUndo("Before Transpose");
+        state.useSharps = delta > 0;
+      }
       state.keyRoot = mod12(state.keyRoot + delta);
       if (state.transposeFollow) {
         for (const b of state.bars) {
@@ -2028,6 +3299,7 @@
     else if (key === "pan") { t.pan = clamp(t.pan + delta, -64, 63); midi.sendTrackParam(state.track, P.PAN, t.pan); }
     else if (key === "level") { t.level = clamp(t.level + delta, 0, 127); midi.sendTrackParam(state.track, P.LEVEL, t.level); }
     else if (isChord || state.view === "score" || state.view === "midi") {
+      pushUndo();
       const targets = targetBarIndices();
       const multi = targets.length > 1;
       if (key === "d0") {
@@ -2089,8 +3361,8 @@
     } else {
       if (key === "d0") { t.p1 = clamp(t.p1 + delta, 0, 127); midi.sendTrackParam(state.track, P.ED_SHP, t.p1); }
       else if (key === "d1") { t.p2 = clamp(t.p2 + delta, 0, 127); midi.sendTrackParam(state.track, P.ED_PIT, t.p2); }
-      else if (key === "d2") { t.flt = clamp(t.flt + delta, 0, 127); midi.sendTrackParam(state.track, P.ED_FLT, t.flt); }
-      else if (key === "d3") { t.res = clamp(t.res + delta, 0, 127); midi.sendTrackParam(state.track, P.DIST, t.res); }
+      else if (key === "d2") { t.flt = clamp(t.flt + delta, 0, 127); midi.sendTrackParam(state.track, P.ED_FLT, t.flt); synth.setLiveFilter(t.flt, t.res); }
+      else if (key === "d3") { t.res = clamp(t.res + delta, 0, 127); midi.sendTrackParam(state.track, P.DIST, t.res); synth.setLiveFilter(t.flt, t.res); }
       else if (key === "d4") { t.glide = clamp(t.glide + delta, 0, 127); midi.sendTrackParam(state.track, P.GLIDE, t.glide); }
       else if (key === "b0") { t.lfoDepth = clamp(t.lfoDepth + delta, 0, 127); midi.sendTrackParam(state.track, P.LD_FLT, t.lfoDepth); }
       else if (key === "b1") { t.lfoRate = clamp(t.lfoRate + delta, 0, 127); midi.sendTrackParam(state.track, P.LRATE, t.lfoRate); }
@@ -2101,13 +3373,16 @@
   function bindEvents() {
     // Populate dropdowns
     $("sel-scale").innerHTML = SCALES.map((s, i) => `<option value="${i}">${s.name}</option>`).join("");
-    $("sel-engine").innerHTML = ENGINES.map((e, i) => `<option value="${i}">${e}</option>`).join("");
+    const engOpts = ENGINES.map((e, i) => `<option value="${i}">${e}</option>`).join("");
+    $("sel-engine").innerHTML = engOpts;
+    if ($("hdr-engine")) $("hdr-engine").innerHTML = engOpts;
     $("midi-ch").innerHTML = `<option value="0">ALL</option>` + Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">CH ${i + 1}</option>`).join("");
     if ($("pick-qual")) $("pick-qual").innerHTML = CT_QUAL.map((q, i) => `<option value="${i}">${q.short}</option>`).join("");
     if ($("pick-ext"))  $("pick-ext").innerHTML  = CT_EXT.map((e, i) => `<option value="${i}">${e.name}</option>`).join("");
 
     // Old-Growth discrete chord pickers (ROOT / QUAL / EXT / INV / OCT)
     $("pick-root")?.addEventListener("change", (e) => {
+      pushUndo();
       const val = Number(e.target.value);
       for (const bi of targetBarIndices()) {
         state.bars[bi].root = val;
@@ -2117,6 +3392,7 @@
       render();
     });
     $("pick-qual")?.addEventListener("change", (e) => {
+      pushUndo();
       const q = Number(e.target.value);
       for (const bi of targetBarIndices()) {
         if (state.bars[bi].root > 11) state.bars[bi].root = state.keyRoot;
@@ -2127,6 +3403,7 @@
       render();
     });
     $("pick-ext")?.addEventListener("change", (e) => {
+      pushUndo();
       const ex = Number(e.target.value);
       for (const bi of targetBarIndices()) {
         if (state.bars[bi].root > 11) state.bars[bi].root = state.keyRoot;
@@ -2145,6 +3422,7 @@
     $("seg-inv")?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-inv]");
       if (!btn) return;
+      pushUndo();
       const inv = Number(btn.dataset.inv);
       for (const bi of targetBarIndices()) {
         if (state.bars[bi].root > 11) state.bars[bi].root = state.keyRoot;
@@ -2242,11 +3520,6 @@
       auditionFocus();
     });
     $("conv-acc").addEventListener("click", () => { state.useSharps = !state.useSharps; render(); });
-    $("conv-rhythm").addEventListener("click", () => {
-      const nextPat = (state.bars[state.focus].pat + 1) % CT_PAT.length;
-      for (const bi of targetBarIndices()) state.bars[bi].pat = nextPat;
-      render();
-    });
     document.querySelectorAll("[data-conv-step]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const [k, d] = btn.dataset.convStep.split(":");
@@ -2260,11 +3533,102 @@
     $("exp-xml").addEventListener("click", exportMusicXml);
     $("exp-abc").addEventListener("click", exportAbc);
     $("exp-json").addEventListener("click", exportCanonJson);
-    $("imp-json").addEventListener("click", () => $("imp-json-file").click());
+
+    // Chord Chart export menu (Copy Text, .txt, ChordPro .cho, iReal Pro .html)
+    const setChartMenuOpen = (open) => {
+      const pop = $("chart-pop");
+      const btn = $("btn-chart-menu");
+      if (!pop) return;
+      if (open && btn) {
+        const r = btn.getBoundingClientRect();
+        pop.style.top = `${Math.round(r.bottom + 4)}px`;
+        pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+      }
+      pop.classList.toggle("hidden", !open);
+      btn?.setAttribute("aria-expanded", String(open));
+    };
+    $("btn-chart-menu")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setChartMenuOpen($("chart-pop")?.classList.contains("hidden"));
+    });
+    $("exp-chart-copy")?.addEventListener("click", async () => {
+      setChartMenuOpen(false);
+      const txt = buildTextChart();
+      try { await navigator.clipboard.writeText(txt); } catch {}
+      const btn = $("btn-chart-menu");
+      if (btn) { btn.textContent = "COPIED ✓"; setTimeout(() => { btn.textContent = "CHART ▾"; }, 1400); }
+    });
+    $("exp-chart-txt")?.addEventListener("click", () => {
+      setChartMenuOpen(false);
+      const slug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
+      downloadFile(`fm1-canon-${slug}.txt`, buildTextChart(), "text/plain");
+    });
+    $("exp-chart-cho")?.addEventListener("click", () => {
+      setChartMenuOpen(false);
+      const slug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
+      downloadFile(`fm1-canon-${slug}.cho`, buildChordPro(), "text/plain");
+    });
+    $("exp-chart-ireal")?.addEventListener("click", () => {
+      setChartMenuOpen(false);
+      const slug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
+      downloadFile(`fm1-canon-${slug}.ireal.html`, buildIrealHtml(), "text/html");
+    });
+    $("btn-open-canon")?.addEventListener("click", async () => {
+      try {
+        const xml = buildMusicXml();
+        const raw = new TextEncoder().encode(xml);
+        let payload;
+        const toB64Url = (bytes) => {
+          let bin = "";
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        };
+        if (typeof CompressionStream !== "undefined") {
+          const cs = new CompressionStream("gzip");
+          const w = cs.writable.getWriter();
+          await w.write(raw);
+          await w.close();
+          payload = toB64Url(new Uint8Array(await new Response(cs.readable).arrayBuffer()));
+        } else {
+          payload = `u:${toB64Url(raw)}`;
+        }
+        const params = new URLSearchParams();
+        params.set("open", payload);
+        params.set("name", `fm1-canon-${pcName(state.keyRoot).replace(/♭/g, "b").replace(/♯/g, "s").toLowerCase()}.musicxml`);
+        params.set("view", "score");
+        window.open(`https://canonchords.com/convert#${params.toString()}`, "_blank", "noopener");
+      } catch (err) {
+        alert(`Could not open in Canon Convert: ${err?.message || err}`);
+      }
+    });
+    $("imp-json").addEventListener("click", () => openSongImportDrawer("picker"));
+    $("btn-song-imp-browse")?.addEventListener("click", (e) => { e.stopPropagation(); $("imp-json-file").click(); });
+    $("song-imp-drop")?.addEventListener("click", () => $("imp-json-file").click());
+    $("song-imp-drop")?.addEventListener("dragover", (e) => { e.preventDefault(); e.currentTarget.style.borderColor = "var(--accent)"; });
+    $("song-imp-drop")?.addEventListener("dragleave", (e) => { e.currentTarget.style.borderColor = ""; });
+    $("song-imp-drop")?.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      e.currentTarget.style.borderColor = "";
+      const f = e.dataTransfer?.files?.[0];
+      if (f) await importSongFile(f);
+    });
+    $("btn-song-imp-paste")?.addEventListener("click", async () => {
+      const txt = $("song-imp-paste")?.value?.trim() || "";
+      if (!txt) return;
+      const bytes = new TextEncoder().encode(txt);
+      await importSongBytes(bytes, "pasted-song.txt");
+    });
+    $("btn-song-imp-other")?.addEventListener("click", () => showSongImportView("picker"));
     $("imp-json-file").addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
-      if (f) importCanonJson(await f.text());
+      if (f) await importSongFile(f);
       e.target.value = "";
+    });
+    $("btn-song-imp-close")?.addEventListener("click", closeSongImportDrawer);
+    $("btn-song-imp-apply")?.addEventListener("click", () => {
+      if (!importedSong) return;
+      loadImportedSlot(0);
+      closeSongImportDrawer();
     });
 
     // Interactive DAW Piano Roll:
@@ -2465,43 +3829,111 @@
       render();
     });
 
-    // Explicit segmented buttons (BAR MODE / VOICE, BAR RATE, QUANTIZE)
-    $("seg-mode").addEventListener("click", (e) => {
-      const btn = e.target.closest("button");
-      if (!btn) return;
-      if (btn.dataset.bmode) {
-        for (const bi of targetBarIndices()) {
-          const bar = state.bars[bi];
-          if (btn.dataset.bmode === "play") {
-            if (bar.root > 11) bar.root = state.keyRoot;
-          } else if (btn.dataset.bmode === "hold") {
-            bar.root = CT_HOLD;
-          } else {
-            bar.root = CT_NO_CHORD;
-          }
+    // Inline Chord Typing: Header click-to-type + CHORD toolbar quick-type input
+    const openHdrChordInput = () => {
+      if (state.view === "synth") return;
+      const titleEl = $("hdr-title");
+      const inp = $("hdr-chord-inp");
+      if (!titleEl || !inp) return;
+      titleEl.classList.add("hidden");
+      inp.value = formatBarName(state.bars[state.focus]);
+      inp.classList.remove("hidden");
+      inp.focus();
+      inp.select();
+    };
+    const closeHdrChordInput = () => {
+      $("hdr-chord-inp")?.classList.add("hidden");
+      if (state.view !== "synth") $("hdr-title")?.classList.remove("hidden");
+    };
+    $("hdr-title")?.addEventListener("click", openHdrChordInput);
+    $("hdr-chord-inp")?.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const ok = await applyTypedChords(e.target.value, e.shiftKey);
+        if (ok) closeHdrChordInput();
+        else e.target.select();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeHdrChordInput();
+      }
+    });
+    $("hdr-chord-inp")?.addEventListener("blur", closeHdrChordInput);
+
+    const typeInp = $("inp-type-chord");
+    typeInp?.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const ok = await applyTypedChords(typeInp.value, e.shiftKey);
+        if (ok) { typeInp.value = ""; typeInp.blur(); }
+      } else if (e.key === "Escape") {
+        typeInp.value = "";
+        typeInp.blur();
+      }
+    });
+    $("btn-type-append")?.addEventListener("click", async () => {
+      if (!typeInp) return;
+      if (!typeInp.value.trim()) { typeInp.focus(); return; }
+      const ok = await applyTypedChords(typeInp.value, true);
+      if (ok) typeInp.value = "";
+    });
+
+    // Playmode controls (header button, floating HUD, lens switcher, fullscreen, idle auto-hide)
+    $("btn-playmode")?.addEventListener("click", () => enterPlaymode());
+    $("pm-play")?.addEventListener("click", () => (state.playing ? stopTransport() : startTransport()));
+    $("pm-exit")?.addEventListener("click", exitPlaymode);
+    $("pm-fs")?.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      else document.documentElement.requestFullscreen?.().catch(() => {});
+    });
+    document.querySelectorAll("[data-pm-lens]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.playLens = btn.dataset.pmLens;
+        render();
+        if (state.playLens === "quiet") startVisWave();
+        else if (state.playLens === "midi") {
+          const rw = $("roll-wrap");
+          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * ROLL_ROW_H - rw.clientHeight / 3);
         }
-        if (btn.dataset.bmode === "play") auditionFocus();
-      } else if (btn.dataset.voice !== undefined) {
-        const v = Number(btn.dataset.voice);
-        state.tracks[state.track].voice = v;
-        midi.sendTrackParam(state.track, P.VOICE, v);
+        wakePlayHud();
+      });
+    });
+    $("vis-bars")?.addEventListener("click", (e) => {
+      const seg = e.target.closest("[data-vis-bar]");
+      if (!seg) return;
+      state.focus = Number(seg.dataset.visBar);
+      state.selectedBars = new Set([state.focus]);
+      auditionFocus();
+      renderPlayVis();
+    });
+    document.addEventListener("pointermove", () => { if (state.playmode) wakePlayHud(); });
+
+    // Magic Canon Dice Shuffle buttons & Undo / History Popover
+    $("btn-undo")?.addEventListener("click", undo);
+    $("btn-undo-hist")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      undoPopOpen = !undoPopOpen;
+      renderUndoPopover();
+    });
+    $("btn-redo-pop")?.addEventListener("click", () => { redo(); renderUndoPopover(); });
+    $("undo-pop-list")?.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-undo-idx]");
+      if (row) jumpToUndo(Number(row.dataset.undoIdx));
+    });
+    $("btn-shuffle-spine")?.addEventListener("click", (e) => shuffleSpineOrSelection(e.currentTarget));
+    $("btn-conv-shuffle")?.addEventListener("click", (e) => shuffleSpineOrSelection(e.currentTarget));
+
+    // Header engine selector (SYNTH view) — syncs engine live to FM-1 and re-dumps its sound
+    const selectEngine = (eng) => {
+      state.tracks[state.track].engine = eng;
+      if (midi.connected) {
+        midi.sendSysEx(27, [state.track]).then(() => {
+          midi.sendGlobalParam(G_ENGSEL, eng);
+          setTimeout(() => midi.dumpTrack(state.track).then(() => render()), 80);
+        });
       }
       render();
-    });
-    $("seg-rate").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-rate]");
-      if (!btn) return;
-      state.rate = Number(btn.dataset.rate);
-      render();
-    });
-    $("seg-quant").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-quant]");
-      if (!btn) return;
-      const q = Number(btn.dataset.quant);
-      state.tracks[state.track].quant = q;
-      midi.sendTrackParam(state.track, P.QUANT, q);
-      render();
-    });
+    };
+    $("hdr-engine")?.addEventListener("change", (e) => selectEngine(Number(e.target.value)));
 
     // Direct SVG Envelope node dragging (+ nodes on the ADSR curve)
     const envSvg = $("env-svg");
@@ -2549,6 +3981,30 @@
       midi.sendTrackParam(state.track, P.REL, t.rel);
       renderEnvelope();
     });
+    const bindEnvCurve = (id, key) => {
+      const el = $(id);
+      if (!el) return;
+      let startY = 0, startVal = 0;
+      el.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        startY = e.clientY;
+        startVal = Number(state.tracks[state.track][key]) || 0;
+        el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!el.hasPointerCapture(e.pointerId)) return;
+        const dy = startY - e.clientY;
+        state.tracks[state.track][key] = Math.max(-1, Math.min(1, startVal + dy / 55));
+        renderEnvelope();
+      });
+      el.addEventListener("dblclick", () => {
+        state.tracks[state.track][key] = 0;
+        renderEnvelope();
+      });
+    };
+    bindEnvCurve("env-c0", "atkCurve");
+    bindEnvCurve("env-c1", "decCurve");
+    bindEnvCurve("env-c2", "relCurve");
 
     // Envelope numeric readout dragging
     document.querySelectorAll("[data-env-drag]").forEach((el) => {
@@ -2580,6 +4036,7 @@
       if (!pill) return;
       const item = $("sug-grid")._items?.[Number(pill.dataset.sugIdx)];
       if (!item) return;
+      pushUndo("Before Suggestion Pick");
       for (const bi of targetBarIndices()) {
         state.bars[bi] = { ...state.bars[bi], root: item.root, quality: item.quality, ext: item.ext || 0, customNotes: null };
       }
@@ -2587,59 +4044,114 @@
       render();
     });
 
-    // Sequencer grid clicks (supports single click, Shift-range, Cmd/Ctrl-toggle, and MULTI mode)
-    $("seq-grid").addEventListener("click", (e) => {
+    // Sequencer grid pointer drag-to-select (mouse & touch) + per-bar shuffle die + Shift/Cmd/MULTI click
+    const seqGrid = $("seq-grid");
+    let seqDrag = null;
+    const stepIdxFromPoint = (clientX, clientY) => {
+      const el = document.elementFromPoint(clientX, clientY)?.closest("[data-step]");
+      return el ? Number(el.dataset.step) : null;
+    };
+    seqGrid.addEventListener("pointerdown", (e) => {
+      const diceBtn = e.target.closest("[data-step-shuffle]");
+      if (diceBtn) {
+        e.stopPropagation();
+        const bi = Number(diceBtn.dataset.stepShuffle);
+        state.focus = bi;
+        shuffleBars([bi], diceBtn);
+        return;
+      }
       const cell = e.target.closest("[data-step]");
       if (!cell) return;
       const idx = Number(cell.dataset.step);
       if (state.track === 0 || state.view !== "synth") {
-        selectBar(idx, e);
-        auditionFocus();
+        if (e.shiftKey || e.metaKey || e.ctrlKey || state.multiMode) {
+          selectBar(idx, e);
+          auditionFocus();
+          render();
+          return;
+        }
+        seqDrag = { start: idx, cur: idx, dragged: false };
+        state.selectedBars = new Set([idx]);
+        state.focus = idx;
+        seqGrid.setPointerCapture(e.pointerId);
+        render();
       } else {
         const t = state.tracks[state.track];
         t.steps[idx] = t.steps[idx] ? 0 : 1;
         state.focus = idx;
+        render();
       }
+    });
+    seqGrid.addEventListener("pointermove", (e) => {
+      if (!seqDrag || !seqGrid.hasPointerCapture(e.pointerId)) return;
+      const idx = stepIdxFromPoint(e.clientX, e.clientY);
+      if (idx === null || idx === seqDrag.cur) return;
+      seqDrag.cur = idx;
+      seqDrag.dragged = true;
+      const lo = Math.min(seqDrag.start, idx);
+      const hi = Math.max(seqDrag.start, idx);
+      state.selectedBars = new Set();
+      for (let i = lo; i <= hi; i++) state.selectedBars.add(i);
+      state.focus = idx;
       render();
     });
+    seqGrid.addEventListener("pointerup", () => {
+      if (seqDrag && !seqDrag.dragged) auditionFocus();
+      seqDrag = null;
+    });
+    seqGrid.addEventListener("pointercancel", () => { seqDrag = null; });
 
-    $("btn-bars-dec").addEventListener("click", () => {
-      const cur = loopLen();
-      state.loopBars = Math.max(1, cur - 1);
-      if (state.focus >= state.loopBars) {
-        state.focus = state.loopBars - 1;
+    const setBarsCount = (n) => {
+      const clamped = Math.max(1, Math.min(16, Math.round(Number(n) || 1)));
+      state.loopBars = clamped;
+      if (state.focus >= clamped) {
+        state.focus = clamped - 1;
         state.selectedBars = new Set([state.focus]);
       }
       render();
-    });
-    $("btn-bars-inc").addEventListener("click", () => {
-      const cur = loopLen();
-      state.loopBars = Math.min(16, cur + 1);
-      render();
-    });
-    $("btn-multi").addEventListener("click", () => {
-      if (state.multiMode || state.selectedBars.size > 1) {
-        state.multiMode = false;
-        state.selectedBars = new Set([state.focus]);
-      } else {
-        state.multiMode = true;
-      }
-      render();
-    });
-    $("btn-sel-all").addEventListener("click", () => {
+    };
+    $("btn-bars-dec")?.addEventListener("click", () => setBarsCount(loopLen() - 1));
+    $("btn-bars-inc")?.addEventListener("click", () => setBarsCount(loopLen() + 1));
+    $("val-bars-ctl")?.addEventListener("change", (e) => setBarsCount(e.target.value));
+    $("val-bars-ctl")?.addEventListener("focus", (e) => e.target.select());
+    $("val-bars-ctl")?.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setBarsCount(loopLen() + (e.deltaY < 0 ? 1 : -1));
+    }, { passive: false });
+    $("btn-sel-all")?.addEventListener("click", () => {
       const len = loopLen();
-      state.selectedBars = new Set(Array.from({ length: len }, (_, i) => i));
+      if (state.selectedBars.size === len) state.selectedBars = new Set([state.focus]);
+      else state.selectedBars = new Set(Array.from({ length: len }, (_, i) => i));
       render();
     });
 
-    // 1-Click 8-pattern Rhythm Strip (click any pattern directly; click active to cycle)
+    // Collapsible Docked Rhythm Strip (click docked tab to expand; click any pattern to apply & collapse)
     $("rhythm-strip")?.addEventListener("click", (e) => {
+      if (e.target.closest("[data-rhy-toggle]")) {
+        state.rhythmOpen = !state.rhythmOpen;
+        renderRhythmStrip();
+        return;
+      }
       const btn = e.target.closest("[data-pat]");
       if (!btn) return;
       const idx = Number(btn.dataset.pat);
-      const nextPat = idx === state.bars[state.focus].pat ? (idx + 1) % CT_PAT.length : idx;
-      for (const bi of targetBarIndices()) state.bars[bi].pat = nextPat;
+      pushUndo(`Before Rhythm → ${CT_PAT[idx]?.name || ""}`);
+      for (const bi of targetBarIndices()) state.bars[bi].pat = idx;
+      state.rhythmOpen = false;
       render();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (state.rhythmOpen && !e.target.closest("#rhythm-strip")) {
+        state.rhythmOpen = false;
+        renderRhythmStrip();
+      }
+      if (undoPopOpen && !e.target.closest("#undo-wrap")) {
+        undoPopOpen = false;
+        renderUndoPopover();
+      }
+      if (!$("chart-pop")?.classList.contains("hidden") && !e.target.closest("#chart-pop") && !e.target.closest("#btn-chart-menu")) {
+        setChartMenuOpen(false);
+      }
     });
 
     // CHORD view VLEAD toggle & Sequencer bar-rate cycle
@@ -2659,15 +4171,18 @@
     $("btn-play").addEventListener("click", () => (state.playing ? stopTransport() : startTransport()));
     $("btn-rec").addEventListener("click", () => { state.recArmed = !state.recArmed; render(); });
     $("btn-clear-bar").addEventListener("click", () => {
+      pushUndo("Before REST");
       for (const bi of targetBarIndices()) state.bars[bi].root = CT_NO_CHORD;
       render();
     });
     $("btn-sync-push").addEventListener("click", pushSpineToFm1);
     $("btn-sync-pull").addEventListener("click", pullSpineFromFm1);
 
-    // Interactive diagonal-hatched Touch Pad (strum notes + filter sweep)
+    // Interactive diagonal-hatched XY Touch Pad (strum notes + filter sweep)
     const pad = $("touch-pad");
     const reticle = $("touch-reticle");
+    const axisX = $("touch-axis-x");
+    const axisY = $("touch-axis-y");
     let lastStrumIdx = -1;
     const handlePad = (e, isDown) => {
       const rect = pad.getBoundingClientRect();
@@ -2675,10 +4190,27 @@
       const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
       reticle.style.left = `${x * 100}%`;
       reticle.style.top = `${y * 100}%`;
+      if (axisY) axisY.style.left = `${x * 100}%`;
+      if (axisX) axisX.style.top = `${y * 100}%`;
       const t = state.tracks[state.track];
       t.flt = Math.round(20 + x * 107);
       midi.sendTrackParam(state.track, P.ED_FLT, t.flt);
 
+      if (state.playing) {
+        // While chords are playing, sweep live Filter (X) & Resonance (Y) on the playing progression — no extra strum notes
+        t.res = Math.round((1 - y) * 127);
+        midi.sendTrackParam(state.track, P.DIST, t.res);
+        synth.setLiveFilter(t.flt, t.res);
+        if (state.view === "synth") {
+          $("val-d2").textContent = t.flt;
+          $("val-d3").textContent = t.res;
+          setDialAngle($("cell-d2"), t.flt / 127);
+          setDialAngle($("cell-d3"), t.res / 127);
+        }
+        return;
+      }
+
+      synth.setLiveFilter(t.flt, t.res);
       const eff = effectiveBar(state.focus);
       const notes = eff ? ctVoice(eff).notes : [60, 64, 67, 71];
       if (notes.length) {
@@ -2690,7 +4222,10 @@
           setTimeout(() => midi.sendNotes([notes[idx]], false, 0, state.track), 260);
         }
       }
-      if (state.view === "synth") $("val-d2").textContent = t.flt;
+      if (state.view === "synth") {
+        $("val-d2").textContent = t.flt;
+        setDialAngle($("cell-d2"), t.flt / 127);
+      }
     };
     pad.addEventListener("pointerdown", (e) => {
       pad.setPointerCapture(e.pointerId);
@@ -2711,36 +4246,38 @@
       $("midi-in").innerHTML = inputs.length ? inputs.map((i) => `<option value="${i.id}">${i.name}</option>`).join("") : `<option value="">No MIDI IN</option>`;
       $("midi-out").innerHTML = outputs.length ? outputs.map((o) => `<option value="${o.id}">${o.name}</option>`).join("") : `<option value="">No MIDI OUT</option>`;
     });
-    $("btn-audio").addEventListener("click", () => {
+    $("btn-audio")?.addEventListener("click", () => {
       synth.enabled = !synth.enabled;
       $("btn-audio").classList.toggle("on", synth.enabled);
       $("audio-status").textContent = synth.enabled ? "AUDIO ON" : "AUDIO OFF";
     });
-    $("btn-bpm").addEventListener("click", () => {
-      const tempos = [88, 100, 116, 124, 132];
-      state.bpm = tempos[(tempos.indexOf(state.bpm) + 1) % tempos.length];
-      $("inp-bpm").value = String(state.bpm);
+    $("cell-bpm")?.addEventListener("dblclick", () => {
+      state.bpm = 116;
+      if ($("inp-bpm")) $("inp-bpm").value = "116";
       render();
+    });
+    const syncVoiceModeLbl = () => {
+      const m = VOICE_MODES_PREVIEW.find((v) => v.id === synth.voice) || VOICE_MODES_PREVIEW[0];
+      if ($("voice-mode-lbl")) $("voice-mode-lbl").textContent = m.label;
+    };
+    syncVoiceModeLbl();
+    $("btn-voice-mode")?.addEventListener("click", () => {
+      const curIdx = VOICE_MODES_PREVIEW.findIndex((v) => v.id === synth.voice);
+      const next = VOICE_MODES_PREVIEW[(curIdx + 1) % VOICE_MODES_PREVIEW.length];
+      synth.voice = next.id;
+      localStorage.setItem("sloop-voice-mode", next.id);
+      syncVoiceModeLbl();
+      auditionFocus();
     });
     document.querySelectorAll(".trk-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.track = Number(btn.dataset.trk);
-        state.view = state.track === 0 ? "chord" : "synth";
         midi.sendSysEx(27, [state.track]);
         render();
       });
     });
 
-    // Quick progression cycle & setup drawer
-    const progKeys = Object.keys(PROG_PRESETS);
-    let progIdx = 0;
-    $("btn-preset").addEventListener("click", () => {
-      progIdx = (progIdx + 1) % progKeys.length;
-      loadProgressionPreset(progKeys[progIdx]);
-      $("sel-prog").value = progKeys[progIdx];
-      auditionFocus();
-      render();
-    });
+    // Setup drawer (MIDI, Audio, Engine, Spine Presets, Docs)
 
     const drawer = $("setup-drawer");
     const backdrop = $("drawer-backdrop");
@@ -2756,18 +4293,67 @@
     });
     $("btn-setup").addEventListener("click", () => setSetupOpen(!drawer.classList.contains("open")));
     $("btn-setup-close").addEventListener("click", () => setSetupOpen(false));
-    backdrop?.addEventListener("click", () => setSetupOpen(false));
+    backdrop?.addEventListener("click", () => { setSetupOpen(false); closeSongImportDrawer(); });
     $("midi-in").addEventListener("change", (e) => midi.refreshPorts(e.target.value, $("midi-out").value));
     $("midi-out").addEventListener("change", (e) => midi.refreshPorts($("midi-in").value, e.target.value));
     $("midi-ch").addEventListener("change", (e) => { midi.channel = Number(e.target.value); });
-    $("inp-bpm").addEventListener("change", (e) => { state.bpm = Math.max(40, Math.min(240, Number(e.target.value) || 116)); render(); });
-    $("sel-engine").addEventListener("change", (e) => { state.tracks[state.track].engine = Number(e.target.value); render(); });
-    $("sel-prog").addEventListener("change", (e) => { loadProgressionPreset(e.target.value); auditionFocus(); render(); });
+    $("inp-bpm").addEventListener("change", (e) => {
+      state.bpm = Math.max(40, Math.min(240, Number(e.target.value) || 116));
+      midi.sendGlobalParam(G_BPM, state.bpm);
+      render();
+    });
+    $("sel-engine").addEventListener("change", (e) => selectEngine(Number(e.target.value)));
+    $("sel-voice")?.addEventListener("change", (e) => {
+      const v = Number(e.target.value);
+      state.tracks[state.track].voice = v;
+      midi.sendTrackParam(state.track, P.VOICE, v);
+      render();
+    });
+    $("sel-quant")?.addEventListener("change", (e) => {
+      const q = Number(e.target.value);
+      state.tracks[state.track].quant = q;
+      midi.sendTrackParam(state.track, P.QUANT, q);
+      render();
+    });
+    $("sel-prog").addEventListener("change", (e) => { pushUndo("Before Preset Load"); loadProgressionPreset(e.target.value); auditionFocus(); render(); });
+    $("btn-patch-save")?.addEventListener("click", exportCanonJson);
+    $("btn-patch-load")?.addEventListener("click", () => $("imp-patch-file")?.click());
+    $("imp-patch-file")?.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      importCanonJson(await f.text());
+      e.target.value = "";
+      setSetupOpen(false);
+    });
+    $("btn-patch-reset")?.addEventListener("click", () => {
+      pushUndo("Before Reset");
+      try { localStorage.removeItem(PATCH_STORAGE_KEY); } catch {}
+      state.keyRoot = 0;
+      state.scale = 1;
+      state.useSharps = false;
+      state.transposeFollow = true;
+      state.bpm = 116;
+      state.rate = 1;
+      state.loopBars = 8;
+      state.track = 0;
+      state.tracks = [0, 1, 2, 3].map(makeTrackState);
+      loadProgressionPreset("jazz");
+      if ($("inp-bpm")) $("inp-bpm").value = "116";
+      setSetupOpen(false);
+      auditionFocus();
+      render();
+    });
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
         e.preventDefault();
         state.selectedBars = new Set(Array.from({ length: loopLen() }, (_, i) => i));
         render();
@@ -2787,11 +4373,42 @@
         state.selectedRollNotes.clear();
         render();
       } else if (e.key === "Escape") {
+        if (state.playmode) { exitPlaymode(); return; }
         setSetupOpen(false);
+        state.rhythmOpen = false;
+        undoPopOpen = false;
+        renderUndoPopover();
         state.multiMode = false;
         state.selectedBars = new Set([state.focus]);
         state.selectedRollNotes.clear();
         render();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        if (state.playmode) exitPlaymode(); else enterPlaymode();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "v" || e.key === "V")) {
+        e.preventDefault();
+        if (state.playmode && state.playLens === "quiet") exitPlaymode();
+        else if (state.playmode) { state.playLens = "quiet"; render(); startVisWave(); wakePlayHud(); }
+        else enterPlaymode("quiet");
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4")) {
+        if (state.playmode) {
+          const lenses = ["quiet", "score", "midi"];
+          const pick = lenses[Number(e.key) - 1];
+          if (pick) {
+            state.playLens = pick;
+            render();
+            if (pick === "quiet") startVisWave();
+            wakePlayHud();
+          }
+          return;
+        }
+        const views = ["chord", "synth", "score", "midi"];
+        state.view = views[Number(e.key) - 1];
+        render();
+        if (state.view === "midi") {
+          const rw = $("roll-wrap");
+          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * ROLL_ROW_H - rw.clientHeight / 3);
+        }
       } else if (e.code === "Space") { e.preventDefault(); state.playing ? stopTransport() : startTransport(); }
       else if (e.key === "ArrowRight") { selectBar((state.focus + 1) % 16, e); render(); }
       else if (e.key === "ArrowLeft") { selectBar((state.focus + 15) % 16, e); render(); }
@@ -2802,13 +4419,23 @@
         for (const bi of targetBarIndices()) state.bars[bi].pat = nextPat;
         render();
       }
+      else if (e.key === "/") {
+        e.preventDefault();
+        if (state.view === "chord" && $("inp-type-chord")) $("inp-type-chord").focus();
+        else if (state.view !== "synth") openHdrChordInput();
+      }
+      else if (e.key === "d" || e.key === "D") { shuffleBars(targetBarIndices(), document.querySelector(`.step-cell.focus .step-dice`)); }
+      else if (e.key === "g" || e.key === "G") { shuffleSpineOrSelection($("btn-shuffle-spine") || $("btn-conv-shuffle")); }
       else if (e.key === "Enter") { auditionFocus(); }
     });
   }
 
   function init() {
+    restorePersistedPatch();
     bindEvents();
     render();
+    synth.startScope();
+    synth.prewarmFelt();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

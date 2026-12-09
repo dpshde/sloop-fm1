@@ -217,32 +217,10 @@ kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.78em;
 .figure-subtitle { font-style: italic; color: var(--ink-soft); display: block; margin-top: 0.15rem; }
 .notation figcaption { margin-top: 0.85rem; color: var(--ink-soft); font-size: 0.9rem; font-style: italic; line-height: 1.55; }
 
-/* FM-1 240x240 LCD Specimen inside a printed figure */
+/* Real FM-1 240x240 LCD Specimen inside a printed figure */
 .lcd-stage { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: flex-start; padding: 1rem 0 0.4rem; }
-.lcd-bezel { background: #18191d; padding: 10px; border-radius: 2px; border: 1px solid var(--rule-strong); }
-.lcd { width: 240px; background: #0a0b0e; color: #f2f3f5; padding: 10px;
-       font: 600 11px/1.25 ui-monospace, "SF Mono", Menlo, monospace; }
-.lcd-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.lcd-ch { font-size: 15px; font-weight: 700; color: #fff; }
-.lcd-rn { font-size: 11px; color: #ffb020; margin-left: 5px; }
-.lcd-badge { font-size: 11px; font-weight: 700; padding: 2px 6px; color: #0a0b0e; }
-.lcd-badge.ch { background: #e6e6e6; }
-.lcd-badge.seq { background: #5b9bd5; }
-.lcd-sub { font-size: 11px; color: #a6acb8; margin-bottom: 8px; }
-.lcd-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
-.cell { position: relative; background: #24262c; padding: 6px 4px 7px; font-size: 11px;
-        border-bottom: 2.5px solid #ffb020; color: #fff; }
-.cell.min { border-bottom-color: #2fd39a; }
-.cell.sus { border-bottom-color: #5b9bd5; }
-.cell.hold { background: #1c1e24; color: #f5c451; border-bottom-color: #2fd39a; }
-.cell.rest { background: #121216; color: #8b909c; border-bottom-color: transparent; }
-.cell.focus { background: #e6e6e6; color: #0a0b0e; }
-.cell .dots { position: absolute; top: 2px; right: 3px; font-size: 11px; line-height: 1; }
-.lcd-beats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0 6px; }
-.beat { padding: 5px 3px; text-align: center; font-size: 11px; }
-.beat.hit { background: #ffb020; color: #0a0b0e; }
-.beat.tie { background: #3a404e; color: #e2e5ec; }
-.lcd-foot { display: flex; justify-content: space-between; font-size: 11px; color: #a6acb8; padding-top: 2px; }
+.lcd-bezel { background: #0a0b0e; padding: 8px; border-radius: 2px; border: 1px solid var(--rule-strong); }
+.lcd-img { display: block; width: 240px; height: 240px; max-width: 100%; image-rendering: pixelated; }
 .lcd-notes { flex: 1; min-width: 14rem; font-size: 0.94rem; color: var(--ink-soft); }
 .lcd-notes p { margin: 0 0 0.8em; color: var(--ink-soft); }
 .lcd-notes strong { color: var(--ink); }
@@ -360,9 +338,75 @@ mark { background: color-mix(in srgb, var(--major) 22%, transparent); color: inh
 .inst-bar::-webkit-progress-value { background: var(--major); }
 .inst-bar::-moz-progress-bar { background: var(--major); }
 .inst-status { margin: 0.75rem 0 0; font-style: italic; color: var(--ink-soft); font-size: 0.96rem; min-height: 1.5em; }
-.inst-local { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; margin: 0 0 1rem; padding: 0.85rem 1rem; background: var(--wash); font-size: 0.88rem; }
-.inst-local label { display: flex; flex-direction: column; gap: 0.3rem; color: var(--ink-soft); }
-.inst-local input[type=file] { font: inherit; font-size: 0.82rem; color: var(--ink); }
+.inst-local {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin: 0 0 1rem;
+}
+.inst-file-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.8rem 0.95rem;
+  background: var(--wash);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.14s;
+}
+.inst-file-card:hover { border-color: var(--ink-soft); }
+.inst-file-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.inst-file-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.inst-file-tag {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+}
+.inst-file-desc {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.inst-file-input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.inst-file-input::file-selector-button {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  padding: 0.3rem 0.65rem;
+  margin-right: 0.65rem;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.inst-file-input::file-selector-button:hover {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+@media (max-width: 640px) {
+  .inst-local { grid-template-columns: 1fr; }
+}
 .inst-log { margin: 0.75rem 0 0; padding: 0.75rem; background: var(--wash); font: 400 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
             color: var(--ink-soft); white-space: pre-wrap; max-height: 140px; overflow: auto; }
 .inst-btn-sec { background: transparent; color: var(--ink); border: 1px solid var(--ink); border-radius: 2px;
@@ -374,22 +418,73 @@ mark { background: color-mix(in srgb, var(--major) 22%, transparent); color: inh
   .spec-strip { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* Curated Changelog (Sound & Symbol printed chronicle) */
+.cl-entry { padding: 1.5rem 0; border-top: 1px solid var(--rule-strong); }
+.cl-entry:last-child { border-bottom: 1px solid var(--rule); }
+.cl-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; margin: 0 0 0.35rem;
+           font-size: 0.76rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.cl-meta code { font-size: 0.85em; letter-spacing: 0.04em; text-transform: none; color: var(--ink-soft); }
+.cl-title { margin: 0 0 0.55rem !important; font-size: 1.32rem !important; line-height: 1.25; font-weight: 700; }
+.cl-list { margin: 0.6rem 0 0; }
+.cl-list > li { margin: 0.75rem 0; }
+.cl-shots { display: flex; flex-wrap: nowrap; gap: 0.85rem; overflow-x: auto; align-items: flex-start;
+            margin: 0.65rem 0 0.2rem; padding-bottom: 0.25rem; -webkit-overflow-scrolling: touch; }
+.cl-shot { flex: 0 0 auto; width: 13.5rem; margin: 0; }
+.cl-shot img { display: block; width: 100%; height: auto;
+               background: #0a0b0e; padding: 4px; border: 1px solid var(--rule-strong); }
+.cl-shot figcaption { margin-top: 0.4rem; font-size: 0.8rem; font-style: italic; line-height: 1.4; color: var(--ink-soft); }
+
 footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); font-size: 0.88rem; color: var(--ink-soft); font-style: italic; }
 
-/* Mobile: rail folds cleanly to a top bar */
+.cmd-close { background: none; border: 0; padding: 0 0.9rem; font-size: 0.88rem; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
+.cmd-close:hover { color: var(--ink); }
+
+/* Mobile & tablet optimizations */
 @media (max-width: 960px) {
   .book { padding: 0; }
   .rail {
     position: sticky; top: 0; z-index: 20; width: 100%; height: auto; bottom: auto;
-    padding: 0.85rem 1.2rem; background: var(--ground); border-bottom: 1px solid var(--rule);
+    padding: calc(0.65rem + env(safe-area-inset-top, 0px)) 1rem 0.65rem;
+    background: var(--ground); border-bottom: 1px solid var(--rule);
     overflow: visible;
   }
-  .rail-top { display: flex; flex-direction: row; align-items: center; gap: 0.6rem; width: 100%; }
-  .rail-tools { margin-top: 0; flex: 1; }
+  .rail-top { display: flex; flex-direction: row; align-items: center; gap: 0.55rem; width: 100%; }
+  .rail-tools { margin-top: 0; flex: 1; height: 2.75rem; }
+  .book-button { min-height: 2.75rem; padding: 0.5rem 0.85rem; font-size: 0.96rem; white-space: nowrap; }
+  .history-btn { width: 2.5rem; }
+  .rail-search { font-size: 16px; padding: 0 0.75rem; }
   .rail-chapter, .rail-foot { display: none; }
-  .page { margin: 0; padding: 2.2rem 1.35rem 4rem; box-shadow: none; }
+  .page { margin: 0; padding: 2rem 1.25rem calc(4rem + env(safe-area-inset-bottom, 0px)); box-shadow: none; }
   .page-title { font-size: 2.1rem; }
+  .lede { font-size: 1.08rem; }
+  .chapter { font-size: 1.02rem; line-height: 1.66; }
+  .chapter h2 { font-size: 1.5rem; margin-top: 2.4rem; }
+  .chapter section, .chapter h2, .chapter tr { scroll-margin-top: 4.75rem; }
   .pat-matrix { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .history { display: none; }
+  .book-button { padding: 0.5rem 0.75rem; font-size: 0.92rem; }
+  .page { padding: 1.65rem 1rem calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+  .page-title { font-size: 1.85rem; }
+  .chapter table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; font-size: 0.88rem; }
+  .chapter th, .chapter td { padding: 0.55rem 0.75rem 0.55rem 0; }
+  .chapter td:first-child { white-space: normal; min-width: 5.5rem; }
+  .lcd-stage { flex-direction: column; align-items: stretch; gap: 1.1rem; }
+  .lcd-bezel { align-self: center; max-width: 100%; }
+  .lcd { max-width: 100%; }
+  .cl-shot { width: 10.5rem; }
+  .command { padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.65rem 0.75rem; }
+  .command-bar { max-height: 82dvh; padding: 0.75rem 0.85rem 0.7rem; }
+  .command-input { font-size: 16px; padding: 0.65rem 0.75rem; }
+  .cmd-tab { padding: 0.5rem 0; font-size: 0.88rem; }
+  .page-hit { padding: 0.75rem 0.5rem; }
+  details.fam-ref summary { padding: 1rem 0; }
+  .drawer-panel { padding: calc(1.5rem + env(safe-area-inset-top, 0px)) 1.25rem calc(2rem + env(safe-area-inset-bottom, 0px)); }
+  .drawer-close { width: 2.75rem; height: 2.75rem; font-size: 1.25rem; }
+  .drawer-list button { padding: 0.85rem 0; }
+  .inst-btn { min-height: 3rem; }
 }
 </style>
 </head>
@@ -430,10 +525,12 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
         <li><button type="button" data-jump="layers">Held-Button Layers</button></li>
         <li><button type="button" data-jump="pages">Every SLOOP Page</button></li>
         <li><button type="button" data-jump="hardware">Global Hardware</button></li>
+        <li><button type="button" data-jump="changelog">Changelog</button></li>
       </ul>
     </div>
 
     <div class="rail-foot">
+      <a href="./live.html">Live View (OP-Z Style) →</a>
       <a href="https://github.com/dpshde/sloop-fm1" target="_blank" rel="noopener">Source on GitHub ↗</a>
     </div>
   </aside>
@@ -449,7 +546,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
       <!-- INSTALL FIRMWARE -->
       <section id="install" data-rail="Install Firmware" data-part="Part 0 · Setup" data-search data-cat="hw" data-title="Install Canon SLOOP Firmware (WebMIDI)" data-ctrl="USB · Chrome / Edge" data-tags="install flash webmidi firmware fwsc canon_gap update usb rescue oct- stock v15 restore">
         <h2>Install Firmware</h2>
-        <p>Flash Canon SLOOP directly to your M-VAVE FM-1 from Chrome or Edge over USB. The updater writes the SLOOP firmware and the 16 KB Canon gap in one guided sequence.</p>
+        <p>Flash Canon SLOOP directly to your M-VAVE FM-1 from Chrome or Edge over USB. The updater writes two files in one guided pass: the main SLOOP 2.8.5 OS and the 16 KB Canon Chord Engine add-on (stored in unused flash space so upstream SLOOP stays untouched).</p>
 
         <div class="spec-strip">
           <div class="spec-cell"><b class="c-maj">T1</b><span>16-bar Harmonic Spine</span></div>
@@ -460,8 +557,22 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
 
         <div class="inst-panel">
           <div id="inst-local" class="inst-local" hidden>
-            <label>Firmware package (<code>felucca.fwsc</code>)<input id="inst-fwsc" type="file" accept=".fwsc"></label>
-            <label>Canon gap (optional <code>canon_gap.bin</code>)<input id="inst-gap" type="file" accept=".bin"></label>
+            <label class="inst-file-card">
+              <span class="inst-file-head">
+                <span class="inst-file-title">Main firmware</span>
+                <span class="inst-file-tag">felucca.fwsc</span>
+              </span>
+              <span class="inst-file-desc">SLOOP 2.8.5 synth &amp; 4-track sequencer OS.</span>
+              <input id="inst-fwsc" class="inst-file-input" type="file" accept=".fwsc">
+            </label>
+            <label class="inst-file-card">
+              <span class="inst-file-head">
+                <span class="inst-file-title">Canon Chord Engine</span>
+                <span class="inst-file-tag">canon_gap.bin · optional</span>
+              </span>
+              <span class="inst-file-desc">16 KB add-on for Track 1 Harmonic Spine &amp; chord model. Omit for stock SLOOP.</span>
+              <input id="inst-gap" class="inst-file-input" type="file" accept=".bin">
+            </label>
           </div>
           <button id="go" class="inst-btn" type="button" disabled>Install Canon SLOOP</button>
           <progress id="bar" class="inst-bar" max="100" value="0"></progress>
@@ -474,7 +585,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
             <summary>Return to official FM-1 V15 <em>Verified by SHA-256</em></summary>
             <p style="font-size:0.92rem; color:var(--ink-soft); margin:0.6rem 0 0.8rem;">Select the unmodified official <code>FM-1.fwsc</code> (V15) downloaded from <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">m-vave.com/download</a>. Hold <kbd>OCT−</kbd> alone while switching on for USB rescue.</p>
             <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; padding-bottom:1rem;">
-              <input id="stock-file" type="file" accept=".fwsc" style="font:inherit; font-size:0.85rem;">
+              <input id="stock-file" class="inst-file-input" type="file" accept=".fwsc" style="width:auto;">
               <button id="stock-go" class="inst-btn-sec" type="button" disabled>Restore Stock V15</button>
             </div>
           </details>
@@ -510,24 +621,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
           </div>
           <div class="lcd-stage">
             <div class="lcd-bezel">
-              <div class="lcd" aria-label="Harmonic Spine screen diagram">
-                <div class="lcd-hdr">
-                  <div><span class="lcd-ch">C</span><span class="lcd-rn">I</span></div>
-                  <span class="lcd-badge ch">1 CHORD</span>
-                </div>
-                <div class="lcd-sub">EP2 WARM TINES</div>
-                <div class="lcd-grid">
-                  <div class="cell focus">C<span class="dots">••</span></div>
-                  <div class="cell min">Am7</div>
-                  <div class="cell hold">==</div>
-                  <div class="cell">G7</div>
-                  <div class="cell">FΔ7</div>
-                  <div class="cell min">Dm7</div>
-                  <div class="cell sus">Gsus4</div>
-                  <div class="cell rest">-</div>
-                </div>
-                <div class="lcd-foot"><span>SEQ:TIME REC:CAP</span><span style="color:#f5c451">C MAJ</span></div>
-              </div>
+              <img class="lcd-img" src="./changelog/2026-12-06-spine.png" width="240" height="240" alt="Real 240x240 FM-1 LCD capture of the Harmonic Spine">
             </div>
             <div class="lcd-notes">
               <p><strong>Family stripes:</strong> Each cell carries a colour bar along its foot matching Canon's four harmonic families: amber for major and dominant, mint for minor, steel blue for suspended or power, and coral for diminished or altered tension.</p>
@@ -615,26 +709,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
           </div>
           <div class="lcd-stage">
             <div class="lcd-bezel">
-              <div class="lcd" aria-label="Canon SEQ Timing screen diagram">
-                <div class="lcd-hdr">
-                  <div><span class="lcd-ch">C</span><span class="lcd-rn">I</span></div>
-                  <span class="lcd-badge seq">SEQ</span>
-                </div>
-                <div class="lcd-sub">EP2 WARM TINES</div>
-                <div class="lcd-grid" style="grid-template-columns:repeat(2,1fr)">
-                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">1 BAR</span>PLAY</div>
-                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">2 RHYTHM</span><span style="color:#f5c451">HALF</span></div>
-                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">3 LOOP</span>4 BAR</div>
-                  <div class="cell" style="border-bottom:0"><span style="color:#a6acb8;font-size:11px;display:block">4 RATE</span>1 BAR</div>
-                </div>
-                <div class="lcd-beats">
-                  <div class="beat hit">1 HIT</div>
-                  <div class="beat tie">2 ==</div>
-                  <div class="beat hit">3 HIT</div>
-                  <div class="beat tie">4 ==</div>
-                </div>
-                <div class="lcd-foot"><span>TURN:BAR SEQ:EXIT REC:CAP</span></div>
-              </div>
+              <img class="lcd-img" src="./changelog/2026-12-06-seq.png" width="240" height="240" alt="Real 240x240 FM-1 LCD capture of the Canon SEQ Timing view">
             </div>
             <div class="lcd-notes">
               <p><strong>Beat strip:</strong> Shows beats 1 through 4 for the focused bar (<code>HIT</code>, <code>==</code> tie, or <code>.</code> rest) with a live playhead highlight while playing.</p>
@@ -888,6 +963,41 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
           </tbody>
         </table>
       </section>
+      <!-- CURATED CHANGELOG -->
+      <section id="changelog" data-rail="Changelog" data-part="Part VI · Updates">
+        <h2>Changelog</h2>
+        <p>Curated notes and live FM-1 LCD captures from trunk-based development on <code>main</code>, maintained automatically alongside firmware releases.</p>
+        <!--CHANGELOG-->
+<div class="cl-entry" id="cl-2026-12-06-2116a9b" data-search data-cat="spine" data-title="Changelog: OP-Z-Style Canon Live View &amp; Searchable Handbook" data-ctrl="2026-12-06 · 2116a9b" data-tags="changelog update 2026-12-06 2116a9b OP-Z-Style Canon Live View &amp; Searchable Handbook">
+  <p class="cl-meta"><span>2026-12-06</span><code>2116a9b</code></p>
+  <h3 class="cl-title">OP-Z-Style Canon Live View &amp; Searchable Handbook</h3>
+  <p>Added an optional, read-only USB MIDI harmony display (Stage, 16-Step Pads, and Setup with mandatory snap-scroll) alongside the printed-book handbook and embedded WebMIDI installer.</p>
+  <ul class="cl-list"><li>Minimal OP-Z-style dark Stage: monumental chord + roman numeral, borderless 12-LED chromatic dot strip, and a quiet 4-chord recency trail — zero fake dials, zero boxes, zero piano clutter.<div class="cl-shots"><figure class="cl-shot"><img src="./changelog/2026-12-06-live-stage.png" alt="Canon Live — Stage (borderless 12-LED strip + 4-chord trail)" loading="lazy"><figcaption>Canon Live — Stage (borderless 12-LED strip + 4-chord trail)</figcaption></figure></div></li><li>Strictly snap-scroll 100dvh viewport with zero full-page scroll: swipe between Stage, 16-Bar Progression, and Setup.<div class="cl-shots"><figure class="cl-shot"><img src="./changelog/2026-12-06-live-ribbon.png" alt="Canon Live — 16-Bar Progression Matrix" loading="lazy"><figcaption>Canon Live — 16-Bar Progression Matrix</figcaption></figure></div></li><li>Zero firmware changes and zero SLOOP drift — reads standard USB MIDI Note On/Off.</li></ul>
+  
+</div>
+<div class="cl-entry" id="cl-2026-12-06-740c6e4" data-search data-cat="spine" data-title="Changelog: Chord Sculptor List Modal, SEQ Timing &amp; Rhythm, and REC Capture" data-ctrl="2026-12-06 · 740c6e4" data-tags="changelog update 2026-12-06 740c6e4 Chord Sculptor List Modal, SEQ Timing &amp; Rhythm, and REC Capture">
+  <p class="cl-meta"><span>2026-12-06</span><code>740c6e4</code></p>
+  <h3 class="cl-title">Chord Sculptor List Modal, SEQ Timing &amp; Rhythm, and REC Capture</h3>
+  <p>Unified KNOB 1–4 in EDIT into the live list modal, added per-bar HOLD/REST and 8 four-beat rhythm patterns in a dedicated SEQ view, and wired REC on Track 1 for step and live chord-progression capture.</p>
+  <ul class="cl-list"><li>EDIT knobs 1–4 (ROOT, QUAL, EXT, INV) now share the same live list modal as the Spine, including == HOLD and - REST.<div class="cl-shots"><figure class="cl-shot"><img src="./changelog/2026-12-06-edit-root.png" alt="EDIT KNOB 1 — ROOT list modal" loading="lazy"><figcaption>EDIT KNOB 1 — ROOT list modal</figcaption></figure><figure class="cl-shot"><img src="./changelog/2026-12-06-edit-qual.png" alt="EDIT KNOB 2 — QUAL list modal (19 qualities)" loading="lazy"><figcaption>EDIT KNOB 2 — QUAL list modal (19 qualities)</figcaption></figure></div></li><li>Tap SEQ on Track 1 to configure per-bar PLAY/HOLD/REST, 8 four-beat rhythms (WHOLE, HALF, 4/4, 2&amp;4, 1--4, 1-34, 12-4, STAB), loop length (AUTO or 1–16 bars), and Spine rate (1/2, 1, or 2 BAR).<div class="cl-shots"><figure class="cl-shot"><img src="./changelog/2026-12-06-seq.png" alt="Canon SEQ Timing view — 4-beat strip, loop, and rate" loading="lazy"><figcaption>Canon SEQ Timing view — 4-beat strip, loop, and rate</figcaption></figure></div></li><li>Tap REC on Track 1 to replace your progression by playing chords — step-by-step when stopped, or live with automatic == HOLD across barlines when playing.</li></ul>
+  
+</div>
+<div class="cl-entry" id="cl-2026-12-06-4f7e93e" data-search data-cat="spine" data-title="Changelog: All 16 SLOOP Scales on the CHORD Track" data-ctrl="2026-12-06 · 4f7e93e" data-tags="changelog update 2026-12-06 4f7e93e All 16 SLOOP Scales on the CHORD Track">
+  <p class="cl-meta"><span>2026-12-06</span><code>4f7e93e</code></p>
+  <h3 class="cl-title">All 16 SLOOP Scales on the CHORD Track</h3>
+  <p>Replaced the CHORD track&#x27;s 5-scale subset with SLOOP&#x27;s full 16-scale table so KNOB 4 accesses every mode from Chromatic and Dorian to Harmonic Minor, Lydian, Blues, Whole Tone, and Diminished.</p>
+  <ul class="cl-list"><li>KNOB 4 (SCALE) walks all 16 of SLOOP&#x27;s scales without altering existing bars.</li><li>Minor-key harmonic checks read the active scale directly (minor third without major third).</li></ul>
+  
+</div>
+<div class="cl-entry" id="cl-2026-12-06-a69a338" data-search data-cat="spine" data-title="Changelog: Unified List Modal for Spine KNOB 1–4" data-ctrl="2026-12-06 · a69a338" data-tags="changelog update 2026-12-06 a69a338 Unified List Modal for Spine KNOB 1–4">
+  <p class="cl-meta"><span>2026-12-06</span><code>a69a338</code></p>
+  <h3 class="cl-title">Unified List Modal for Spine KNOB 1–4</h3>
+  <p>Consolidated SUGGEST, ALL (Browse), VARY (Variations), and SCALE into one consistent live list overlay with S/C/B tier badges and lowercase quality glyphs.</p>
+  <ul class="cl-list"><li>KNOB 1 SUGGEST ranks Safe / Color / Bold chords (up to 4 each); KNOB 2 ALL browses every in-key chord with its S/C/B tier.</li><li>KNOB 3 VARY steps relatives and colour tones in deterministic list order without shuffling.</li><li>SEL opens SUGGEST sticky; turning any other knob swaps its list in immediately.</li></ul>
+  
+</div>
+<!--/CHANGELOG-->
+      </section>
     </article>
 
     <footer>
@@ -905,6 +1015,7 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
     <div class="command-fields">
       <input id="q" class="command-input" type="search" autocomplete="off" spellcheck="false"
              placeholder="Search any screen, knob, or action…">
+      <button id="cmd-close" class="cmd-close" type="button" aria-label="Close search">Close</button>
     </div>
     <div class="cmd-tabs" role="tablist" aria-label="Filter results">
       <button class="cmd-tab active" type="button" data-cat="all">All</button>
@@ -941,6 +1052,8 @@ footer { margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
       <li><button type="button" data-jump="layers">Held-Button Live Layers <span>Part IV</span></button></li>
       <li><button type="button" data-jump="pages">Every SLOOP Page &amp; Knob <span>Part V</span></button></li>
       <li><button type="button" data-jump="hardware">Global Hardware Controls <span>Part V</span></button></li>
+      <li><button type="button" data-jump="changelog">Changelog <span>Part VI</span></button></li>
+      <li><a href="./live.html" style="display:flex;justify-content:space-between;align-items:baseline;padding:0.7rem 0;text-decoration:none;font-weight:700;">Live View <span>OP-Z Display →</span></a></li>
     </ul>
   </nav>
 </div>

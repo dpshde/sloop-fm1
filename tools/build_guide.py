@@ -11,6 +11,7 @@ Keeping guide-install.js generated from web/fm1pkg.js, web/fm1ota.js, and web/ca
 ensures the embedded WebMIDI installer never drifts from the canonical protocol modules.
 """
 import argparse
+import html as html_lib
 import json
 import os
 import re
@@ -25,6 +26,9 @@ SITE_SRC = ROOT / "docs/webapp/canon-site"
 GUIDE_HTML = SITE_SRC / "guide.html"
 GUIDE_SEARCH = SITE_SRC / "guide-search.js"
 GUIDE_INSTALL = SITE_SRC / "guide-install.js"
+LIVE_HTML = SITE_SRC / "live.html"
+LIVE_JS = SITE_SRC / "live.js"
+CHANGELOG_JSON = SITE_SRC / "changelog.json"
 PROTOCOL_SRCS = ("web/fm1pkg.js", "web/fm1ota.js", "web/canon_gap.js")
 CANVI_ID_FILE = ROOT / ".canvi-guide-id"
 
@@ -206,22 +210,122 @@ def build_installer_js() -> None:
         GUIDE_INSTALL.write_text(content, encoding="utf-8")
 
 
-def validate() -> None:
-    if not GUIDE_HTML.is_file():
-        die(f"missing {GUIDE_HTML.relative_to(ROOT)}")
+def render_changelog(check_freshness: bool = False) -> None:
+    if not CHANGELOG_JSON.is_file():
+        die(f"missing {CHANGELOG_JSON.relative_to(ROOT)}")
+    try:
+        entries = json.loads(CHANGELOG_JSON.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        die(f"invalid JSON in changelog.json: {e}")
+    if not isinstance(entries, list) or not entries:
+        die("changelog.json must be a non-empty JSON array")
+
+    def render_imgs(images: list, idx: int) -> str:
+        if not images:
+            return ""
+        figs = []
+        for img in images:
+            src = img.get("src", "")
+            cap = img.get("caption", "")
+            if not src or src.startswith(("http://", "https://", "/", "..")):
+                die(f"changelog.json[{idx}] image src must be a relative local path: {src!r}")
+            img_path = SITE_SRC / src
+            if not img_path.is_file():
+                die(f"changelog.json[{idx}] image not found: {img_path.relative_to(ROOT)}")
+            if not cap.strip():
+                die(f"changelog.json[{idx}] image {src!r} is missing a caption")
+            cap_e = html_lib.escape(cap)
+            figs.append(
+                f'<figure class="cl-shot"><img src="./{html_lib.escape(src)}" alt="{cap_e}" loading="lazy">'
+                f"<figcaption>{cap_e}</figcaption></figure>"
+            )
+        return f'<div class="cl-shots">{"".join(figs)}</div>'
+
+    blocks = []
+    for idx, entry in enumerate(entries):
+        for req in ("date", "commit", "title", "summary"):
+            if not isinstance(entry.get(req), str) or not entry[req].strip():
+                die(f"changelog.json[{idx}] missing required string field {req!r}")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", entry["date"]):
+            die(f"changelog.json[{idx}] date must be YYYY-MM-DD, got {entry['date']!r}")
+        eid = f"cl-{entry['date']}-{entry['commit'][:7]}"
+        title_e = html_lib.escape(entry["title"])
+        summary_e = html_lib.escape(entry["summary"])
+        commit_e = html_lib.escape(entry["commit"][:7])
+        date_e = html_lib.escape(entry["date"])
+        hl_html = ""
+        highlights = entry.get("highlights") or []
+        if highlights:
+            items = []
+            for h in highlights:
+                if isinstance(h, str):
+                    items.append(f"<li>{html_lib.escape(h)}</li>")
+                elif isinstance(h, dict) and isinstance(h.get("text"), str):
+                    sub_imgs = render_imgs(h.get("images") or [], idx)
+                    items.append(f"<li>{html_lib.escape(h['text'])}{sub_imgs}</li>")
+                else:
+                    die(f"changelog.json[{idx}] highlight must be a string or {{text, images}}")
+            hl_html = f'<ul class="cl-list">{"".join(items)}</ul>'
+        imgs_html = render_imgs(entry.get("images") or [], idx)
+        tags = html_lib.escape(f"changelog update {entry['date']} {entry['commit']} {entry['title']}")
+        blocks.append(
+            f'<div class="cl-entry" id="{eid}" data-search data-cat="spine" data-title="Changelog: {title_e}" '
+            f'data-ctrl="{date_e} · {commit_e}" data-tags="{tags}">\n'
+            f'  <p class="cl-meta"><span>{date_e}</span><code>{commit_e}</code></p>\n'
+            f'  <h3 class="cl-title">{title_e}</h3>\n'
+            f'  <p>{summary_e}</p>\n'
+            f'  {hl_html}\n'
+            f'  {imgs_html}\n'
+            f'</div>'
+        )
+
     html = GUIDE_HTML.read_text(encoding="utf-8")
-    ext = re.findall(r"<(?:script|link|img|iframe)\b[^>]*(?:src|href)=\"(https?://[^\"]+)\"", html)
-    if ext:
-        die(f"guide.html loads external resources (violates CSP): {ext}")
+    new_html, n = re.subn(
+        r"<!--CHANGELOG-->.*?<!--/CHANGELOG-->",
+        lambda _: "<!--CHANGELOG-->\n" + "\n".join(blocks) + "\n<!--/CHANGELOG-->",
+        html, count=1, flags=re.S,
+    )
+    if n != 1:
+        die("guide.html is missing <!--CHANGELOG--><!--/CHANGELOG--> markers")
+    if new_html != html:
+        GUIDE_HTML.write_text(new_html, encoding="utf-8")
+
+    if check_freshness:
+        latest = entries[0]["commit"]
+        r = subprocess.run(
+            ["git", "log", f"{latest}..HEAD", "--oneline", "--", "firmware/src/"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            die(f"changelog.json latest commit {latest!r} is not reachable in git history")
+        undoc = [ln for ln in r.stdout.strip().splitlines() if ln.strip()]
+        if undoc:
+            joined = "\n  ".join(undoc)
+            die(
+                f"firmware/src/ has {len(undoc)} commit(s) newer than changelog.json ({latest}):\n  {joined}\n"
+                "Update docs/webapp/canon-site/changelog.json (with FM-1 LCD image(s) in changelog/) and re-run `mise run guide:check`."
+            )
+    print(f"changelog OK: {len(entries)} entries (latest {entries[0]['date']} {entries[0]['commit'][:7]})")
+
+
+def validate() -> None:
+    for page in (GUIDE_HTML, LIVE_HTML):
+        if not page.is_file():
+            die(f"missing {page.relative_to(ROOT)}")
+        phtml = page.read_text(encoding="utf-8")
+        ext = re.findall(r"<(?:script|link|img|iframe)\b[^>]*(?:src|href)=\"(https?://[^\"]+)\"", phtml)
+        if ext:
+            die(f"{page.name} loads external resources (violates CSP): {ext}")
+    html = GUIDE_HTML.read_text(encoding="utf-8")
     docs_n = len(re.findall(r"\bdata-search\b", html))
     if docs_n < 20:
         die(f"guide.html has too few searchable entries ({docs_n})")
     if shutil.which("node"):
-        for js in (GUIDE_SEARCH, GUIDE_INSTALL):
+        for js in (GUIDE_SEARCH, GUIDE_INSTALL, LIVE_JS):
             r = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
             if r.returncode != 0:
                 die(f"JS syntax error in {js.name}:\n{r.stderr}")
-    print(f"guide OK: {docs_n} indexed entries, {GUIDE_INSTALL.stat().st_size} B installer bundle, CSP clean")
+    print(f"guide OK: {docs_n} indexed entries, {GUIDE_INSTALL.stat().st_size} B installer bundle, live view + CSP clean")
 
 
 def check_design() -> None:
@@ -230,7 +334,7 @@ def check_design() -> None:
         print("guide: Impeccable not installed in .gemini; skipping design check")
         return
     r = subprocess.run(
-        [str(imp), "detect", "--json", str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL)],
+        [str(imp), "detect", "--json", str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL), str(LIVE_HTML), str(LIVE_JS)],
         capture_output=True, text=True,
     )
     out = r.stdout.strip()
@@ -254,7 +358,6 @@ def publish_canvi() -> None:
         stage = Path(td)
         shutil.copytree(SITE_SRC, stage, dirs_exist_ok=True)
         shutil.copy2(stage / "guide.html", stage / "index.html")
-        (stage / "guide.html").unlink()
         cmd = [canvi, "publish", str(stage), "--title", "Canon SLOOP — Installer & Handbook",
                "--msg", "Automated update via mise run guide:preview"]
         if canvi_id:
@@ -267,10 +370,12 @@ def publish_canvi() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--check-changelog", action="store_true", help="Fail if firmware/src/ has commits newer than changelog.json")
     ap.add_argument("--check-design", action="store_true", help="Run Impeccable detector over guide files")
     ap.add_argument("--preview", action="store_true", help="Publish guide preview to Canvi")
     args = ap.parse_args()
     build_installer_js()
+    render_changelog(check_freshness=args.check_changelog)
     validate()
     if args.check_design:
         check_design()

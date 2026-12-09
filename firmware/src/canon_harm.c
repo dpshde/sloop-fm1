@@ -692,27 +692,39 @@ static uint32_t cn_voice_top(uint32_t n, uint32_t melody_pc, uint16_t pcs, uint8
     return k;
 }
 
-/* VLEAD (seq.c chord_play_notes): the inversion and octave nearest the last chord on the part */
+/* VLEAD (CANON root mode): pin the played bass note (c[0]) at the bottom so root identity is
+ * never broken, and pick the upper-voice inversion and octave nearest the last chord's upper
+ * voices, balanced by a soft quadratic spring outside the home octave [c[0]+1..c[0]+13]
+ * (ported from canon engine/theory/src/voiceleading.rs) so long progressions stay in register. */
 static void cn_voice_lead(uint32_t part, uint8_t *c, uint32_t k)
 {
     uint8_t best[4], cand[4];
-    int32_t bcost = 0x7FFFFFFF, inv, oct;
-    uint32_t j;
-    for (inv = 0; inv < (int32_t)k; inv++)
+    int32_t bcost = 0x7FFFFFFF, inv, oct, bass = (int32_t)c[0], anchor = bass + 6;
+    uint32_t j, u, pu_off;
+    if (k <= 1u) return;
+    u = k - 1u;
+    pu_off = vl_n[part] > 1u ? 1u : 0u;
+    for (inv = 0; inv < (int32_t)u; inv++)
         for (oct = -1; oct <= 1; oct++) {
             int32_t cost = 0, ok = 1;
-            for (j = 0; j < k; j++) {
-                int32_t v = c[j] + 12 * oct + (j < (uint32_t)inv ? 12 : 0);
-                if (v < 24 || v > 108)
+            cand[0] = (uint8_t)bass;
+            for (j = 0; j < u; j++) {
+                int32_t v = (int32_t)c[1u + j] + 12 * oct + (j < (uint32_t)inv ? 12 : 0);
+                if (v <= bass || v < 24 || v > 108)
                     ok = 0;
-                cand[j] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+                cand[1u + j] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
             }
             if (!ok)
                 continue;
-            sort_notes(cand, k);
-            for (j = 0; j < k; j++) {
-                int32_t d = (int32_t)cand[j] - vl_prev[part][j < vl_n[part] ? j : vl_n[part] - 1u];
-                cost += d < 0 ? -d : d;
+            sort_notes(cand + 1u, u);
+            for (j = 0; j < u; j++) {
+                uint32_t pi = pu_off + j;
+                int32_t d = (int32_t)cand[1u + j] - vl_prev[part][pi < vl_n[part] ? pi : vl_n[part] - 1u];
+                int32_t g = (int32_t)cand[1u + j] - anchor;
+                if (d < 0) d = -d;
+                if (g < 0) g = -g;
+                g = g > 5 ? g - 5 : 0;
+                cost += d * 14 + g * g * 4;
             }
             if (cost < bcost) {
                 bcost = cost;

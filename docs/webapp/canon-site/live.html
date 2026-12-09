@@ -1,0 +1,3000 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="FM-1 Companion Webapp: tactile hardware grid UI for M-VAVE FM-1 SLOOP with full Canon Chord Track customizations over WebMIDI.">
+<title>FM-1 — Canon SLOOP Companion</title>
+<link rel="icon" href="./icon-192.png">
+<style>
+@font-face {
+  font-family: "Amaron";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/amaron-regular.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Amaron";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/amaron-bold.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(fonts/inter.woff2) format("woff2");
+}
+
+:root {
+  --desk: #c8c4bc;
+  --chassis: #dcdbd7;
+  --cell: #e5e3de;
+  --cell-alt: #dad7d0;
+  --strip: #cfcbc2;
+  --line: #b9b4aa;
+  --line-strong: #9f988b;
+  --ink: #241d14;
+  --ink-inv: #f5f1e8;
+  --gold-hi: #e8be5a;
+  --label: #524738;
+  --dial: #6e6150;
+  --dial-hi: #42382c;
+  --red: #b8332a;
+  --yellow: #c88d20;
+  --green: #2c6e49;
+  --blue: #2d5e82;
+  --bar-bg: #1c1813;
+  --bar-ink: #d4cdc0;
+  --bar-dim: #9a9080;
+  --cond: "Amaron", "DIN Condensed", "Arial Narrow", "Inter", system-ui, sans-serif;
+  --mono: "Amaron", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+[data-theme="dark"] {
+  --desk: #0a0807;
+  --chassis: #13100d;
+  --cell: #1c1814;
+  --cell-alt: #25201a;
+  --strip: #2c2620;
+  --line: #383028;
+  --line-strong: #50463a;
+  --ink: #efe9de;
+  --ink-inv: #181410;
+  --gold-hi: #8a5c00;
+  --label: #aba191;
+  --dial: #8f806d;
+  --dial-hi: #d6cbb8;
+  --red: #e05a4f;
+  --yellow: #e0a83a;
+  --green: #42a66d;
+  --blue: #5294c2;
+  --bar-bg: #0e0c0a;
+  --bar-ink: #d4cdc0;
+  --bar-dim: #9a9080;
+}
+[data-theme="dark"] .cell.selectable:not(.active-red):hover { background: #29231d; }
+[data-theme="dark"] .cell.active-red { background: var(--ink); }
+[data-theme="dark"] .cell.active-red:hover { background: #e3dcd0; }
+[data-theme="dark"] .cell.active-red .cell-lbl { color: #524738; }
+[data-theme="dark"] .cell.active-red .scope-tag { color: #704900; }
+[data-theme="dark"] .cell.active-red .dial-num { color: var(--ink-inv); }
+[data-theme="dark"] .cell.active-red .dial-svg .dial-track { stroke: #c4bcb0; }
+[data-theme="dark"] .cell.active-red .dial-svg .dial-needle { stroke: var(--ink-inv); }
+[data-theme="dark"] .cell.active-red .dial-svg .dial-body { fill: #5c5042; }
+[data-theme="dark"] .sug-pill:not(.selected):hover { background: #302a22; }
+[data-theme="dark"] .sug-pill.selected { background: var(--ink); border-color: var(--ink); }
+[data-theme="dark"] .sug-pill.selected:hover { background: #e3dcd0; }
+[data-theme="dark"] .sug-pill.selected .sug-ch { color: var(--ink-inv); }
+[data-theme="dark"] .sug-pill.selected .sug-rn { color: #704900; }
+[data-theme="dark"] .sug-pill.selected .sug-tier { color: #524738; }
+[data-theme="dark"] .step-cell.focus { background: var(--ink); }
+[data-theme="dark"] .step-cell.focus .step-num { color: #704900; }
+[data-theme="dark"] .step-cell.focus .step-ch { color: var(--ink-inv); }
+[data-theme="dark"] .step-cell.focus .step-rn { color: #524738; }
+[data-theme="dark"] .step-cell.focus .step-foot { background: #dcd5c8; }
+[data-theme="dark"] .step-cell.focus .step-dot { background: #704900; }
+[data-theme="dark"] .step-cell.focus .step-pips i.hit { background: var(--ink-inv); }
+[data-theme="dark"] .step-cell.playing { background: var(--green); }
+[data-theme="dark"] .step-cell.playing .step-num,
+[data-theme="dark"] .step-cell.playing .step-ch,
+[data-theme="dark"] .step-cell.playing .step-rn { color: #ffffff; }
+[data-theme="dark"] .step-cell.playing .step-foot { background: #1e4d33; }
+[data-theme="dark"] .step-cell.playing .step-dot { background: #e8be5a; }
+[data-theme="dark"] .step-cell.playing .step-pips i.hit { background: #ffffff; }
+[data-theme="dark"] .seg-btn:not(.active):hover { background: #302a22; color: var(--ink); }
+[data-theme="dark"] .view-tab.active,
+[data-theme="dark"] .sug-tab.active,
+[data-theme="dark"] .seg-btn.active,
+[data-theme="dark"] .key-tog.on,
+[data-theme="dark"] .exp-btn.on { background: var(--ink); color: var(--ink-inv); border-color: var(--ink); }
+[data-theme="dark"] .score-scroll { background: #13100d; }
+[data-theme="dark"] .roll-wrap { background: #181410; }
+[data-theme="dark"] .roll-key { background: #26211c; color: var(--label); }
+[data-theme="dark"] .roll-key.blk { background: #110e0c; color: #8c8273; }
+[data-theme="dark"] .roll-row { background: #1e1a16; }
+[data-theme="dark"] .roll-row.blk { background: #171411; }
+[data-theme="dark"] .roll-bar-hdr.focus { background: var(--ink); color: #704900; }
+[data-theme="dark"] .roll-bar-hdr.focus strong { color: var(--ink-inv); }
+[data-theme="dark"] .touch-pad-hint { background: rgba(28, 24, 20, 0.9); color: var(--label); }
+[data-theme="dark"] .hdr-roman.f-major { color: var(--yellow); }
+[data-theme="dark"] .scope-bar .scope-tag { color: var(--yellow); }
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--cond);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+button, select, input { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+
+/* ---- Full-viewport hardware instrument frame ---- */
+.app {
+  display: grid;
+  grid-template-rows: 46px 1fr 46px;
+  width: 100%;
+  height: 100dvh;
+}
+
+/* ---- Top header bar (Old-Growth fixed point: View Tabs | Active Chord/Engine | Sync) ---- */
+.hdr {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 14px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--cell);
+}
+.hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.view-tabs {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+}
+.view-tab {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  padding: 6px 13px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--label);
+  cursor: pointer;
+}
+.view-tab:last-child { border-right: 0; }
+.view-tab.active {
+  background: var(--ink);
+  color: var(--ink-inv);
+}
+
+.hdr-center {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+}
+.hdr-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  cursor: text;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+}
+.hdr-title:hover { border-color: var(--line-strong); background: var(--cell-alt); }
+.hdr-chord-inp {
+  width: 210px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--cell-alt);
+  border: 1px solid var(--ink);
+  font-family: var(--cond);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+}
+.hdr-chord-inp:focus { outline: none; border-color: var(--yellow); }
+.sug-type-wrap {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--cell);
+}
+.sug-type-inp {
+  width: 150px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.sug-type-inp::placeholder { color: var(--label); }
+.sug-type-inp:focus { outline: none; }
+.sug-type-add {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--label);
+  cursor: pointer;
+}
+.sug-type-add:hover { background: var(--ink); color: var(--ink-inv); }
+.hdr-engine {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 10px;
+  font-family: var(--cond);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: center;
+}
+.hdr-engine:hover { border-color: var(--line-strong); background: var(--cell-alt); }
+.hdr-roman {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.hdr-roman.f-perfect { color: var(--blue); }
+.hdr-roman.f-major   { color: #8a5c00; }
+.hdr-roman.f-minor   { color: var(--green); }
+.hdr-roman.f-tension { color: var(--red); }
+
+@keyframes dice-roll {
+  0%   { transform: rotate(0deg) scale(1); }
+  45%  { transform: rotate(200deg) scale(1.16); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.dice-ico {
+  display: inline-block;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+.dice-btn.rolling .dice-ico {
+  animation: dice-roll 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dice-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hdr-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.undo-wrap {
+  position: relative;
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+}
+.hdr-undo {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  padding: 6px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  cursor: pointer;
+}
+.hdr-undo-hist {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.hdr-undo:hover:not(:disabled),
+.hdr-undo-hist:hover:not(:disabled) { background: var(--ink); color: var(--ink-inv); }
+.hdr-undo:disabled,
+.hdr-undo-hist:disabled { opacity: 0.35; cursor: default; }
+.hdr-pm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  background: var(--cell-alt);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  cursor: pointer;
+}
+.hdr-pm:hover { background: var(--ink); color: var(--ink-inv); border-color: var(--ink); }
+
+/* ---- Playmode (Full-Screen Score · Full-Screen MIDI · Quiet Visualizer) ---- */
+.app.playmode {
+  grid-template-rows: 1fr;
+}
+.app.playmode .hdr,
+.app.playmode #upper-controls,
+.app.playmode .conv-bar,
+.app.playmode #rhythm-strip,
+.app.playmode #seq-section,
+.app.playmode .statusbar {
+  display: none !important;
+}
+.app.playmode .main-col {
+  grid-template-rows: 1fr;
+}
+.app.playmode .conv-stage {
+  grid-template-rows: 1fr;
+}
+.app.playmode .score-scroll {
+  padding: 36px 40px 80px;
+}
+.app.playmode .score-sheet {
+  max-width: 1180px;
+}
+
+.play-vis {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 40px 32px 34px;
+  background: var(--cell);
+  color: var(--ink);
+  min-height: 0;
+  overflow: hidden;
+}
+.vis-top-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #5a5246;
+  text-transform: uppercase;
+}
+[data-theme="dark"] .vis-top-meta,
+[data-theme="dark"] .vis-notes,
+[data-theme="dark"] .vis-next { color: var(--label); }
+.vis-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 960px;
+  text-align: center;
+}
+.vis-chord-row {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.vis-chord {
+  margin: 0;
+  font-family: var(--cond);
+  font-size: clamp(58px, 11vw, 132px);
+  font-weight: 700;
+  line-height: 0.96;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  transition: opacity 0.14s ease;
+}
+.vis-roman {
+  font-family: var(--mono);
+  font-size: clamp(20px, 3vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.vis-roman.f-perfect { color: var(--blue); }
+.vis-roman.f-major   { color: #7a5000; }
+.vis-roman.f-minor   { color: var(--green); }
+.vis-roman.f-tension { color: var(--red); }
+[data-theme="dark"] .vis-roman.f-major { color: var(--yellow); }
+.vis-notes {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: #5a5246;
+}
+.vis-wave {
+  display: block;
+  width: min(760px, 86vw);
+  height: 112px;
+  margin-top: 8px;
+}
+.vis-next {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #5a5246;
+}
+.vis-next strong {
+  color: var(--ink);
+  font-family: var(--cond);
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  margin-left: 6px;
+}
+.vis-bars {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(640px, 82vw);
+}
+.vis-bar-seg {
+  flex: 1;
+  height: 3px;
+  background: var(--line-strong);
+  transition: background 0.14s, transform 0.14s;
+  cursor: pointer;
+}
+.vis-bar-seg.focus { background: var(--label); }
+.vis-bar-seg.playing { background: var(--yellow); height: 5px; }
+
+/* Auto-hiding floating Playmode HUD */
+.pm-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bar-bg);
+  border: 1px solid #3c352d;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  z-index: 80;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+.pm-hud.idle {
+  opacity: 0;
+  pointer-events: none;
+}
+.pm-lens-group {
+  display: inline-flex;
+  border: 1px solid #3c352d;
+}
+.pm-lens-btn {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid #3c352d;
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--bar-dim);
+  cursor: pointer;
+}
+.pm-lens-btn:last-child { border-right: 0; }
+.pm-lens-btn:hover { color: #fff; }
+.pm-lens-btn.active { background: #efe9de; color: #181410; }
+.undo-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 320px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  z-index: 60;
+}
+.undo-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--cell-alt);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--label);
+}
+.undo-pop-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.undo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.undo-item:last-child { border-bottom: 0; }
+.undo-item:hover:not(.current) { background: var(--cell-alt); }
+.undo-item.current { background: var(--ink); color: var(--ink-inv); cursor: default; }
+.undo-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.undo-item.current .undo-item-top { color: #e8be5a; }
+.undo-item-chords {
+  font-family: var(--cond);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.undo-item.current .undo-item-chords { color: var(--ink-inv); }
+.undo-item-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label);
+}
+.undo-item.current .undo-item-tag { color: var(--ink-inv); opacity: 0.75; }
+.sync-group {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+}
+.hdr-btn {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  padding: 6px 11px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  cursor: pointer;
+}
+.hdr-btn:last-child { border-right: 0; }
+.hdr-btn:hover { background: var(--ink); color: var(--ink-inv); }
+.hdr-btn.live { background: var(--green); color: #fff; }
+
+.hdr-pad-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px solid var(--line);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--label);
+}
+
+/* ---- Main workspace grid ---- */
+.workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.main-col {
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  gap: 1px;
+  background: var(--line);
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ---- Upper control matrix: Full-width in CHORD view (7/10 calm); 2-col with MIX rail in SYNTH view ---- */
+.upper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--line);
+  min-height: 0;
+}
+.upper.with-rail {
+  grid-template-columns: minmax(0, 1fr) 238px;
+}
+
+/* Left block: comfortable 82px Sculptor row in CHORD view; 96px rotary-knob row in SYNTH view (+ LFO strip) */
+.left-block {
+  display: grid;
+  grid-template-rows: 82px minmax(160px, 1fr);
+  gap: 1px;
+  background: var(--line);
+  min-height: 0;
+}
+.upper.with-rail .left-block {
+  grid-template-rows: 96px minmax(160px, 1fr) 92px;
+}
+
+.row-top {
+  display: grid;
+  grid-template-columns: 1.55fr repeat(5, 1fr);
+  gap: 1px;
+  background: var(--line);
+}
+.upper.with-rail .row-top {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px 8px;
+  background: var(--cell);
+  min-width: 0;
+  min-height: 0;
+}
+.cell.selectable { cursor: pointer; }
+.cell.selectable:not(.active-red):hover { background: #e0dad0; }
+.cell.active-red {
+  background: var(--ink);
+  z-index: 2;
+}
+.cell.active-red:hover { background: #2f261c; }
+.cell.active-red .cell-lbl { color: #c8c0b2; }
+.cell.active-red .scope-tag { color: #e8be5a; }
+.cell.active-red .dial-num { color: #f5f1e8; }
+.cell.active-red .dial-svg .dial-track { stroke: #4e453b; opacity: 1; }
+.cell.active-red .dial-svg .dial-tick { stroke: #6e6357; }
+.cell.active-red .dial-svg .dial-arc { stroke: #e8be5a; }
+.cell.active-red .dial-svg .dial-needle { stroke: #f5f1e8; }
+.cell.active-red .dial-svg .dial-body { fill: #4a4035; }
+.cell.active-red .dial-svg .dial-plus { stroke: #f5f1e8; }
+.cell.active-red .dial-svg.c-green .dial-body { fill: var(--green); }
+.cell.active-red .dial-svg.c-green .dial-arc { stroke: #4cc27d; }
+.cell.active-red .dial-svg.c-blue .dial-body { fill: var(--blue); }
+.cell.active-red .dial-svg.c-blue .dial-arc { stroke: #5ba4d6; }
+.cell.active-red .dial-svg.c-yellow .dial-body { fill: var(--yellow); }
+.cell.active-red .dial-svg.c-yellow .dial-arc { stroke: #e8be5a; }
+.cell.active-red .dial-svg.c-red .dial-body { fill: var(--red); }
+.cell.active-red .dial-svg.c-red .dial-arc { stroke: #e05d53; }
+.cell.active-yellow {
+  box-shadow: inset 0 0 0 2px var(--yellow);
+  z-index: 2;
+}
+
+.cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.scope-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--label);
+  line-height: 1;
+  flex-shrink: 0;
+}
+.scope-bar {
+  box-shadow: inset 0 2px 0 var(--yellow);
+}
+.cell.active-red.scope-bar {
+  box-shadow: inset 0 2px 0 var(--yellow), inset 0 0 0 2px var(--ink);
+}
+.scope-bar .scope-tag {
+  color: #704900;
+}
+.app.is-multi .scope-bar {
+  box-shadow: inset 0 2px 0 var(--blue);
+}
+.app.is-multi .cell.active-red.scope-bar {
+  box-shadow: inset 0 2px 0 var(--blue), inset 0 0 0 2px var(--ink);
+}
+.app.is-multi .scope-bar .scope-tag {
+  color: var(--blue);
+}
+.scope-global {
+  box-shadow: none;
+}
+.cell-lbl {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cell-val {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  color: var(--ink);
+  text-align: center;
+  margin-top: auto;
+}
+.cell-val.left { text-align: left; }
+.cell-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--label);
+  margin-top: 2px;
+}
+
+/* Calm typographic chord pickers (ROOT/QUAL/EXT/INV/OCT in CHORD view — zero box clutter) */
+.disc-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+}
+.disc-select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0 6px;
+  font-family: var(--cond);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.disc-select:hover,
+.disc-select:focus {
+  background: var(--cell-alt);
+  border-color: var(--line);
+}
+.disc-segs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+.disc-seg {
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--label);
+  cursor: pointer;
+}
+.disc-seg:not(.active):hover { color: var(--ink); background: var(--cell-alt); }
+.disc-seg.active { background: var(--ink); color: var(--ink-inv); }
+/* Sound / Key Transpose cell */
+.sound-cell {
+  justify-content: space-between;
+  padding: 6px 8px 5px;
+}
+.sound-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.key-toggles {
+  display: inline-flex;
+  gap: 3px;
+}
+.key-tog {
+  background: var(--cell-alt);
+  border: 1px solid var(--line-strong);
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--label);
+  cursor: pointer;
+  line-height: 1.25;
+}
+.key-tog:hover { color: var(--ink); border-color: var(--ink); }
+.key-tog.on {
+  background: var(--ink);
+  color: var(--cell);
+  border-color: var(--ink);
+}
+.key-dial-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+.key-dial-row .dial-svg {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+.key-meta-col {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.sound-main {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+  line-height: 1;
+  white-space: nowrap;
+}
+.mini-select {
+  width: auto;
+  min-width: 64px;
+  max-width: 100%;
+  background: var(--cell-alt);
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 4px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* ---- Tactile OP-Z rotary crosshair dial ---- */
+.dial-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  touch-action: none;
+}
+.dial-svg {
+  width: 52px;
+  height: 52px;
+  overflow: visible;
+  cursor: ns-resize;
+}
+.dial-svg .dial-track {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+.dial-svg .dial-arc {
+  fill: none;
+  stroke: var(--dial-hi);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.dial-svg .dial-tick {
+  stroke: var(--line-strong);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.dial-svg .dial-needle {
+  stroke: var(--dial-hi);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.dial-svg .dial-body {
+  fill: var(--dial);
+}
+.dial-svg .dial-plus {
+  stroke: #efefe9;
+  stroke-width: 1.75;
+  stroke-linecap: square;
+}
+.dial-svg.c-green .dial-body { fill: var(--green); }
+.dial-svg.c-green .dial-needle, .dial-svg.c-green .dial-arc { stroke: var(--green); }
+.dial-svg.c-blue .dial-body { fill: var(--blue); }
+.dial-svg.c-blue .dial-needle, .dial-svg.c-blue .dial-arc { stroke: var(--blue); }
+.dial-svg.c-yellow .dial-body { fill: var(--yellow); }
+.dial-svg.c-yellow .dial-needle, .dial-svg.c-yellow .dial-arc { stroke: var(--yellow); }
+.dial-svg.c-red .dial-body { fill: var(--red); }
+.dial-svg.c-red .dial-needle, .dial-svg.c-red .dial-arc { stroke: var(--red); }
+
+.dial-num {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  letter-spacing: 0.03em;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+/* ---- Middle row: Full-width Hero Canvas (Chord Suggestions OR ADSR Envelope — zero dead label column) ---- */
+.row-mid {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mid-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Synth Envelope SVG */
+.env-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--cell);
+}
+.env-svg-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 16px 6px;
+}
+.env-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.env-curve-node { cursor: ns-resize; }
+.env-curve-node circle {
+  fill: var(--cell);
+  stroke: var(--yellow);
+  stroke-width: 2;
+  transition: fill 0.12s, stroke 0.12s;
+}
+.env-curve-node:hover circle {
+  fill: var(--yellow);
+  stroke: var(--ink);
+}
+.env-vals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+  height: 30px;
+}
+.env-val {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--cell);
+  font-size: 15px;
+  cursor: ns-resize;
+}
+.env-val span { color: var(--label); font-size: 14px; }
+.env-val strong { font-weight: 600; color: var(--ink); }
+
+/* Chord Sculptor & Suggestions panel (replaces Envelope in CHORD view) */
+.chord-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--cell);
+}
+.chord-strip {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+  height: 38px;
+  flex-shrink: 0;
+}
+.pc-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  background: var(--cell);
+  cursor: pointer;
+  padding: 2px 0;
+}
+.pc-key.in-scale { background: #fbf8f2; }
+.pc-key:hover { background: #e6dfd0; }
+.pc-key i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b6b6b1;
+}
+.pc-key span {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label);
+  line-height: 1;
+}
+.pc-key.on-perfect i { background: var(--blue); }
+.pc-key.on-major i   { background: var(--yellow); }
+.pc-key.on-minor i   { background: var(--green); }
+.pc-key.on-tension i { background: var(--red); }
+.pc-key.on-root { box-shadow: inset 0 -2px 0 var(--ink); }
+.pc-key[class*="on-"] span { color: var(--ink); font-weight: 700; }
+
+.sug-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--cell-alt);
+  flex-shrink: 0;
+}
+.sug-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sug-tab-group {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  background: var(--cell);
+}
+.sug-tab-group .sug-tab {
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+}
+.sug-tab-group .sug-tab:last-child { border-right: 0; }
+.sug-tab {
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  padding: 4px 11px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  cursor: pointer;
+}
+.sug-tab.active {
+  background: var(--ink);
+  color: #f3f3f0;
+  border-color: var(--ink);
+}
+.sug-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sug-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.sug-lane {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.sug-lane-lbl {
+  padding-top: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--label);
+  border-top: 2px solid var(--line-strong);
+}
+.sug-lane-lbl.t-safe  { border-top-color: var(--green); color: var(--green); }
+.sug-lane-lbl.t-color { border-top-color: var(--yellow); color: #8a5c00; }
+.sug-lane-lbl.t-bold  { border-top-color: var(--red); color: var(--red); }
+[data-theme="dark"] .sug-lane-lbl.t-color { color: var(--yellow); }
+.sug-lane-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-auto-rows: 68px;
+  gap: 7px;
+}
+.sug-flat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  grid-auto-rows: 68px;
+  gap: 7px;
+}
+.sug-pill {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 9px 11px 8px;
+  background: var(--cell-alt);
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+.sug-pill:not(.selected):hover { background: var(--strip); }
+.sug-pill.selected {
+  background: var(--ink);
+}
+.sug-pill.selected:hover { background: #2f261c; }
+.sug-pill.selected .sug-ch { color: var(--ink-inv); }
+.sug-pill.selected .sug-rn { color: #e8be5a; }
+.sug-ch {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.05;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sug-rn {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* ---- Collapsible Docked Rhythm Strip (fixed 36px height; unfurls smoothly from focused bar) ---- */
+.rhythm-strip {
+  position: relative;
+  overflow: hidden;
+  background: var(--cell);
+  height: 36px;
+}
+.rhythm-strip.score-dock {
+  background: var(--cell-alt);
+}
+.rhy-dock-layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 1px;
+  transition: opacity 0.16s ease;
+}
+.rhythm-strip.score-dock .rhy-dock-layer {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+.rhythm-strip.expanded .rhy-dock-layer {
+  opacity: 0;
+  pointer-events: none;
+}
+.rhy-tray {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr) 36px;
+  gap: 1px;
+  background: var(--line);
+  clip-path: inset(0 var(--rhy-r, 42%) 0 var(--rhy-l, 42%));
+  opacity: 0;
+  pointer-events: none;
+  transition: clip-path 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+.rhythm-strip.expanded .rhy-tray {
+  clip-path: inset(0 0% 0 0%);
+  opacity: 1;
+  pointer-events: auto;
+}
+.rhy-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--ink);
+  color: var(--ink-inv);
+  cursor: pointer;
+  min-width: 0;
+  white-space: nowrap;
+}
+.rhy-dock-btn:hover { background: #362c22; color: var(--ink-inv); }
+[data-theme="dark"] .rhy-dock-btn:hover { background: #d8cfc0; color: var(--ink-inv); }
+.rhy-dock-btn .rhy-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+.rhy-dock-btn .rhy-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--yellow);
+  line-height: 1;
+}
+[data-theme="dark"] .rhy-dock-btn .rhy-chev { color: #7a5200; }
+.rhy-dock-btn .rhy-bars i { background: #5a5044; }
+.rhy-dock-btn .rhy-bars i.hit { background: var(--yellow); }
+.rhy-dock-btn .rhy-bars i.tie { background: var(--ink-inv); opacity: 0.55; }
+[data-theme="dark"] .rhy-dock-btn .rhy-bars i { background: #b8afa0; }
+[data-theme="dark"] .rhy-dock-btn .rhy-bars i.hit { background: #8a5c00; }
+.rhy-close-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: var(--cell-alt);
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0;
+}
+.rhy-close-btn:hover { background: var(--ink); color: var(--ink-inv); }
+.rhy-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 6px;
+  background: var(--cell);
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.rhy-btn:not(.active):hover { background: var(--cell-alt); }
+.rhy-btn.active {
+  background: var(--ink);
+  color: var(--ink-inv);
+}
+.rhy-btn .rhy-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+.rhy-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+}
+.rhy-bars i {
+  display: block;
+  width: 5px;
+  height: 3px;
+  background: var(--line-strong);
+}
+.rhy-bars i.hit { height: 12px; background: var(--ink); }
+.rhy-bars i.tie { height: 5px; background: var(--dial); }
+.rhy-btn.active .rhy-bars i { background: #5a5044; }
+.rhy-btn.active .rhy-bars i.hit { background: var(--yellow); }
+.rhy-btn.active .rhy-bars i.tie { background: var(--ink-inv); opacity: 0.55; }
+
+/* ---- Bottom left row: Compact 4-column LFO strip (SYNTH view) ---- */
+.row-bot {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--line);
+}
+.dest-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.dest-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--dial);
+}
+.dest-dot.on { background: var(--green); }
+.shape-svg {
+  width: 38px;
+  height: 24px;
+  stroke: var(--dial-hi);
+  stroke-width: 2;
+  fill: none;
+}
+
+/* ---- Compact Old-Growth Right Channel Strip (Yellow MIX + Full-Height XY Strum Pad) ---- */
+.rail-col {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 1px;
+  background: var(--line);
+  min-height: 0;
+}
+
+.mix-block {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: 96px 96px;
+  gap: 1px;
+  background: var(--line);
+  position: relative;
+  z-index: 3;
+}
+.mix-block .cell {
+  border-right: 0;
+  padding: 6px 8px 5px;
+}
+.mix-block .dial-svg {
+  width: 44px;
+  height: 44px;
+}
+
+.seg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+.seg-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--cell);
+}
+.seg-group {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+}
+.seg-btn {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  padding: 7px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--label);
+  cursor: pointer;
+}
+.seg-btn:last-child { border-right: 0; }
+.seg-btn:not(.active):hover { color: var(--ink); background: #d5d0c6; }
+.seg-btn.active {
+  background: var(--ink);
+  color: var(--cell);
+}
+
+/* Interactive X/Y Touch / Strum Pad (always-visible crosshair puck + X/Y axes) */
+.touch-pad {
+  position: relative;
+  min-height: 110px;
+  padding: 6px;
+  background-color: var(--cell);
+  cursor: crosshair;
+  touch-action: none;
+  overflow: hidden;
+}
+.touch-pad-hatch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.6;
+}
+.touch-pad-axis-x,
+.touch-pad-axis-y {
+  position: absolute;
+  pointer-events: none;
+  background: var(--line-strong);
+  opacity: 0.7;
+}
+.touch-pad-axis-x { left: 0; right: 0; height: 1px; top: 50%; }
+.touch-pad-axis-y { top: 0; bottom: 0; width: 1px; left: 68%; }
+.touch-pad.active .touch-pad-axis-x,
+.touch-pad.active .touch-pad-axis-y { background: var(--red); opacity: 0.85; }
+.touch-pad-reticle {
+  position: absolute;
+  left: 68%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--cell);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  transition: border-color 0.12s, background 0.12s;
+}
+.touch-pad-reticle::before,
+.touch-pad-reticle::after {
+  content: "";
+  position: absolute;
+  background: var(--ink);
+}
+.touch-pad-reticle::before { width: 10px; height: 1.5px; }
+.touch-pad-reticle::after  { width: 1.5px; height: 10px; }
+.touch-pad:hover .touch-pad-reticle { border-color: var(--red); }
+.touch-pad.active .touch-pad-reticle {
+  border-color: var(--red);
+  background: var(--red);
+}
+.touch-pad.active .touch-pad-reticle::before,
+.touch-pad.active .touch-pad-reticle::after { background: #fff; }
+.touch-pad-top {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 6px;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--label);
+  pointer-events: none;
+}
+.touch-pad-top span {
+  background: var(--cell);
+  padding: 1px 4px;
+}
+.touch-pad-hint {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--label);
+  pointer-events: none;
+}
+.touch-pad-hint span {
+  background: var(--cell);
+  padding: 1px 4px;
+}
+
+/* ---- Bottom SEQUENCER strip (pure active Harmonic Spine — controls unified into status bar) ---- */
+.seq-section {
+  display: grid;
+  grid-template-rows: 96px;
+  background: var(--cell);
+}
+.sb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  background: #24201b;
+  border: 1px solid #3c352d;
+  padding: 0 10px;
+  color: var(--bar-ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sb-btn:hover { background: #383028; color: #fff; }
+.sb-btn.play-on { background: var(--green); border-color: var(--green); color: #fff; }
+.sb-pill.rec-on  { color: #ff6b60; }
+.sb-pill.rec-on .sb-led { background: var(--red); }
+.sb-bpm-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  white-space: nowrap;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.sb-bpm-wrap .dial-svg {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.sb-bpm-wrap .dial-track { stroke: #4e453b; opacity: 1; }
+.sb-bpm-wrap .dial-tick { stroke: #6e6357; }
+.sb-bpm-wrap .dial-body { fill: var(--yellow); }
+.sb-bpm-wrap .dial-needle,
+.sb-bpm-wrap .dial-arc { stroke: #e8be5a; }
+.sb-bpm-wrap .dial-plus { stroke: #181410; }
+.sb-audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  background: #24201b;
+  border: 1px solid #3c352d;
+  color: var(--bar-ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sb-audio-chip:hover { background: #383028; color: #fff; }
+.sb-scope {
+  display: block;
+  width: 38px;
+  height: 16px;
+}
+.sb-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  white-space: nowrap;
+}
+.sb-bars-inp {
+  width: 28px;
+  height: 24px;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--bar-ink);
+  text-align: center;
+  -moz-appearance: textfield;
+}
+.sb-bars-inp:hover { border-color: #3c352d; background: #24201b; }
+.sb-bars-inp::-webkit-outer-spin-button,
+.sb-bars-inp::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.sb-bars-inp:focus { outline: none; border-color: var(--yellow); background: #24201b; color: #fff; }
+.sb-bars-unit {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--bar-dim);
+}
+.sb-sep {
+  width: 1px;
+  height: 14px;
+  background: #352f28;
+  flex-shrink: 0;
+}
+
+.seq-grid {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 1px;
+  border-bottom: 1px solid var(--line);
+  background: var(--line);
+  touch-action: none;
+}
+.step-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px 5px 5px;
+  background: var(--cell);
+  cursor: pointer;
+  min-width: 0;
+}
+.step-cell.out-loop { opacity: 0.42; }
+.step-cell.focus {
+  background: var(--ink);
+  z-index: 2;
+}
+.step-cell.focus .step-num { color: #e8be5a; font-weight: 700; }
+.step-cell.focus .step-ch { color: #f5f1e8; }
+.step-cell.focus .step-rn { color: #c8c0b2; }
+.step-cell.focus .step-foot { background: #2f271e; }
+.step-cell.focus .step-dot { background: #e8be5a; }
+.step-cell.focus .step-pips i.hit { background: #f5f1e8; }
+.step-cell.multi-sel {
+  background: var(--blue);
+  z-index: 2;
+}
+.step-cell.multi-sel .step-num { color: #d8e8f2; }
+.step-cell.multi-sel .step-ch { color: #ffffff; }
+.step-cell.multi-sel .step-rn { color: #d8e8f2; }
+.step-cell.multi-sel .step-foot { background: #214966; }
+.step-cell.multi-sel .step-dot { background: #ffffff; }
+.step-cell.multi-sel .step-pips i.hit { background: #ffffff; }
+.step-cell.focus.multi-sel {
+  background: var(--ink);
+  box-shadow: inset 0 3px 0 var(--blue);
+}
+.seq-btn.multi-on {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.step-cell.playing {
+  background: var(--green);
+  z-index: 3;
+}
+.step-cell.playing .step-num { color: #e8be5a; font-weight: 700; }
+.step-cell.playing .step-ch { color: #ffffff; }
+.step-cell.playing .step-rn { color: #d6efe0; }
+.step-cell.playing .step-foot { background: #1e4d33; }
+.step-cell.playing .step-dot { background: #e8be5a; }
+.step-cell.playing .step-pips i.hit { background: #ffffff; }
+.step-cell.focus.playing {
+  background: var(--green);
+  box-shadow: inset 0 3px 0 #e8be5a;
+}
+.step-num {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--label);
+}
+.step-dice {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, color 0.12s;
+}
+.step-cell:hover .step-dice,
+.step-cell.focus .step-dice { opacity: 0.85; }
+.step-dice:hover { opacity: 1 !important; color: var(--ink); }
+.step-cell.focus .step-dice { color: #e8be5a; }
+.step-cell.focus .step-dice:hover { color: var(--ink-inv); }
+.step-cell.multi-sel .step-dice,
+.step-cell.playing .step-dice { color: rgba(255, 255, 255, 0.88); }
+.step-ch {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.step-rn {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.step-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--strip);
+  margin: 0 -4px -5px;
+  padding: 4px 4px;
+}
+.step-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8f8f8a;
+  flex-shrink: 0;
+}
+.step-cell.has-note .step-dot { background: #141413; }
+.step-cell.is-hold .step-dot { background: var(--yellow); }
+.step-pips {
+  display: flex;
+  gap: 2px;
+}
+.step-pips i {
+  width: 3px;
+  height: 3px;
+  background: #a4a49f;
+}
+.step-pips i.hit { background: var(--ink); }
+.step-pips i.tie { background: var(--dial); }
+
+.seq-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-size: 16px;
+  color: var(--label);
+}
+.seq-metrics {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.seq-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+.seq-metric strong {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.seq-sum strong {
+  color: var(--green);
+}
+
+/* ---- Bottom dark hardware status bar (calm, single-height, zero box clutter) ---- */
+.statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  background: var(--bar-bg);
+  color: var(--bar-ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-x: auto;
+}
+.sb-left,
+.sb-center,
+.sb-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.sb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  color: var(--bar-ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sb-pill:hover { color: #fff; }
+.sb-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bar-dim);
+}
+.sb-pill.on .sb-led { background: #2fd39a; }
+.sb-pill.warn .sb-led { background: var(--yellow); }
+.trk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: 1px solid transparent;
+  padding: 3px 8px;
+  color: var(--bar-dim);
+  font-family: var(--cond);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.trk-btn:hover { color: var(--bar-ink); }
+.trk-btn.active {
+  color: var(--yellow);
+  border-color: #2e2e2b;
+  background: #1b1b19;
+}
+.trk-sq {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  display: inline-block;
+}
+
+.sb-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* ---- Setup / MIDI modal overlay + tinted backdrop ---- */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 24, 19, 0.48);
+  z-index: 39;
+  display: none;
+}
+.drawer-backdrop.open { display: block; }
+.drawer {
+  position: fixed;
+  right: 16px;
+  bottom: 54px;
+  width: min(420px, calc(100vw - 32px));
+  background: var(--cell);
+  border: 2px solid var(--ink);
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.drawer.open { display: flex; }
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: var(--bar-bg);
+  color: #f3f3f0;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.drawer-body {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  min-width: 0;
+}
+.drawer-row {
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.drawer-row label { color: var(--label); text-transform: uppercase; font-size: 11px; }
+.drawer-row select,
+.drawer-row input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--cell-alt);
+  border: 1px solid var(--line-strong);
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.drawer-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Lossless Conversions Panel (SCORE & DAW MIDI PIANO ROLL — row-top matrix cells) ---- */
+.conv-stage {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  background: var(--cell);
+}
+.conv-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+  min-height: 74px;
+}
+.conv-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 12px 8px;
+  background: var(--cell);
+  min-width: 0;
+}
+.conv-cell.grow { flex: 1; }
+.conv-cell.end { margin-left: auto; }
+.conv-cell-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.conv-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 32px;
+}
+.conv-step-row strong {
+  flex: 1;
+  font-family: var(--cond);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+  line-height: 1;
+}
+.conv-step-btn {
+  width: 24px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--label);
+  cursor: pointer;
+}
+.conv-step-btn:hover { background: var(--cell-alt); color: var(--ink); }
+.conv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.conv-btn:hover { background: var(--cell-alt); color: var(--ink); }
+.conv-btn.on { background: var(--ink); color: var(--ink-inv); }
+.conv-btn.primary { color: var(--green); }
+.conv-btn.primary:hover { background: var(--green); color: #fff; }
+.chart-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.chart-pop {
+  position: fixed;
+  min-width: 204px;
+  display: flex;
+  flex-direction: column;
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  z-index: 90;
+}
+.chart-pop button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.chart-pop button:last-child { border-bottom: 0; }
+.chart-pop button:hover { background: var(--ink); color: var(--ink-inv); }
+.chart-pop button span { font-weight: 600; opacity: 0.65; }
+.exp-btn {
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  padding: 6px 11px;
+  min-height: 32px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+  cursor: pointer;
+}
+.exp-btn:hover { background: var(--ink); color: var(--ink-inv); border-color: var(--ink); }
+.exp-btn.primary { border-color: var(--green); color: var(--green); }
+.exp-btn.primary:hover { background: var(--green); color: #fff; }
+.exp-btn.on {
+  background: var(--ink);
+  color: var(--ink-inv);
+  border-color: var(--ink);
+}
+
+/* Sheet Music SVG Score */
+.score-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 18px 22px;
+  background: var(--chassis);
+}
+.score-sheet {
+  max-width: 1080px;
+  margin: 0 auto;
+  background: #fbf8f1;
+  border: 1px solid var(--line-strong);
+  padding: 20px 24px 24px;
+  color: #1f1a14;
+}
+.score-sheet[data-score-theme="light"] .score-sheet-meta { color: #524738; }
+.score-sheet[data-score-theme="light"] .score-pages svg { color: #1f1a14; }
+.score-sheet[data-score-theme="dark"] {
+  background: #1c1814;
+  border-color: var(--line-strong);
+  color: #efe9de;
+}
+.score-sheet[data-score-theme="dark"] .score-sheet-meta { color: #aba191; }
+.score-sheet[data-score-theme="dark"] .score-pages svg { color: #efe9de; }
+.score-sheet[data-score-theme="dark"] .score-pages svg [fill="#000"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [fill="#000000"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [fill="#111"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [fill="#111111"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [fill="black"] { fill: #efe9de; }
+.score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#000"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#000000"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#111"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#111111"],
+.score-sheet[data-score-theme="dark"] .score-pages svg [stroke="black"] { stroke: #efe9de; }
+.score-sheet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.score-sheet-title {
+  margin: 0;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.score-sheet-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--label);
+  letter-spacing: 0.06em;
+}
+.score-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.score-pages svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+.score-m-hit {
+  cursor: pointer;
+}
+.score-m-hit:hover {
+  fill: rgba(36, 29, 20, 0.04);
+}
+.score-sheet[data-score-theme="dark"] .score-m-hit:hover {
+  fill: rgba(255, 255, 255, 0.04);
+}
+.score-pages svg g.ev.ev-playing,
+.score-pages svg g.ev.ev-playing * {
+  fill: #2c6e49 !important;
+  color: #2c6e49 !important;
+}
+.score-sheet[data-score-theme="dark"] .score-pages svg g.ev.ev-playing,
+.score-sheet[data-score-theme="dark"] .score-pages svg g.ev.ev-playing * {
+  fill: #4fd487 !important;
+  color: #4fd487 !important;
+}
+@media print {
+  .hdr, .conv-bar, .rhythm-strip, .seq-section, .statusbar, .drawer, .drawer-backdrop { display: none !important; }
+  html, body, .app, .workspace, .main-col, .conv-stage, .score-scroll {
+    display: block !important; height: auto !important; max-width: none !important;
+    overflow: visible !important; padding: 0 !important; margin: 0 !important;
+    background: #fff !important; box-shadow: none !important;
+  }
+  .score-sheet, .score-sheet[data-score-theme="dark"] {
+    border: 0 !important; max-width: none !important; padding: 0 !important;
+    background: #fff !important; color: #000 !important;
+  }
+  .score-sheet-meta, .score-sheet[data-score-theme="dark"] .score-sheet-meta { color: #444 !important; }
+  .score-pages svg, .score-sheet[data-score-theme="dark"] .score-pages svg { color: #000 !important; }
+  .score-sheet[data-score-theme="dark"] .score-pages svg [fill="#000"],
+  .score-sheet[data-score-theme="dark"] .score-pages svg [fill="#111"],
+  .score-sheet[data-score-theme="dark"] .score-pages svg [fill="black"] { fill: #000 !important; }
+  .score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#000"],
+  .score-sheet[data-score-theme="dark"] .score-pages svg [stroke="#111"],
+  .score-sheet[data-score-theme="dark"] .score-pages svg [stroke="black"] { stroke: #000 !important; }
+  .score-overlay rect, .score-overlay line { display: none !important; }
+}
+
+/* DAW MIDI Piano Roll */
+.roll-wrap {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  min-height: 0;
+  overflow: auto;
+  background: #d5d5d1;
+}
+.roll-keys {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line-strong);
+  background: var(--cell);
+}
+.roll-corner {
+  height: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+  flex-shrink: 0;
+}
+.roll-key {
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  border-bottom: 1px solid rgba(156, 156, 150, 0.35);
+  background: #ecece8;
+  color: var(--label);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.roll-key:hover { background: #dfd7c7; }
+.roll-key.blk {
+  background: #2b2b28;
+  color: #c6c6c0;
+}
+.roll-key.blk:hover { background: #423c35; }
+.roll-key.c-note {
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.roll-grid-area {
+  position: relative;
+  min-width: 0;
+}
+.roll-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  height: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--cell-alt);
+}
+.roll-bar-hdr {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  border-right: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--label);
+  cursor: pointer;
+}
+.roll-bar-hdr strong { color: var(--ink); }
+.roll-bar-hdr.focus { background: var(--ink); color: #e8be5a; }
+.roll-bar-hdr.focus strong { color: #f5f1e8; }
+
+.roll-canvas {
+  position: relative;
+  cursor: crosshair;
+}
+.roll-row {
+  height: 14px;
+  border-bottom: 1px solid rgba(156, 156, 150, 0.25);
+  background: #dfdfdb;
+}
+.roll-row.blk { background: #d2d2ce; }
+.roll-row.c-note { border-bottom: 1px solid rgba(120, 120, 114, 0.55); }
+.roll-bar-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+.roll-beat-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(156, 156, 150, 0.35);
+  pointer-events: none;
+}
+.roll-note {
+  position: absolute;
+  height: 13px;
+  border: 1px solid rgba(23, 23, 22, 0.55);
+  background: var(--blue);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 11px;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.roll-note.f-major   { background: #c98f00; color: #111110; }
+.roll-note.f-minor   { background: var(--green); }
+.roll-note.f-perfect { background: var(--blue); }
+.roll-note.f-tension { background: var(--red); }
+.roll-note.is-root   { box-shadow: inset 3px 0 0 #171716; }
+.roll-note.note-sel  {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 1px var(--ink);
+  z-index: 4;
+}
+.roll-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--red);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.hidden { display: none !important; }
+
+.sb-mix-btn { display: none; }
+
+/* ---- Responsive tablet / mobile: collapse utility rail into slide-over drawer ---- */
+@media (max-width: 960px) {
+  html, body { overflow: auto; height: auto; }
+  .app { height: auto; min-height: 100dvh; grid-template-rows: auto 1fr 44px; }
+  .hdr { grid-template-columns: 1fr auto; }
+  .hdr-right { display: none; }
+  .workspace { grid-template-columns: 1fr; overflow: visible; }
+  .upper { grid-template-columns: 1fr; }
+  .rail-col {
+    display: none;
+    position: fixed;
+    right: 10px;
+    bottom: 50px;
+    width: min(260px, calc(100vw - 20px));
+    border: 2px solid var(--ink);
+    z-index: 35;
+  }
+  .rail-col.mobile-open { display: grid; }
+  .sb-mix-btn { display: inline-flex; }
+  .seq-grid { grid-template-columns: repeat(8, 1fr); }
+  .seq-section { grid-template-rows: 30px auto 34px; }
+}
+</style>
+</head>
+<body>
+<div id="app-root" class="app">
+  <!-- HEADER -->
+  <header class="hdr">
+    <div class="hdr-left">
+      <div class="view-tabs" role="tablist" aria-label="Workspace mode">
+        <button id="tab-chord" class="view-tab active" type="button" role="tab" aria-selected="true">CHORD</button>
+        <button id="tab-synth" class="view-tab" type="button" role="tab" aria-selected="false">SYNTH</button>
+        <button id="tab-score" class="view-tab" type="button" role="tab" aria-selected="false">SCORE</button>
+        <button id="tab-midi" class="view-tab" type="button" role="tab" aria-selected="false">MIDI</button>
+      </div>
+    </div>
+    <div class="hdr-center">
+      <h1 id="hdr-title" class="hdr-title" title="Click to type a chord or Roman numeral (e.g. Cmaj9, F#m7b5, vi7 · Shift+Enter to append)">CΔ7(9)</h1>
+      <input id="hdr-chord-inp" class="hdr-chord-inp hidden" type="text" autocomplete="off" spellcheck="false" placeholder="Cmaj9, vi7…" aria-label="Type chord symbol or Roman numeral">
+      <select id="hdr-engine" class="hdr-engine hidden" aria-label="FM-1 synth engine"></select>
+      <span id="hdr-roman" class="hdr-roman f-major">Imaj7</span>
+    </div>
+    <div class="hdr-right">
+      <div class="undo-wrap" id="undo-wrap">
+        <button id="btn-undo" class="hdr-undo" type="button" disabled title="Undo last edit (Cmd/Ctrl+Z)">UNDO</button>
+        <button id="btn-undo-hist" class="hdr-undo-hist" type="button" disabled title="Preview version history" aria-label="Preview version history" aria-expanded="false">
+          <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.25 6 7.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div id="undo-popover" class="undo-pop hidden" role="menu" aria-label="Version history">
+          <div class="undo-pop-head">
+            <span>HISTORY</span>
+            <button id="btn-redo-pop" class="exp-btn hidden" type="button" style="padding:2px 7px;">REDO</button>
+          </div>
+          <div id="undo-pop-list" class="undo-pop-list"></div>
+        </div>
+      </div>
+      <div class="sync-group" aria-label="FM-1 Hardware Sync">
+        <button id="btn-sync-push" class="hdr-btn" type="button" title="Push 16-bar Spine to FM-1 Track 1">PUSH</button>
+        <button id="btn-sync-pull" class="hdr-btn" type="button" title="Pull Track 1 steps from FM-1">PULL</button>
+      </div>
+      <button id="btn-playmode" class="hdr-pm" type="button" title="Enter Playmode (F · Visualizer: V)" aria-label="Enter Playmode">
+        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <main class="main-col">
+      <!-- UPPER CONTROL MATRIX (CHORD / SYNTH VIEWS) -->
+      <section id="upper-controls" class="upper" aria-label="Sound and Chord Controls">
+        <!-- LEFT 5-COLUMN BLOCK -->
+        <div class="left-block">
+          <!-- ROW 1: SOUND/KEY + 4 CROSSHAIR DIALS -->
+          <div class="row-top">
+            <div class="cell sound-cell scope-global" id="cell-sound">
+              <div class="sound-top-row">
+                <div class="cell-lbl" id="lbl-sound">KEY · SONG</div>
+                <div id="key-toggles" class="key-toggles">
+                  <button id="btn-acc" class="key-tog" type="button" title="Toggle flats (♭) vs sharps (♯)">♭</button>
+                  <button id="btn-follow" class="key-tog on" type="button" title="Transpose chords with key (FOLLOW) or keep chords fixed (STAY)">FOLLOW</button>
+                </div>
+              </div>
+              <div id="key-dial-row" class="key-dial-row">
+                <div class="dial-wrap" data-dial-drag="key">
+                  <svg class="dial-svg c-yellow" viewBox="0 0 48 48" aria-hidden="true">
+                    <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                    <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                    <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                    <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                  </svg>
+                </div>
+                <div class="key-meta-col">
+                  <div class="sound-main" id="val-sound">C MAJ</div>
+                  <select id="sel-scale" class="mini-select" aria-label="Scale"></select>
+                </div>
+              </div>
+            </div>
+
+            <div class="cell selectable active-red scope-bar" data-dial="d0" id="cell-d0">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-d0">ROOT</div></div>
+              <div class="disc-wrap" id="disc-d0">
+                <select id="pick-root" class="disc-select" aria-label="Chord root"></select>
+              </div>
+              <div class="dial-wrap hidden" data-dial-drag="d0" id="knob-d0">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-d0">C</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-bar" data-dial="d1" id="cell-d1">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-d1">QUAL</div></div>
+              <div class="disc-wrap" id="disc-d1">
+                <select id="pick-qual" class="disc-select" aria-label="Chord quality"></select>
+              </div>
+              <div class="dial-wrap hidden" data-dial-drag="d1" id="knob-d1">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-d1">MAJ7</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-bar" data-dial="d2" id="cell-d2">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-d2">EXT</div></div>
+              <div class="disc-wrap" id="disc-d2">
+                <select id="pick-ext" class="disc-select" aria-label="Chord extension"></select>
+              </div>
+              <div class="dial-wrap hidden" data-dial-drag="d2" id="knob-d2">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-d2">NONE</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-bar" data-dial="d3" id="cell-d3">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-d3">INV</div></div>
+              <div class="disc-wrap" id="disc-d3">
+                <div class="disc-segs" id="seg-inv">
+                  <button class="disc-seg active" type="button" data-inv="0">R</button>
+                  <button class="disc-seg" type="button" data-inv="1">1</button>
+                  <button class="disc-seg" type="button" data-inv="2">2</button>
+                  <button class="disc-seg" type="button" data-inv="3">3</button>
+                </div>
+              </div>
+              <div class="dial-wrap hidden" data-dial-drag="d3" id="knob-d3">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-d3">ROOT</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-bar" data-dial="d4" id="cell-d4">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-d4">OCT</div></div>
+              <div class="disc-wrap" id="disc-d4">
+                <div class="disc-segs" id="seg-oct">
+                  <button class="disc-seg" type="button" data-oct="-2">-2</button>
+                  <button class="disc-seg" type="button" data-oct="-1">-1</button>
+                  <button class="disc-seg active" type="button" data-oct="0">0</button>
+                  <button class="disc-seg" type="button" data-oct="1">+1</button>
+                  <button class="disc-seg" type="button" data-oct="2">+2</button>
+                </div>
+              </div>
+              <div class="dial-wrap hidden" data-dial-drag="d4" id="knob-d4">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-d4">0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ROW 2: FULL-WIDTH HERO CANVAS (CHORD SUGGESTIONS OR ENVELOPE) -->
+          <div class="row-mid">
+            <div class="mid-content">
+              <!-- CHORD VIEW PANEL -->
+              <div id="panel-chord" class="chord-panel scope-bar">
+                <div class="sug-bar">
+                  <div class="sug-tabs" role="tablist" aria-label="Canon list mode">
+                    <div class="sug-tab-group">
+                      <button class="sug-tab active" type="button" data-sug="suggest">SUGGEST</button>
+                      <button class="sug-tab" type="button" data-sug="browse">ALL IN-KEY</button>
+                      <button class="sug-tab" type="button" data-sug="vary">VARY</button>
+                    </div>
+                    <button id="btn-chord-vlead" class="sug-tab active" type="button" title="Toggle smooth voice leading">VLEAD ON</button>
+                    <button id="btn-shuffle-spine" class="sug-tab dice-btn dice-inline" type="button" title="Shuffle entire progression (or multi-selected bars) with Canon (G · Cmd+Z to undo)">
+                      <svg class="dice-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>
+                      <span class="shuffle-all-lbl">SHUFFLE ALL</span>
+                    </button>
+                    <div class="sug-type-wrap" title="Type chord(s) or Roman numerals (e.g. F#m7b5, vi7, Dm7 G7 Cmaj9). Enter: replace · Shift+Enter: append · / to focus">
+                      <input id="inp-type-chord" class="sug-type-inp" type="text" autocomplete="off" spellcheck="false" placeholder="Type chord… ( / )" aria-label="Type chord to replace or append">
+                      <button id="btn-type-append" class="sug-type-add" type="button" title="Append typed chord as a new bar (Shift+Enter)" aria-label="Append chord">+</button>
+                    </div>
+                  </div>
+                  <div id="sug-meta" class="sug-meta">BAR 1 · C3 E3 G3 B3</div>
+                </div>
+                <div id="sug-grid" class="sug-grid" aria-label="Chord suggestions"></div>
+              </div>
+
+              <!-- SYNTH VIEW ENVELOPE PANEL -->
+              <div id="panel-env" class="env-panel hidden">
+                <div class="env-svg-wrap">
+                  <svg id="env-svg" class="env-svg" viewBox="0 0 360 150" preserveAspectRatio="xMidYMid meet" aria-label="ADSR Envelope">
+                    <line id="env-base" x1="16" y1="126" x2="344" y2="126" stroke="#6e6150" stroke-width="2"></line>
+                    <line id="env-guide" x1="190" y1="24" x2="190" y2="126" stroke="#b0a48f" stroke-width="1.5" stroke-dasharray="5 5"></line>
+                    <path id="env-fill" d="M 16 126 L 32 24 L 120 56 L 236 56 Q 300 56 344 126 Z" fill="#c88d20" fill-opacity="0.11" stroke="none"></path>
+                    <path id="env-path" d="M 16 126 L 32 24 L 120 56 L 236 56 Q 300 56 344 126" fill="none" stroke="#6e6150" stroke-width="2.2"></path>
+                    <g id="env-c0" data-env-curve="atkCurve" class="env-curve-node"><title>Attack curve — drag up/down, double-click for linear</title><circle cx="24" cy="75" r="5.5"></circle></g>
+                    <g id="env-c1" data-env-curve="decCurve" class="env-curve-node"><title>Decay curve — drag up/down, double-click for linear</title><circle cx="76" cy="40" r="5.5"></circle></g>
+                    <g id="env-c2" data-env-curve="relCurve" class="env-curve-node"><title>Release curve — drag up/down, double-click for linear</title><circle cx="290" cy="91" r="5.5"></circle></g>
+                    <g id="env-n0" data-env="atk" class="env-node" style="cursor:ew-resize">
+                      <circle cx="32" cy="24" r="10" fill="#6e6150"></circle>
+                      <line x1="27.5" y1="24" x2="36.5" y2="24" stroke="#f5f1e8" stroke-width="1.8"></line>
+                      <line x1="32" y1="19.5" x2="32" y2="28.5" stroke="#f5f1e8" stroke-width="1.8"></line>
+                    </g>
+                    <g id="env-n1" data-env="dec" class="env-node" style="cursor:move">
+                      <circle cx="120" cy="56" r="10" fill="#6e6150"></circle>
+                      <line x1="115.5" y1="56" x2="124.5" y2="56" stroke="#f5f1e8" stroke-width="1.8"></line>
+                      <line x1="120" y1="51.5" x2="120" y2="60.5" stroke="#f5f1e8" stroke-width="1.8"></line>
+                    </g>
+                    <g id="env-n2" data-env="rel" class="env-node" style="cursor:ew-resize">
+                      <circle cx="344" cy="126" r="10" fill="#6e6150"></circle>
+                      <line x1="339.5" y1="126" x2="348.5" y2="126" stroke="#f5f1e8" stroke-width="1.8"></line>
+                      <line x1="344" y1="121.5" x2="344" y2="130.5" stroke="#f5f1e8" stroke-width="1.8"></line>
+                    </g>
+                  </svg>
+                </div>
+                <div class="env-vals">
+                  <div class="env-val" data-env-drag="atk"><span>A</span><strong id="val-atk">4</strong></div>
+                  <div class="env-val" data-env-drag="dec"><span>D</span><strong id="val-dec">52</strong></div>
+                  <div class="env-val" data-env-drag="sus"><span>S</span><strong id="val-sus">88</strong></div>
+                  <div class="env-val" data-env-drag="rel"><span>R</span><strong id="val-rel">64</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ROW 3: COMPACT 4-COLUMN LFO STRIP (SYNTH VIEW ONLY) -->
+          <div id="row-lfo" class="row-bot hidden">
+            <div class="cell selectable scope-global" data-dial="b0" id="cell-b0">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-b0">LFO DEPTH</div></div>
+              <div class="dial-wrap" data-dial-drag="b0">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-b0">0</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-global" data-dial="b1" id="cell-b1">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-b1">LFO RATE</div></div>
+              <div class="dial-wrap" data-dial-drag="b1">
+                <svg class="dial-svg" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-b1">29</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-global" id="cell-b2">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-b2">LFO DEST</div></div>
+              <div class="dest-wrap">
+                <div id="dot-b2" class="dest-dot on"></div>
+                <div class="dial-num" id="val-b2">PIT</div>
+              </div>
+            </div>
+
+            <div class="cell selectable scope-global" id="cell-b3">
+              <div class="cell-head"><div class="cell-lbl" id="lbl-b3">LFO SHAPE</div></div>
+              <div class="dest-wrap">
+                <svg id="svg-b3" class="shape-svg" viewBox="0 0 40 24" aria-hidden="true">
+                  <polyline points="2,20 14,4 26,20 38,4"></polyline>
+                </svg>
+                <div class="dial-num" id="val-b3">TRI</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMPACT RIGHT CHANNEL STRIP (MIX + EXPLICIT SEGMENTED CONTROLS + HATCHED STRUM PAD) -->
+        <aside id="rail-col" class="rail-col" aria-label="Mix, Timing, and Strum Pad">
+          <div class="mix-block" aria-label="FX Sends, Pan, and Level">
+            <div class="cell selectable" data-dial="fx1" id="cell-fx1">
+              <div class="cell-lbl">DLY</div>
+              <div class="dial-wrap" data-dial-drag="fx1">
+                <svg class="dial-svg c-green" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-fx1">26</div>
+              </div>
+            </div>
+            <div class="cell selectable" data-dial="fx2" id="cell-fx2">
+              <div class="cell-lbl">REV</div>
+              <div class="dial-wrap" data-dial-drag="fx2">
+                <svg class="dial-svg c-blue" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-fx2">45</div>
+              </div>
+            </div>
+            <div class="cell selectable" data-dial="pan" id="cell-pan">
+              <div class="cell-lbl">PAN</div>
+              <div class="dial-wrap" data-dial-drag="pan">
+                <svg class="dial-svg c-yellow" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-pan">C</div>
+              </div>
+            </div>
+            <div class="cell selectable" data-dial="level" id="cell-level">
+              <div class="cell-lbl">LEVEL</div>
+              <div class="dial-wrap" data-dial-drag="level">
+                <svg class="dial-svg c-red" viewBox="0 0 48 48" aria-hidden="true">
+                  <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+                  <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+                  <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+                  <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+                </svg>
+                <div class="dial-num" id="val-level">96</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="touch-pad" class="touch-pad" aria-label="Interactive XY Filter and Strum Pad">
+            <svg class="touch-pad-hatch" aria-hidden="true">
+              <defs>
+                <pattern id="pad-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                  <line x1="0" y1="0" x2="0" y2="8" stroke="#969086" stroke-width="1.2"></line>
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#pad-hatch)"></rect>
+            </svg>
+            <div id="touch-axis-x" class="touch-pad-axis-x"></div>
+            <div id="touch-axis-y" class="touch-pad-axis-y"></div>
+            <div id="touch-reticle" class="touch-pad-reticle"></div>
+            <div class="touch-pad-top"><span>XY PAD</span><span>Y: PITCH</span></div>
+            <div class="touch-pad-hint"><span>DRAG TO PLAY</span><span>X: FLT</span></div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- LOSSLESS CONVERSIONS STAGE (SCORE / DAW MIDI PIANO ROLL) -->
+      <section id="conv-stage" class="conv-stage hidden" aria-label="Lossless Sheet Music and MIDI Piano Roll">
+        <div class="conv-bar">
+          <div class="conv-cell">
+            <div class="cell-lbl">VOICING</div>
+            <div class="conv-cell-row">
+              <button id="conv-vlead" class="conv-btn on" type="button" title="Toggle smooth voice leading across Score & Piano Roll">VLEAD</button>
+              <button id="conv-acc" class="conv-btn" type="button" title="Toggle flats (♭) vs sharps (♯)">♭</button>
+              <button id="btn-conv-shuffle" class="conv-btn dice-btn" type="button" title="Shuffle entire progression (or multi-selected bars) with Canon (G · Cmd+Z to undo)">
+                <svg class="dice-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>
+                <span class="shuffle-all-lbl">SHUFFLE ALL</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="conv-cell grow" data-only="score">
+            <div class="cell-lbl">SHEET</div>
+            <div class="conv-cell-row">
+              <button id="btn-score-theme" class="conv-btn" type="button" title="Toggle sheet music light paper vs dark manuscript">SHEET: LIGHT</button>
+              <button id="btn-score-sys" class="conv-btn" type="button" title="Toggle bars per system (4 or 8)">4 / SYS</button>
+            </div>
+          </div>
+
+          <div class="conv-cell grow scope-bar" data-only="midi">
+            <div class="cell-lbl">ROOT</div>
+            <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d0:-1">−</button><strong id="cv-root">C</strong><button class="conv-step-btn" type="button" data-conv-step="d0:1">+</button></div>
+          </div>
+          <div class="conv-cell grow scope-bar" data-only="midi">
+            <div class="cell-lbl">QUAL</div>
+            <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d1:-1">−</button><strong id="cv-qual">MAJ7</strong><button class="conv-step-btn" type="button" data-conv-step="d1:1">+</button></div>
+          </div>
+          <div class="conv-cell grow scope-bar" data-only="midi">
+            <div class="cell-lbl">EXT</div>
+            <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d2:-1">−</button><strong id="cv-ext">NONE</strong><button class="conv-step-btn" type="button" data-conv-step="d2:1">+</button></div>
+          </div>
+          <div class="conv-cell grow scope-bar" data-only="midi">
+            <div class="cell-lbl">INV</div>
+            <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d3:-1">−</button><strong id="cv-inv">ROOT</strong><button class="conv-step-btn" type="button" data-conv-step="d3:1">+</button></div>
+          </div>
+          <div class="conv-cell grow scope-bar" data-only="midi">
+            <div class="cell-lbl">OCT</div>
+            <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d4:-1">−</button><strong id="cv-oct">0</strong><button class="conv-step-btn" type="button" data-conv-step="d4:1">+</button></div>
+          </div>
+
+          <div class="conv-cell">
+            <div class="cell-lbl">EXPORT</div>
+            <div class="conv-cell-row">
+              <button id="btn-score-print" class="conv-btn" type="button" data-only="score" title="Print or Save as PDF">PRINT</button>
+              <button id="exp-svg" class="conv-btn primary" type="button" data-only="score" title="Download Canon engraved SVG sheet music (.svg)">.SVG</button>
+              <button id="exp-xml" class="conv-btn" type="button" data-only="score" title="Download lossless MusicXML sheet music (.musicxml)">.XML</button>
+              <button id="exp-abc" class="conv-btn" type="button" data-only="score" title="Download lossless ABC notation (.abc)">.ABC</button>
+              <button id="exp-mid" class="conv-btn primary" type="button" data-only="midi" title="Download lossless Standard MIDI File (.mid)">.MID</button>
+              <button id="exp-json" class="conv-btn" type="button" data-only="midi" title="Download lossless Canon Spine JSON">.JSON</button>
+              <button id="btn-chart-menu" class="conv-btn" type="button" title="Export or copy Chord Chart (.txt, ChordPro .cho, iReal Pro)" aria-expanded="false">CHART ▾</button>
+              <button id="btn-open-canon" class="conv-btn" type="button" title="Open and preview this score instantly in Canon Convert (canonchords.com/convert)">CANON ↗</button>
+              <button id="imp-json" class="conv-btn" type="button" title="Import Song (ChordPro, Praise Sheet .txt, MusicXML, MuseScore, MIDI, or Canon JSON)">IMPORT</button>
+              <input id="imp-json-file" type="file" accept=".cho,.chopro,.chordpro,.crd,.pro,.onsong,.txt,.text,.musicxml,.mxl,.xml,.mscz,.mscx,.mid,.midi,.json" class="hidden">
+            </div>
+          </div>
+        </div>
+
+        <!-- SHEET MUSIC GRAND STAFF (CANON RUST ENGRAVER) -->
+        <div id="score-scroll" class="score-scroll">
+          <div id="score-sheet" class="score-sheet" data-score-theme="light">
+            <div class="score-sheet-head">
+              <h2 id="score-sheet-title" class="score-sheet-title">FM-1 Canon Spine</h2>
+              <div id="score-sheet-meta" class="score-sheet-meta">C MAJ · 4/4 · ♩ = 116 · VLEAD</div>
+            </div>
+            <div id="score-pages" class="score-pages" aria-label="Canon Engraved Sheet Music"></div>
+          </div>
+        </div>
+
+        <!-- DAW MIDI PIANO ROLL -->
+        <div id="roll-wrap" class="roll-wrap hidden" aria-label="DAW MIDI Piano Roll">
+          <div id="roll-keys" class="roll-keys"></div>
+          <div id="roll-grid-area" class="roll-grid-area">
+            <div id="roll-ruler" class="roll-ruler"></div>
+            <div id="roll-canvas" class="roll-canvas"></div>
+          </div>
+        </div>
+
+        <!-- PLAYMODE QUIET VISUALIZER -->
+        <div id="play-vis" class="play-vis hidden" aria-label="Quiet Visualizer">
+          <div id="vis-meta" class="vis-top-meta">C MAJ · 116 BPM · BAR 1 / 8</div>
+          <div class="vis-center">
+            <div class="vis-chord-row">
+              <h2 id="vis-chord" class="vis-chord">CΔ7(9)</h2>
+              <span id="vis-roman" class="vis-roman f-major">Imaj7</span>
+            </div>
+            <div id="vis-notes" class="vis-notes">C3 · E3 · B3 · D4</div>
+            <canvas id="vis-canvas" class="vis-wave" width="1120" height="224" aria-hidden="true"></canvas>
+            <div id="vis-next" class="vis-next">NEXT <strong>Am7/C</strong></div>
+          </div>
+          <div id="vis-bars" class="vis-bars" aria-label="Progression position"></div>
+        </div>
+      </section>
+
+      <!-- COLLAPSIBLE DOCKED RHYTHM STRIP (CHORD, SCORE & MIDI VIEWS) -->
+      <div id="rhythm-strip" class="rhythm-strip" aria-label="4-beat rhythm patterns"></div>
+
+      <!-- BOTTOM HARMONIC SPINE -->
+      <section id="seq-section" class="seq-section" aria-label="Harmonic Spine">
+        <div id="imported-sections-bar" class="hidden" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 6px 0;font-family:var(--mono);font-size:11px;"></div>
+        <div id="seq-grid" class="seq-grid" aria-label="Active Spine bars"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- UNIFIED BOTTOM HARDWARE BAR -->
+  <footer class="statusbar">
+    <div class="sb-left">
+      <button id="btn-play" class="sb-btn" type="button">PLAY</button>
+      <button id="btn-rec" class="sb-pill" type="button" title="Arm MIDI chord capture"><span class="sb-led"></span>REC</button>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button id="btn-midi" class="sb-pill" type="button" title="Connect FM-1 over WebMIDI">
+        <span class="sb-led"></span>
+        <span id="midi-status">FM-1</span>
+      </button>
+      <div id="cell-bpm" class="sb-bpm-wrap" data-dial-drag="bpm" title="Drag up/down or scroll to change song tempo (40–240 BPM)">
+        <svg class="dial-svg c-yellow" viewBox="0 0 48 48" aria-hidden="true">
+          <line class="dial-needle" x1="24" y1="24" x2="24" y2="5"></line>
+          <circle class="dial-body" cx="24" cy="24" r="11"></circle>
+          <line class="dial-plus" x1="20" y1="24" x2="28" y2="24"></line>
+          <line class="dial-plus" x1="24" y1="20" x2="24" y2="28"></line>
+        </svg>
+        <span id="bpm-status">116 BPM</span>
+      </div>
+      <button id="btn-voice-mode" class="sb-audio-chip" type="button" title="Switch preview voice: Canon Felt Piano · Pure Sine · Analog Saw · FM-1">
+        <canvas id="scope-canvas" class="sb-scope" width="88" height="36" aria-hidden="true"></canvas>
+        <span id="voice-mode-lbl">FELT</span>
+      </button>
+    </div>
+
+    <div class="sb-center">
+      <nav style="display:inline-flex;gap:2px;" aria-label="FM-1 Tracks">
+        <button class="trk-btn active" type="button" data-trk="0"><span class="trk-sq"></span>1</button>
+        <button class="trk-btn" type="button" data-trk="1"><span class="trk-sq"></span>2</button>
+        <button class="trk-btn" type="button" data-trk="2"><span class="trk-sq"></span>3</button>
+        <button class="trk-btn" type="button" data-trk="3"><span class="trk-sq"></span>4</button>
+      </nav>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <div class="sb-bars" title="Click number to type or scroll exact Spine bars (1–16)">
+        <input id="val-bars-ctl" class="sb-bars-inp" type="number" min="1" max="16" value="8" aria-label="Number of Spine bars">
+        <span class="sb-bars-unit">BARS</span>
+      </div>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button id="btn-rate-cycle" class="sb-pill" type="button" title="Chord duration per bar: 1/2 BAR (fast), 1 BAR (standard), or 2 BAR (slow)">1 BAR</button>
+    </div>
+
+    <div class="sb-right">
+      <button id="btn-clear-bar" class="sb-pill" type="button" title="Clear selected bar(s) to REST">REST</button>
+      <button id="btn-theme" class="sb-pill" type="button" title="Toggle Dark / Light theme">DARK</button>
+      <button id="btn-mix-drawer" class="sb-pill sb-mix-btn" type="button" title="Toggle Mix & Timing controls">MIX</button>
+      <button id="btn-setup" class="sb-pill" type="button" title="Open MIDI, Audio & Preset Setup">SETUP</button>
+    </div>
+  </footer>
+
+  <!-- CHORD CHART EXPORT MENU (FIXED TOP-LEVEL TO AVOID OVERFLOW CLIPPING) -->
+  <div id="chart-pop" class="chart-pop hidden" role="menu" aria-label="Chord chart export formats">
+    <button id="exp-chart-copy" type="button">COPY TEXT CHART <span>CLIP</span></button>
+    <button id="exp-chart-txt" type="button">CHORD CHART <span>.TXT</span></button>
+    <button id="exp-chart-cho" type="button">CHORDPRO / ONSONG <span>.CHO</span></button>
+    <button id="exp-chart-ireal" type="button">IREAL PRO <span>.HTML</span></button>
+  </div>
+
+  <!-- PLAYMODE AUTO-HIDING FLOATING HUD -->
+  <div id="pm-hud" class="pm-hud hidden" role="toolbar" aria-label="Playmode controls">
+    <button id="pm-play" class="sb-btn" type="button" title="Play / Stop (Space)">PLAY</button>
+    <div class="pm-lens-group" role="tablist" aria-label="Playmode lens">
+      <button class="pm-lens-btn active" type="button" data-pm-lens="quiet" title="Quiet Visualizer (1)">QUIET</button>
+      <button class="pm-lens-btn" type="button" data-pm-lens="score" title="Full-Screen Score (2)">SCORE</button>
+      <button class="pm-lens-btn" type="button" data-pm-lens="midi" title="Full-Screen MIDI (3)">MIDI</button>
+    </div>
+    <button id="pm-fs" class="sb-btn" type="button" title="Toggle OS Fullscreen">FS</button>
+    <button id="pm-exit" class="sb-btn" type="button" title="Exit Playmode (Esc or F)">EXIT</button>
+  </div>
+</div>
+
+<!-- SETUP BACKDROP & MODAL -->
+<div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+<div id="setup-drawer" class="drawer" role="dialog" aria-label="FM-1 Companion Setup">
+  <div class="drawer-head">
+    <span>FM-1 MIDI &amp; CANON SETUP</span>
+    <button id="btn-setup-close" class="sb-pill" type="button">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-row">
+      <label for="midi-in">MIDI IN</label>
+      <select id="midi-in"><option value="">No FM-1 detected</option></select>
+    </div>
+    <div class="drawer-row">
+      <label for="midi-out">MIDI OUT</label>
+      <select id="midi-out"><option value="">No FM-1 detected</option></select>
+    </div>
+    <div class="drawer-row">
+      <label for="midi-ch">MIDI CH</label>
+      <select id="midi-ch"></select>
+    </div>
+    <div class="drawer-row">
+      <label for="inp-bpm">TEMPO BPM</label>
+      <input id="inp-bpm" type="number" min="40" max="240" value="116">
+    </div>
+    <div class="drawer-row">
+      <label for="sel-engine">ENGINE</label>
+      <select id="sel-engine"></select>
+    </div>
+    <div class="drawer-row">
+      <label for="sel-voice">VOICE MODE</label>
+      <select id="sel-voice">
+        <option value="0">POLY</option>
+        <option value="1">MONO</option>
+        <option value="2">LEGATO</option>
+        <option value="3">UNISON</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="sel-quant">QUANTIZE</label>
+      <select id="sel-quant">
+        <option value="0">OFF</option>
+        <option value="1">SNAP</option>
+        <option value="2">WHITE</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="sel-prog">SPINE PRESET</label>
+      <select id="sel-prog">
+        <option value="jazz">Neo-Soul (Imaj7 – vi7 – ii7 – V7)</option>
+        <option value="canon">Canon in Key (I – V – vi – iii – IV – I – IV – V)</option>
+        <option value="modal">Dorian Drift (im7 – IV7 – im7 – ♭VIImaj7)</option>
+        <option value="city">City Pop (IVmaj7 – V7 – iii7 – vi7)</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="btn-audio">AUDIO PREVIEW</label>
+      <button id="btn-audio" class="exp-btn on" type="button" style="text-align:left;"><span id="audio-status">AUDIO ON</span></button>
+    </div>
+    <div class="drawer-row">
+      <label>FULL PATCH</label>
+      <div style="display:flex;gap:6px;">
+        <button id="btn-patch-save" class="exp-btn primary" type="button" style="flex:1;" title="Save full Spine + all 4 Synth tracks to a .sloop.json patch file">SAVE</button>
+        <button id="btn-patch-load" class="exp-btn" type="button" style="flex:1;" title="Load a saved .sloop.json or .canon.json patch file">LOAD</button>
+        <button id="btn-patch-reset" class="exp-btn" type="button" title="Reset companion to factory defaults (Cmd+Z to undo)">RESET</button>
+        <input id="imp-patch-file" type="file" accept=".json" class="hidden">
+      </div>
+    </div>
+    <p class="drawer-note">
+      <a href="./guide.html" style="text-decoration:underline;color:var(--ink);">Open Canon SLOOP Handbook →</a><br>
+      Connect the M-VAVE FM-1 over USB in Chrome/Edge. Uses SLOOP SysEx (<code>F0 7D 46 4C</code>) for live parameter sync and Track 1 64-step Spine push/pull, plus standard MIDI Note On/Off.
+    </p>
+  </div>
+</div>
+
+<!-- SONG IMPORT (A-D SECTIONS + SONG MODE CHAIN) MODAL -->
+<div id="song-import-drawer" class="drawer" role="dialog" aria-label="Import Song Sections" style="width:min(540px,94vw);">
+  <div class="drawer-head">
+    <span id="song-imp-title">IMPORT SONG → FM-1 SECTIONS A–D</span>
+    <button id="btn-song-imp-close" class="sb-pill" type="button">✕</button>
+  </div>
+  <div class="drawer-body" style="gap:10px;">
+    <div id="song-imp-drop" style="border:1.5px dashed var(--line-strong,var(--line));padding:14px 12px;text-align:center;cursor:pointer;background:var(--bg);display:flex;flex-direction:column;gap:6px;align-items:center;">
+      <div style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink);">DROP A SONG FILE OR CLICK TO BROWSE</div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--label);line-height:1.55;">
+        <strong>ChordPro / OnSong</strong> (.cho .chopro .chordpro .onsong) ·
+        <strong>Praise Sheets</strong> (.txt) ·
+        <strong>MusicXML</strong> (.musicxml .mxl .xml) ·
+        <strong>MuseScore</strong> (.mscz .mscx) ·
+        <strong>MIDI</strong> (.mid .midi) ·
+        <strong>Canon JSON</strong> (.json)
+      </div>
+      <button id="btn-song-imp-browse" class="exp-btn primary" type="button" style="margin-top:2px;">CHOOSE FILE…</button>
+    </div>
+    <div id="song-imp-paste-wrap" style="display:flex;flex-direction:column;gap:6px;">
+      <label for="song-imp-paste" style="font-family:var(--mono);font-size:11px;color:var(--label);letter-spacing:0.06em;">OR PASTE CHORDPRO / PRAISE SHEET TEXT</label>
+      <textarea id="song-imp-paste" rows="4" placeholder="[Verse 1]&#10;G   D   Em7   C&#10;&#10;[Chorus]&#10;C   G   D   Em7" style="width:100%;box-sizing:border-box;font-family:var(--mono);font-size:11px;padding:7px 8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical;"></textarea>
+      <div style="display:flex;justify-content:flex-end;">
+        <button id="btn-song-imp-paste" class="exp-btn" type="button">PARSE PASTED TEXT</button>
+      </div>
+    </div>
+    <div id="song-imp-results" style="display:none;flex-direction:column;gap:10px;">
+      <div id="song-imp-meta" style="font-family:var(--mono);font-size:11px;color:var(--label);"></div>
+      <div id="song-imp-warn" style="font-family:var(--mono);font-size:11px;color:var(--accent);display:none;"></div>
+      <div id="song-imp-slots" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div id="song-imp-chain" style="font-family:var(--mono);font-size:11px;padding:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);"></div>
+      <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px;">
+        <button id="btn-song-imp-other" class="exp-btn" type="button">← IMPORT ANOTHER</button>
+        <button id="btn-song-imp-apply" class="exp-btn primary" type="button">LOAD SECTION A &amp; KEEP A–D BANK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="./live.js"></script>
+</body>
+</html>

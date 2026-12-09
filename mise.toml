@@ -253,23 +253,82 @@ run = "python3 tools/fm1_install.py build/felucca.fwsc"
 # ---- public installer & handbook: https://sloop.dpslabs.dev (cloudflare.config.ts) ------
 # Nothing reaches production unless every gate passes, in order (sequential: the suites share build/).
 
+[tasks."changelog:check"]
+description = "Ensure docs/webapp/canon-site/changelog.json covers the latest firmware/src/ commits and all images exist"
+run = "python3 tools/build_guide.py --check-changelog"
+
 [tasks."guide:build"]
-description = "Rebuild guide-install.js from web/ protocol modules and validate guide.html + JS + CSP"
+description = "Rebuild guide-install.js, render changelog.json into guide.html, and validate JS + CSP"
 run = "python3 tools/build_guide.py"
 
 [tasks."guide:check"]
-description = "Build & validate the Canon SLOOP handbook and run Impeccable design checks"
-run = "python3 tools/build_guide.py --check-design"
+description = "Build & validate the Canon SLOOP handbook, check changelog freshness, and run Impeccable design checks"
+run = "python3 tools/build_guide.py --check-changelog --check-design"
 
-[tasks."guide:preview"]
-description = "Build, validate, and publish the Canon SLOOP handbook + installer preview to Canvi"
-run = "python3 tools/build_guide.py --check-design --preview"
+[tasks."companion:serve"]
+description = "Serve the FM-1 Canon Companion locally on http://localhost:8767/live.html for USB-MIDI hardware control"
+run = """
+port="${COMPANION_PORT:-8767}"
+echo "FM-1 Companion on http://localhost:$port/live.html"
+python3 -m http.server "$port" --directory docs/webapp/canon-site
+"""
+
+[tasks."site:push"]
+description = "Trunk-dev fast deploy: validate guide/companion, stage build/site, and deploy straight to https://sloop.dpslabs.dev"
+depends = ["guide:check"]
+run = [
+  "python3 tools/build_site.py stage --allow-dirty",
+  "cf deploy build/site --tag \"$(git rev-parse --short HEAD)\" --message \"sloop trunk deploy $(git rev-parse --short HEAD)\"",
+]
+
+[tasks."fw:fast"]
+description = "Fast Canon FM-1 firmware build (skips toolchain:get; builds felucca.fwsc + canon_gap.bin + build/installer/)"
+env = { FELUCCA_CANON = "1" }
+run = """
+set -e
+if [ "$(uname -s)" = "Darwin" ] && command -v orb >/dev/null 2>&1; then
+  orb -m jieli bash -lc "cd '$PWD' && FELUCCA_CANON=1 JIELI_TOOLCHAIN='$HOME/.jieli/toolchain' AC79_SDK='$HOME/fw-AC79_AIoT_SDK' python3 tools/build.py"
+else
+  FELUCCA_CANON=1 JIELI_TOOLCHAIN="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}" AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}" python3 tools/build.py
+fi
+python3 - <<'PY'
+import hashlib, json, re, shutil
+from pathlib import Path
+root = Path(".")
+out = root / "build/installer"
+out.mkdir(parents=True, exist_ok=True)
+fwsc = root / "build/felucca.fwsc"
+shutil.copy2(fwsc, out / "felucca.fwsc")
+sha = hashlib.sha256(fwsc.read_bytes()).hexdigest()
+html = (root / "docs/webapp/installer/index.html").read_text()
+meta = json.dumps({"version": "2.8.5-canon", "product": "FM-1_900", "pkg": "./felucca.fwsc", "sha256": sha})
+html = re.sub(r"const meta = \\{.*?\\};", f"const meta = {meta};", html, count=1)
+(out / "index.html").write_text(html)
+(out / "canon_gap.bin").unlink(missing_ok=True)
+print(f"installer ready: {out}/index.html (sha256 {sha[:16]}...)")
+PY
+if [ -f build/canon_gap.bin ]; then python3 tools/canon_installer.py build/installer/index.html build/canon_gap.bin; fi
+"""
+
+[tasks."fw:push"]
+description = "Fast Canon firmware build + trunk-dev Cloudflare deploy (updates web installer + companion at https://sloop.dpslabs.dev)"
+run = [
+  "mise run fw:fast",
+  "mise run site:push",
+]
+
+[tasks."fw:flash"]
+description = "Fast Canon firmware build + direct USB-MIDI flash to connected FM-1 (skips full test suite)"
+run = [
+  "mise run fw:fast",
+  "python3 tools/fm1_install.py build/felucca.fwsc",
+]
 
 [tasks."site:gate"]
 description = "Every test and safety gate, then stage build/site (clean pushed tree, package CRCs, sha256, CSP)"
 env = { FELUCCA_CANON = "1" }                         # (the public installer is the Canon build's)
 run = [
-  "mise run guide:build",
+  "mise run guide:check",
   "mise run test:canon",
   "mise run test:emu",
   "mise run test:all",

@@ -649,6 +649,32 @@ int main(void)
                 }
     }
 
+    /* Canon f205aa3: long progressions with VLEAD stay in the home register (no upward/downward drift) */
+    {
+        static const uint8_t FIFTHS[12] = {60, 67, 62, 69, 64, 71, 66, 61, 68, 63, 70, 65};
+        uint8_t lap1_max = 0, lap4_max = 0, lap1_min = 127, lap4_min = 127;
+        uint32_t lap, i;
+        init_key(0, 0, CANON_ROOT);             /* chromatic: play every root in the circle of fifths */
+        trk[0].p[P_VLEAD] = 1;
+        for (lap = 0; lap < 4u; lap++) {
+            for (i = 0; i < 12u; i++) {
+                uint8_t c[4];
+                uint32_t k = canon_notes(&trk[0], FIFTHS[i], 0, c, 1);
+                assert(k >= 3u && c[0] >= 48u && c[k - 1u] <= 84u);
+                assert(c[0] == FIFTHS[i]); /* VLEAD pins the played bass note at the bottom */
+                if (lap == 0u) {
+                    if (c[k - 1u] > lap1_max) lap1_max = c[k - 1u];
+                    if (c[0] < lap1_min) lap1_min = c[0];
+                } else if (lap == 3u) {
+                    if (c[k - 1u] > lap4_max) lap4_max = c[k - 1u];
+                    if (c[0] < lap4_min) lap4_min = c[0];
+                }
+            }
+        }
+        assert(lap4_max <= lap1_max + 2u);
+        assert(lap4_min + 2u >= lap1_min);
+    }
+
     puts("canon: the 996 B model's chords, deck, history, voice leading and modifiers ok");
     return 0;
 }

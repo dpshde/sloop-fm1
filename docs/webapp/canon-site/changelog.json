@@ -1,0 +1,81 @@
+[
+  {
+    "date": "2026-12-06",
+    "commit": "2116a9b",
+    "title": "OP-Z-Style Canon Live View & Searchable Handbook",
+    "summary": "Added an optional, read-only USB MIDI harmony display (Stage, 16-Step Pads, and Setup with mandatory snap-scroll) alongside the printed-book handbook and embedded WebMIDI installer.",
+    "highlights": [
+      {
+        "text": "Minimal OP-Z-style dark Stage: monumental chord + roman numeral, borderless 12-LED chromatic dot strip, and a quiet 4-chord recency trail — zero fake dials, zero boxes, zero piano clutter.",
+        "images": [
+          {
+            "src": "changelog/2026-12-06-live-stage.png",
+            "caption": "Canon Live — Stage (borderless 12-LED strip + 4-chord trail)"
+          }
+        ]
+      },
+      {
+        "text": "Strictly snap-scroll 100dvh viewport with zero full-page scroll: swipe between Stage, 16-Bar Progression, and Setup.",
+        "images": [
+          {
+            "src": "changelog/2026-12-06-live-ribbon.png",
+            "caption": "Canon Live — 16-Bar Progression Matrix"
+          }
+        ]
+      },
+      "Zero firmware changes and zero SLOOP drift — reads standard USB MIDI Note On/Off."
+    ]
+  },
+  {
+    "date": "2026-12-06",
+    "commit": "740c6e4",
+    "title": "Chord Sculptor List Modal, SEQ Timing & Rhythm, and REC Capture",
+    "summary": "Unified KNOB 1–4 in EDIT into the live list modal, added per-bar HOLD/REST and 8 four-beat rhythm patterns in a dedicated SEQ view, and wired REC on Track 1 for step and live chord-progression capture.",
+    "highlights": [
+      {
+        "text": "EDIT knobs 1–4 (ROOT, QUAL, EXT, INV) now share the same live list modal as the Spine, including == HOLD and - REST.",
+        "images": [
+          {
+            "src": "changelog/2026-12-06-edit-root.png",
+            "caption": "EDIT KNOB 1 — ROOT list modal"
+          },
+          {
+            "src": "changelog/2026-12-06-edit-qual.png",
+            "caption": "EDIT KNOB 2 — QUAL list modal (19 qualities)"
+          }
+        ]
+      },
+      {
+        "text": "Tap SEQ on Track 1 to configure per-bar PLAY/HOLD/REST, 8 four-beat rhythms (WHOLE, HALF, 4/4, 2&4, 1--4, 1-34, 12-4, STAB), loop length (AUTO or 1–16 bars), and Spine rate (1/2, 1, or 2 BAR).",
+        "images": [
+          {
+            "src": "changelog/2026-12-06-seq.png",
+            "caption": "Canon SEQ Timing view — 4-beat strip, loop, and rate"
+          }
+        ]
+      },
+      "Tap REC on Track 1 to replace your progression by playing chords — step-by-step when stopped, or live with automatic == HOLD across barlines when playing."
+    ]
+  },
+  {
+    "date": "2026-12-06",
+    "commit": "4f7e93e",
+    "title": "All 16 SLOOP Scales on the CHORD Track",
+    "summary": "Replaced the CHORD track's 5-scale subset with SLOOP's full 16-scale table so KNOB 4 accesses every mode from Chromatic and Dorian to Harmonic Minor, Lydian, Blues, Whole Tone, and Diminished.",
+    "highlights": [
+      "KNOB 4 (SCALE) walks all 16 of SLOOP's scales without altering existing bars.",
+      "Minor-key harmonic checks read the active scale directly (minor third without major third)."
+    ]
+  },
+  {
+    "date": "2026-12-06",
+    "commit": "a69a338",
+    "title": "Unified List Modal for Spine KNOB 1–4",
+    "summary": "Consolidated SUGGEST, ALL (Browse), VARY (Variations), and SCALE into one consistent live list overlay with S/C/B tier badges and lowercase quality glyphs.",
+    "highlights": [
+      "KNOB 1 SUGGEST ranks Safe / Color / Bold chords (up to 4 each); KNOB 2 ALL browses every in-key chord with its S/C/B tier.",
+      "KNOB 3 VARY steps relatives and colour tones in deterministic list order without shuffling.",
+      "SEL opens SUGGEST sticky; turning any other knob swaps its list in immediately."
+    ]
+  }
+]

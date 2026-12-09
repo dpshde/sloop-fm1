@@ -68,7 +68,6 @@ typedef struct {
     uint8_t prev_n;
     uint8_t prev_notes[4];
     uint32_t preview_off_ms;
-    uint32_t rng;
     uint32_t last_sig;
     uint8_t was_drawn;
 
@@ -88,22 +87,6 @@ typedef struct {
     uint8_t list_r[CT_LIST_MAX], list_q[CT_LIST_MAX], list_t[CT_LIST_MAX];   /* root, quality, tier 0 S / 1 C / 2 B
                                                                                  * (SCALE: 3, none) */
     uint8_t list_e[CT_LIST_MAX];                    /* the colour tone (VARIATIONS; CT_EXT_NONE in the others) */
-
-    /* Reversible history tape for KNOB 2 (slot 0 = pinned OG, 1..31 = generated S/C/B,
-     * turning right past the end generates infinitely while preserving history back to OG) */
-    uint8_t rec_valid;
-    uint8_t rec_bar;
-    uint8_t rec_scale;
-    uint8_t rec_n;
-    uint8_t rec_pos;
-    uint8_t rec_pool_n;
-    uint8_t rec_pool_idx;
-    ct_bar_t rec_og;
-    ct_bar_t rec_hist[32];
-    uint8_t rec_tier[32];   /* 0=OG, 1=S, 2=C, 3=B */
-    uint8_t rec_pool_r[16];
-    uint8_t rec_pool_q[16];
-    uint8_t rec_pool_t[16];
 } canon_trk_t;
 
 static canon_trk_t ct;
@@ -469,12 +452,55 @@ static void ct_sync_anchor(void)
     ct.base_valid = 1u;
 }
 
+/* Smooth voice leading across Spine bars: pin the chord's bass note (c[0]) so root/slash-bass
+   identity is never broken, and pick the upper-voice inversion and octave nearest the previous
+   bar's upper voices, with a soft quadratic spring outside the home valley [48..66] (ported from
+   canon engine/theory/src/voiceleading.rs) so long loops stay warm and never drift. */
+static void ct_voice_lead(uint8_t *c, uint32_t k, const uint8_t *prev, uint32_t pn)
+{
+    uint8_t best[4], cand[4];
+    int32_t bcost = 0x7FFFFFFF, inv, oct, bass;
+    uint32_t j, u, pu_off;
+    if (k <= 1u || !pn) return;
+    bass = (int32_t)c[0];
+    u = k - 1u;
+    pu_off = pn > 1u ? 1u : 0u;
+    for (inv = 0; inv < (int32_t)u; inv++)
+        for (oct = -1; oct <= 1; oct++) {
+            int32_t cost = 0, ok = 1;
+            cand[0] = (uint8_t)bass;
+            for (j = 0; j < u; j++) {
+                int32_t v = (int32_t)c[1u + j] + 12 * oct + (j < (uint32_t)inv ? 12 : 0);
+                if (v <= bass || v < 43 || v > 76) ok = 0;
+                cand[1u + j] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+            }
+            if (!ok) continue;
+            ct_sort4(cand + 1u, u);
+            for (j = 0; j < u; j++) {
+                uint32_t pi = pu_off + j;
+                int32_t d = (int32_t)cand[1u + j] - (int32_t)prev[pi < pn ? pi : pn - 1u];
+                int32_t g = (int32_t)cand[1u + j] - 57;
+                if (d < 0) d = -d;
+                if (g < 0) g = -g;
+                g = g > 9 ? g - 9 : 0;
+                cost += d * 14 + g * g;
+            }
+            if (cost < bcost) {
+                bcost = cost;
+                for (j = 0; j < k; j++) best[j] = cand[j];
+            }
+        }
+    if (bcost != 0x7FFFFFFF)
+        for (j = 0; j < k; j++) c[j] = best[j];
+}
+
 /* Push the 16-bar Harmonic Spine into Track 1's 64-step sequencer (4 beats per bar,
    so 16 * 4 = 64 = NSTEP). Rate selects 1/2 BAR, 1 BAR (default), or 2 BAR per cell. */
 UI_SMALL static void ct_sync_to_seq(void)
 {
     track_t *t = &trk[0];
-    uint32_t b, bt, bars = ct_loop_len();
+    uint32_t b, bt, bars = ct_loop_len(), prev_n = 0;
+    uint8_t prev_v[4];
 
     fm1_irq_off();
     t->p[P_VOICE] = V_POLY;    /* CHORD track is always polyphonic, even on mono/bass presets */
@@ -487,6 +513,17 @@ UI_SMALL static void ct_sync_to_seq(void)
         uint8_t notes[4];
         uint32_t n = eb ? ct_voice(eb, notes, 0) : 0u, i;
         const ct_pat_t *pt = &CT_PAT[ct.bar[b].pat % CT_PAT_COUNT];
+        if (n && !is_hold) {
+            if (prev_n)
+                ct_voice_lead(notes, n, prev_v, prev_n);
+            prev_n = n;
+            for (i = 0; i < n; i++) prev_v[i] = notes[i];
+        } else if (n && is_hold && prev_n) {
+            n = prev_n;
+            for (i = 0; i < n; i++) notes[i] = prev_v[i];
+        } else if (!n) {
+            prev_n = 0;
+        }
         for (bt = 0; bt < 4u; bt++) {
             step_t *s = &t->step[b * 4u + bt];
             s->flags = 0;
@@ -559,7 +596,6 @@ UI_SMALL static void ct_trk_init(void)
     ct.scale = CT_SCALE_MAJ;
     ct.rate = 1u;               /* 1 BAR per cell */
     ct.focus = 0;
-    ct.rng = 0xC4A01F11u;
     ct.inited = 1;
     ct_sync_anchor();
     ct_sync_to_seq();
@@ -703,153 +739,6 @@ static int ct_wrap(int cur, int delta, int count)
     return next < 0 ? next + count : next;
 }
 
-/* Build the ChordMixer candidate pool for `bar` and initialize the reversible tape
- * with slot 0 pinned to OG. Turning right past the end generates infinitely. */
-UI_SMALL static void ct_rec_build(uint32_t bar)
-{
-    uint8_t hq[8], hs[8], hr[8];
-    uint8_t div[5], dq[5], dtr[5];
-    uint8_t tiv[CT_K_MAX], tq[CT_K_MAX];
-    uint32_t len = 0, b = bar, n, i, j, origin;
-    ct.rec_valid = 1u;
-    ct.rec_bar = (uint8_t)bar;
-    ct.rec_scale = ct.scale;
-    ct.rec_og = ct.bar[bar];
-    ct.rec_hist[0] = ct.rec_og;
-    ct.rec_tier[0] = 0u;    /* OG */
-    ct.rec_n = 1u;
-    ct.rec_pos = 0u;
-    ct.rec_pool_n = 0u;
-    ct.rec_pool_idx = 0u;
-
-    while (b > 0 && len < 8u) {
-        b--;
-        if (ct.bar[b].root > 11u) continue;
-        hr[len] = ct.bar[b].root;
-        hq[len] = ct_qin(ct.bar[b].quality);
-        len++;
-    }
-    if (!len) {
-        hq[0] = ct.rec_og.root < 12u ? ct_qin(ct.rec_og.quality) : CT_Q_MAJ;
-        hs[0] = 12u;
-        len = 1u;
-        origin = ct.rec_og.root < 12u ? ct.rec_og.root : ct.key_root;
-    } else {
-        hs[0] = 12u;
-        for (i = 1; i < len; i++) hs[i] = ct_pc((int32_t)hr[i - 1u] - (int32_t)hr[i]);
-        origin = ct.rec_og.root < 12u ? ct.rec_og.root : hr[0];
-    }
-
-    /* Primary Safe / Color / Bold deck */
-    n = canon_m2_deck(hq, hs, (uint8_t)len, div, dq, dtr);
-    for (i = 0; i < n && ct.rec_pool_n < 16u; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)div[i]), fq = ct_fit_q(r, dq[i]);
-        int dup = 0;
-        if (fq == 0xFFu) continue;
-        if (ct.rec_og.root == r && ct.rec_og.quality == fq) continue;
-        for (j = 0; j < ct.rec_pool_n; j++)
-            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == fq) { dup = 1; break; }
-        if (dup) continue;
-        ct.rec_pool_r[ct.rec_pool_n] = r;
-        ct.rec_pool_q[ct.rec_pool_n] = fq;
-        ct.rec_pool_t[ct.rec_pool_n] = (uint8_t)(dtr[i] + 1u); /* 1=S, 2=C, 3=B */
-        ct.rec_pool_n++;
-    }
-
-    /* Remaining ranked top-K suggestions (deduplicated) */
-    n = canon_m2_topk(hq, hs, (uint8_t)len, CT_K_MAX, tiv, tq);
-    for (i = 0; i < n && ct.rec_pool_n < 16u; i++) {
-        uint8_t r = ct_pc((int32_t)origin + (int32_t)tiv[i]), fq = ct_fit_q(r, tq[i]);
-        int dup = 0;
-        if (fq == 0xFFu) continue;
-        if (ct.rec_og.root == r && ct.rec_og.quality == fq) continue;
-        for (j = 0; j < ct.rec_pool_n; j++)
-            if (ct.rec_pool_r[j] == r && ct.rec_pool_q[j] == fq) { dup = 1; break; }
-        if (dup) continue;
-        ct.rec_pool_r[ct.rec_pool_n] = r;
-        ct.rec_pool_q[ct.rec_pool_n] = fq;
-        ct.rec_pool_t[ct.rec_pool_n] = (i < 3u) ? 1u : (i < 7u ? 2u : 3u);
-        ct.rec_pool_n++;
-    }
-}
-
-UI_SMALL static uint32_t ct_rand(void)
-{
-    ct.rng ^= fm1_ms + 0x9E3779B9u;
-    ct.rng ^= ct.rng << 13; ct.rng ^= ct.rng >> 17; ct.rng ^= ct.rng << 5;
-    return ct.rng;
-}
-
-/* Generate one new chord at the tail of the tape (first walks the ranked S/C/B pool,
- * then infinitely samples random pool chords + scale-fitting extensions/inversions). */
-UI_SMALL static void ct_rec_gen_next(void)
-{
-    ct_bar_t cand;
-    uint8_t tier = 1u;
-    uint32_t i;
-    if (!ct.rec_pool_n) return;
-    cand.ext = CT_EXT_NONE;
-    cand.inv = CT_INV_ROOT;
-    if (ct.rec_pool_idx < ct.rec_pool_n) {
-        uint32_t idx = ct.rec_pool_idx++;
-        cand.root = ct.rec_pool_r[idx];
-        cand.quality = ct.rec_pool_q[idx];
-        tier = ct.rec_pool_t[idx];
-    } else {
-        /* Infinite random generation: pick a different pool chord + optional scale-fitting color/inv */
-        const ct_bar_t *prev = &ct.rec_hist[ct.rec_n - 1u];
-        uint32_t pick = ct_rand() % ct.rec_pool_n;
-        if (ct.rec_pool_n > 1u && ct.rec_pool_r[pick] == prev->root && ct.rec_pool_q[pick] == prev->quality)
-            pick = (pick + 1u + (ct_rand() % (ct.rec_pool_n - 1u))) % ct.rec_pool_n;
-        cand.root = ct.rec_pool_r[pick];
-        cand.quality = ct.rec_pool_q[pick];
-        tier = ct.rec_pool_t[pick];
-        if ((ct_rand() & 3u) != 0u) {
-            uint8_t e = (uint8_t)(1u + (ct_rand() % (CT_EXT_SINGLE - 1u)));   /* (a single colour tone) */
-            if (ct_ext_fits(cand.root, e))
-                cand.ext = e;
-        }
-        if ((ct_rand() & 3u) == 0u)
-            cand.inv = (uint8_t)(1u + (ct_rand() % (CT_INV_COUNT - 1u)));
-    }
-    if (ct.rec_n < 32u) {
-        ct.rec_hist[ct.rec_n] = cand;
-        ct.rec_tier[ct.rec_n] = tier;
-        ct.rec_pos = ct.rec_n;
-        ct.rec_n++;
-    } else {
-        /* Keep slot 0 = OG pinned; shift 1..30 down so infinite right-turns never lose OG */
-        for (i = 1u; i < 31u; i++) {
-            ct.rec_hist[i] = ct.rec_hist[i + 1u];
-            ct.rec_tier[i] = ct.rec_tier[i + 1u];
-        }
-        ct.rec_hist[31] = cand;
-        ct.rec_tier[31] = tier;
-        ct.rec_pos = 31u;
-    }
-}
-
-UI_SMALL static void ct_rec_step(int delta)
-{
-    if (!ct.rec_valid || ct.rec_bar != ct.focus || ct.rec_scale != ct.scale)
-        ct_rec_build(ct.focus);
-    if (!ct.rec_pool_n) return;
-    if (delta > 0) {
-        if (ct.rec_pos + 1u < ct.rec_n) {
-            ct.rec_pos++;                           /* replay preserved history forward */
-        } else {
-            ct_rec_gen_next();                      /* generate a fresh chord at the tail */
-        }
-    } else {
-        if (ct.rec_pos == 0u) return;               /* stop cleanly at OG */
-        ct.rec_pos--;                               /* walk back through exact history to OG */
-    }
-    ct.bar[ct.focus] = ct.rec_hist[ct.rec_pos];
-    ct_sync_anchor();
-    ct_sync_to_seq();
-    ct_preview_focus();
-}
-
 /* 1: no Canon screen, Track 1 is SLOOP's own synth track (the host tests of SLOOP's Track 1 pages;
    the device never sets it) */
 static uint8_t ct_off;
@@ -902,15 +791,17 @@ static uint32_t ct_band(int32_t d, uint32_t iv, uint32_t mq, const uint8_t *div,
     return d <= CM_D_SAFE ? 0u : (d <= CM_D_COLOR_EXT ? 1u : 2u);
 }
 
-/* all 0: SUGGEST (above). all 1: BROWSE, every chord the key holds, by root up from the key's tonic, each root's
+/* all 0: SUGGEST (above), with Canon reharm taste (stepwise/chromatic bass bonus on Color/Bold,
+   anti-ping-pong against A-B-A loops, and turnaround/bridge pull into the next bar when present).
+   all 1: BROWSE, every chord the key holds, by root up from the key's tonic, each root's
    qualities in the editor's order (CHROM: the model's six and the diminished), each with the model's band for it
    as SUGGEST shows it (the diminished and half-diminished as the minor and m7 on their root, ct_fit_q; a quality
    the model has no word for: Bold). */
 UI_SMALL static void ct_list_build(int all)
 {
     uint8_t hq[8], hs[8], hr[8], iv[CM_K], q[CM_K], div[5], dq[5], dtr[5], tr[CT_LIST_MAX], cr[CT_LIST_MAX], cq[CT_LIST_MAX];
-    int32_t lg[CM_K], lmax = -10000;
-    uint32_t len = 0, b = ct.focus, i, n, nd, origin, nt = 0, t, r;
+    int32_t lg[CM_K], cs[CT_LIST_MAX], lmax = -10000;
+    uint32_t len = 0, b = ct.focus, i, j, n, nd, origin, nt = 0, t, r, next_r = CT_NO_CHORD, next_q = 0;
     while (b > 0 && len < 8u) {
         b--;
         if (ct.bar[b].root > 11u) continue;
@@ -948,13 +839,42 @@ UI_SMALL static void ct_list_build(int all)
             }
         return;
     }
+    /* Next chord after focus (or loop wrap to bar 0) for bridge / turnaround scoring. */
+    {
+        uint32_t lb = ct_loop_len();
+        for (b = ct.focus + 1u; b < lb; b++)
+            if (ct.bar[b].root < 12u) { next_r = ct.bar[b].root; next_q = ct.bar[b].quality; break; }
+        if (next_r == CT_NO_CHORD && ct.focus > 0u && ct.bar[0].root < 12u) {
+            next_r = ct.bar[0].root; next_q = ct.bar[0].quality;
+        }
+    }
     for (i = 0; i < n && nt < CT_LIST_MAX; i++) {
-        uint8_t fq;
+        uint8_t fq, band;
+        int32_t sc = lg[iv[i] * CM_NQ + q[i]];
         r = ct_pc((int32_t)origin + (int32_t)iv[i]);
         fq = ct_fit_q((uint8_t)r, q[i]);
         if (fq == 0xFFu) continue;
-        cr[nt] = (uint8_t)r; cq[nt] = fq; nt++;
-        tr[nt - 1u] = (uint8_t)ct_band(lmax - lg[iv[i] * CM_NQ + q[i]], iv[i], q[i], div, dq, dtr, nd);
+        band = (uint8_t)ct_band(lmax - sc, iv[i], q[i], div, dq, dtr, nd);
+        if (band >= 1u) {                           /* Canon reharm.rs: stepwise/chromatic bass lift on Color/Bold */
+            uint32_t bs = iv[i] <= 6u ? iv[i] : 12u - iv[i];
+            sc += bs == 1u ? 5 : bs == 2u ? 4 : bs == 5u ? 2 : bs == 0u ? -2 : 0;
+        }
+        if (len >= 2u && r == hr[1] && ct_qin(fq) == hq[1])
+            sc -= 13;                               /* anti-ping-pong (A -> B -> A) */
+        if (next_r < 12u) {                         /* bridge / turnaround pull into next bar */
+            uint32_t tn = (next_r + 12u - r) % 12u, ns = tn <= 6u ? tn : 12u - tn;
+            if (r == next_r && fq == next_q) sc -= 10;
+            else if (tn == 5u) sc += (fq == CT_Q_7 || fq == CT_Q_7SUS4) ? 9 : 6;
+            else if (ns == 1u) sc += 5;
+            else if (ns == 2u) sc += 3;
+        }
+        /* Insertion-sort by adjusted score descending (stable on ties). */
+        j = nt++;
+        while (j > 0u && cs[j - 1u] < sc) {
+            cr[j] = cr[j - 1u]; cq[j] = cq[j - 1u]; tr[j] = tr[j - 1u]; cs[j] = cs[j - 1u];
+            j--;
+        }
+        cr[j] = (uint8_t)r; cq[j] = fq; tr[j] = band; cs[j] = sc;
     }
     for (t = 0; t < 3u; t++)                        /* (a stable sort into the tiers, the first CT_SUG_PER of each) */
         for (i = 0, r = 0; i < nt; i++)
@@ -1131,7 +1051,6 @@ UI_SMALL static void ct_list_apply_sel(void)
         } else if (ct.list_kind == CT_LK_RATE) {
             ct.rate = v < 3u ? v : 1u;
         }
-        ct.rec_valid = 0;
         ct_sync_to_seq();
         if (ct.list_kind != CT_LK_LEN && ct.list_kind != CT_LK_RATE) ct_preview_focus();
         ui.force = 1;
@@ -1139,7 +1058,6 @@ UI_SMALL static void ct_list_apply_sel(void)
     }
     if (ct.list_kind == CT_LK_SCALE) {              /* (KNOB 4: the scale; the bars stay as they are) */
         ct.scale = ct.list_r[i];
-        ct.rec_valid = 0;
         ui.force = 1;
         return;
     }
@@ -1149,7 +1067,6 @@ UI_SMALL static void ct_list_apply_sel(void)
     nb.inv = ct.list_kind == CT_LK_VAR ? ct.bar[ct.focus].inv : CT_INV_ROOT;   /* (a variation keeps the voicing) */
     nb.pat = ct.bar[ct.focus].pat;                  /* keep the bar's rhythm pattern */
     ct.bar[ct.focus] = nb;
-    ct.rec_valid = 0;
     if (ct.list_kind != CT_LK_VAR) ct_sync_anchor();   /* (VARIATIONS: the base stays, the list with it) */
     ct_sync_to_seq();
     ct_preview_focus();                         /* (no-op while playing: the sequencer already has the bar) */
@@ -1215,7 +1132,6 @@ UI_SMALL static int ct_apply_held(void)
     if (seq == done_seq) return 1;                    /* (this press is in already: swallow the second path) */
     done_seq = seq;
     ct.bar[ct.focus] = ab;
-    ct.rec_valid = 0;
     ct_sync_anchor();
     ct_sync_to_seq();
     ct.focus = (uint8_t)((ct.focus + 1u) % CT_BARS);
@@ -1354,7 +1270,6 @@ CT_ENTRY UI_SMALL static void ct_trk_tick(void)
             tb = song.playing ? pbar : ct.focus;
             ct.bar[tb] = ab;
             ct.focus = (uint8_t)tb;
-            ct.rec_valid = 0;
             ct_sync_anchor();
             ct_sync_to_seq();
             if (!song.playing) ct.focus = (uint8_t)((tb + 1u) % CT_BARS);
@@ -1431,7 +1346,6 @@ CT_ENTRY UI_SMALL static int ct_trk_handle_input(uint32_t *pressed_io)
     /* SELECT: navigate selected chord bar (0..15) */
     if ((s = panel_enc(EN_SELECT)) != 0) {
         ct.focus = (uint8_t)ct_wrap((int)ct.focus, s, (int)CT_BARS);
-        ct.rec_valid = 0;
         ct_sync_anchor();
         ct_preview_focus();
         ui.force = 1;
@@ -2035,7 +1949,83 @@ CT_ENTRY UI_SMALL static void ct_trk_draw(void)
     cv_blit(0, 124);
 }
 
+/* ---- Live Companion SysEx sync (ED_CANON_TRK = 78, editor.c): 85-byte 7-bit lossless Spine state ---- */
+CT_ENTRY static uint32_t ct_ed_sig(void)
+{
+    uint32_t i, h = 0x811C9DC5u;
+    if (!ct.inited) ct_init();
+    h = (h ^ ct.focus) * 16777619u;
+    h = (h ^ ct.key_root) * 16777619u;
+    h = (h ^ ct.scale) * 16777619u;
+    h = (h ^ ct.loop_bars) * 16777619u;
+    h = (h ^ ct.rate) * 16777619u;
+    for (i = 0; i < CT_BARS; i++) {
+        h = (h ^ ct.bar[i].root) * 16777619u;
+        h = (h ^ ct.bar[i].quality) * 16777619u;
+        h = (h ^ ct.bar[i].ext) * 16777619u;
+        h = (h ^ ct.bar[i].inv) * 16777619u;
+        h = (h ^ ct.bar[i].pat) * 16777619u;
+    }
+    return h;
+}
+CT_ENTRY static uint32_t ct_ed_pack(uint8_t *out)
+{
+    uint32_t i, n = 0;
+    if (!ct.inited) ct_init();
+    out[n++] = ct.focus & 15u;
+    out[n++] = ct.key_root % 12u;
+    out[n++] = ct.scale % CT_SCALE_COUNT;
+    out[n++] = ct.loop_bars <= CT_BARS ? ct.loop_bars : 0u;
+    out[n++] = ct.rate % 3u;
+    for (i = 0; i < CT_BARS; i++) {
+        uint8_t r = ct.bar[i].root;
+        out[n++] = r < 12u ? r : (r == CT_HOLD ? 12u : 13u);
+        out[n++] = ct.bar[i].quality < CT_Q_COUNT ? ct.bar[i].quality : 0u;
+        out[n++] = ct.bar[i].ext < CT_EXT_COUNT ? ct.bar[i].ext : 0u;
+        out[n++] = ct.bar[i].inv & 3u;
+        out[n++] = ct.bar[i].pat < CT_PAT_COUNT ? ct.bar[i].pat : 0u;
+    }
+    return n;
+}
+CT_ENTRY static void ct_ed_apply(const uint8_t *a, uint32_t na)
+{
+    uint32_t i;
+    if (!ct.inited) ct_init();
+    if (na < 1u) return;
+    if (a[0] == 1u && na >= 6u + CT_BARS * 5u) {
+        ct.focus = a[1] & 15u;
+        ct.key_root = a[2] % 12u;
+        ct.scale = a[3] % CT_SCALE_COUNT;
+        ct.loop_bars = a[4] <= CT_BARS ? a[4] : 0u;
+        ct.rate = a[5] % 3u;
+        for (i = 0; i < CT_BARS; i++) {
+            const uint8_t *p = a + 6u + i * 5u;
+            ct.bar[i].root = p[0] < 12u ? p[0] : (p[0] == 12u ? CT_HOLD : CT_NO_CHORD);
+            ct.bar[i].quality = p[1] < CT_Q_COUNT ? p[1] : 0u;
+            ct.bar[i].ext = p[2] < CT_EXT_COUNT ? p[2] : 0u;
+            ct.bar[i].inv = p[3] & 3u;
+            ct.bar[i].pat = p[4] < CT_PAT_COUNT ? p[4] : 0u;
+        }
+        trk[0].p[P_ROOT] = (int16_t)ct.key_root;
+        trk[0].p[P_SCALE] = (int16_t)ct.scale;
+        ct_sync_to_seq();
+        ui.force = 1;
+    } else if (a[0] == 2u && na >= 7u && a[1] < CT_BARS) {
+        uint32_t bi = a[1];
+        ct.bar[bi].root = a[2] < 12u ? a[2] : (a[2] == 12u ? CT_HOLD : CT_NO_CHORD);
+        ct.bar[bi].quality = a[3] < CT_Q_COUNT ? a[3] : 0u;
+        ct.bar[bi].ext = a[4] < CT_EXT_COUNT ? a[4] : 0u;
+        ct.bar[bi].inv = a[5] & 3u;
+        ct.bar[bi].pat = a[6] < CT_PAT_COUNT ? a[6] : 0u;
+        ct_sync_to_seq();
+        ui.force = 1;
+    }
+}
+
 /* ---- the entry points the rest of SLOOP calls (ui_draw.c, ui_input.c): in the app, never in the gap ---- */
+UI_SMALL static uint32_t canon_trk_ed_sig(void) { return canon_live ? ct_ed_sig() : 0u; }
+UI_SMALL static uint32_t canon_trk_ed_pack(uint8_t *out) { return canon_live ? ct_ed_pack(out) : 0u; }
+UI_SMALL static void canon_trk_ed_apply(const uint8_t *a, uint32_t na) { if (canon_live) ct_ed_apply(a, na); }
 UI_SMALL static int canon_trk_active(void) { return canon_live ? ct_trk_active() : 0; }
 static uint8_t canon_trk_drawn;                       /* (in the app: the gap closed under the Spine, ED_CGAP_BEGIN, the
                                                        * screen still has to be cleared once, ui_draw.c) */

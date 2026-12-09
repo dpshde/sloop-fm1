@@ -2180,6 +2180,36 @@ export function engrave(xml, format, width, first_bar, last_bar, per_system, px_
     }
 }
 
+/**
+ * Import any supported song file (ChordPro, plain chord sheet, MusicXML, MuseScore, MIDI)
+ * from raw bytes and reduce it into deduplicated loopable sections (default 4 slots A–D,
+ * up to 16 bars each) plus an ordered Song Mode arrangement chain.
+ * @param {Uint8Array} bytes
+ * @param {string} filename
+ * @param {number | null} [max_sections]
+ * @param {number | null} [max_bars]
+ * @returns {any}
+ */
+export function importSongArrangement(bytes, filename, max_sections, max_bars) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export_0);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(filename, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+        const len1 = WASM_VECTOR_LEN;
+        wasm.importSongArrangement(retptr, ptr0, len0, ptr1, len1, isLikeNone(max_sections) ? 0x100000001 : (max_sections) >>> 0, isLikeNone(max_bars) ? 0x100000001 : (max_bars) >>> 0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeObject(r1);
+        }
+        return takeObject(r0);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
 const BaselineFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_baseline_free(ptr >>> 0, 1));

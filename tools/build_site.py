@@ -34,8 +34,9 @@ THEME = ROOT / "docs/webapp/canon-site"           # canon.css, wordmark, icon, f
 ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
-FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "felucca.fwsc", "icon-192.png", "version.json",
-         "404.html", "_headers", "canon.css", "canon-wordmark.png", "fonts", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
+FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "live.html", "live.js", "changelog",
+         "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css", "canon-wordmark.png",
+         "fonts", "wasm", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
 
 
 def die(msg):
@@ -173,9 +174,15 @@ def stage(allow_dirty):
     shutil.copy2(THEME / "guide.html", SITE / "guide.html")
     shutil.copy2(THEME / "guide-search.js", SITE / "guide-search.js")
     shutil.copy2(THEME / "guide-install.js", SITE / "guide-install.js")
+    shutil.copy2(THEME / "live.html", SITE / "live.html")
+    shutil.copy2(THEME / "live.js", SITE / "live.js")
     shutil.copy2(THEME / "canon.css", SITE / "canon.css")
     shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
     shutil.copytree(THEME / "fonts", SITE / "fonts")
+    if (THEME / "wasm").is_dir():
+        shutil.copytree(THEME / "wasm", SITE / "wasm")
+    if (THEME / "changelog").is_dir():
+        shutil.copytree(THEME / "changelog", SITE / "changelog")
     (SITE / "404.html").write_text('<!DOCTYPE html><meta charset="utf-8"><title>Not found</title>'
                                    '<p>Not found. <a href="/">SLOOP installer</a></p>\n')
     version = {"version": meta["version"], "product": product, "sha256": sha, "bytes": len(raw), "commit": ref,
@@ -183,7 +190,7 @@ def stage(allow_dirty):
     (SITE / "version.json").write_text(json.dumps(version, indent=1) + "\n")
     csp = "; ".join([
         "default-src 'none'",
-        "script-src 'self' " + " ".join(csp_hashes(html, "script")),
+        "script-src 'self' 'wasm-unsafe-eval' " + " ".join(csp_hashes(html, "script")),
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
         "font-src 'self'",
@@ -208,7 +215,13 @@ def stage(allow_dirty):
   Cache-Control: no-cache
 /guide-install.js
   Cache-Control: no-cache
+/live.html
+  Cache-Control: no-cache
+/live.js
+  Cache-Control: no-cache
 /fonts/*
+  Cache-Control: public, max-age=604800
+/wasm/*
   Cache-Control: public, max-age=604800
 /felucca.fwsc
   Cache-Control: no-cache

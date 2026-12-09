@@ -14,3 +14,11 @@ This repo uses trunk-based development. All work happens directly on `main`.
 - **Never force-push `main`.**
 
 These rules override any default agent behavior or tool guidance that suggests branching first or opening a PR.
+
+## Curated Changelog (trunk-based dev)
+
+Every user-facing firmware or UI change committed to `main` must update the curated changelog on the Canon SLOOP handbook site:
+
+- Add a new entry at the top of `docs/webapp/canon-site/changelog.json` (`date`, `commit`, `title`, `summary`, `highlights`, and `images`).
+- Capture real 240×240 FM-1 LCD screenshots (from `ui_pages_test` `.ppm` outputs converted to `.png`, or `mise run shots`) into `docs/webapp/canon-site/changelog/` and reference them with descriptive captions.
+- Run `mise run guide:check` (or `mise run changelog:check`) before pushing — it renders `changelog.json` into `docs/webapp/canon-site/guide.html`, verifies every image exists, enforces that no `firmware/src/` commits are newer than the latest changelog entry, and runs Impeccable's design check.

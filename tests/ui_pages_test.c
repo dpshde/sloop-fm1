@@ -380,11 +380,6 @@ int main(int argc, char **argv)
                         ok &= ct_chord_fits(sug_r[i], sug_q[i]);          /* every suggestion is in the key... */
                         if (sug_r[i] == pc) { nsug++; ok &= sug_q[i] == CT_Q_DIM || sug_q[i] == CT_Q_M7B5; }   /* ...and the dim one is a dim */
                     }
-                    ct_rec_build(ct.focus);
-                    for (i = 0; i < ct.rec_pool_n; i++) {
-                        ok &= ct_chord_fits(ct.rec_pool_r[i], ct.rec_pool_q[i]);
-                        if (ct.rec_pool_r[i] == pc) ok &= ct.rec_pool_q[i] == CT_Q_DIM || ct.rec_pool_q[i] == CT_Q_M7B5;
-                    }
                     ct_list_build(0);                                      /* SUGGEST: the model's own, capped per tier */
                     ok &= ct.list_n > 0u && ct.list_n <= 3u * CT_SUG_PER;
                     for (i = 0; i < ct.list_n; i++) {
@@ -487,7 +482,7 @@ int main(int argc, char **argv)
         }
         for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
         ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
-        ct.rec_valid = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
+        ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
     }
     {   /* OPTIONS overlay: KNOB 1/2 open it on the current chord, each detent writes the bar live, it hides
          * CT_OPTS_HIDE_MS after the last turn; SEL opens a sticky list (no timeout) and dismisses immediately. */
@@ -505,7 +500,7 @@ int main(int argc, char **argv)
         ok &= canon_trk_active() && ct.list_mode == 0u;
         /* highlight on open (SEL sticky): bar 1 is C major */
         ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = 0; ct.bar[0].inv = 0;
-        ct.focus = 0; ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.rec_valid = 0;
+        ct.focus = 0; ct.scale = CT_SCALE_MAJ; ct.key_root = 0;
         tap(B_SCL); frames(4);
         ok &= ct.list_mode == 1u && ct.list_sticky == 1u && ct.list_n > 0u && ct.list_hide_ms == 0u;
         ok &= ct.list_kind == CT_LK_SUG && ct.list_n <= 3u * CT_SUG_PER &&   /* SEL: SUGGEST, the model's own, capped */
@@ -620,7 +615,7 @@ int main(int argc, char **argv)
         song.sel = was_sel;
         for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
         ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
-        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
         ct_off = 1;
         trk[0] = keep0;
         check(ok, "Canon lists: KNOB 1 SUGGEST, 2 BROWSE (with S/C/B), 3 VARIATIONS, 4 SCALE (all 16 of SLOOP's) in one modal, one row per detent, live; sus4 in lower case");
@@ -638,7 +633,7 @@ int main(int argc, char **argv)
         ct_off = 0;
         song.sel = 0;
         go_home(); frames(30);
-        ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.focus = 0; ct.base_valid = 0; ct.rec_valid = 0;
+        ct.scale = CT_SCALE_MAJ; ct.key_root = 0; ct.focus = 0; ct.base_valid = 0;
         ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].ext = CT_EXT_NONE; ct.bar[0].inv = CT_INV_ROOT;
         ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
         tap(B_EDIT); frames(30);
@@ -692,7 +687,7 @@ int main(int argc, char **argv)
         song.sel = was_sel;
         for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
         ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
-        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct.edit_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
         ct_off = 1;
         trk[0] = keep0;
         check(ok, "Canon EDIT: KNOB 1 ROOT, 2 QUAL, 3 EXT, 4 INV in the list modal, one row per detent, live; SEL dismisses, EDIT exits");
@@ -714,12 +709,19 @@ int main(int argc, char **argv)
             ct.bar[i].root = CT_NO_CHORD; ct.bar[i].quality = CT_Q_MAJ;
             ct.bar[i].ext = CT_EXT_NONE; ct.bar[i].inv = CT_INV_ROOT; ct.bar[i].pat = 0;
         }
-        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ;
+        ct.bar[0].root = 0; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].pat = 1u;
+        ct.bar[1].root = 9; ct.bar[1].quality = CT_Q_M7;
+        ct.bar[2].root = CT_HOLD;
+        ct.bar[3].root = 7; ct.bar[3].quality = CT_Q_7;
+        ct_sync_to_seq();
+        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0;
+        ui.force = 1; frame();
+        ppm("canon-spine");
+        ct.bar[0].pat = 0;
         ct.bar[1].root = 9; ct.bar[1].quality = CT_Q_MIN;
         ct.bar[2].root = 5; ct.bar[2].quality = CT_Q_MAJ;
         ct.bar[3].root = 7; ct.bar[3].quality = CT_Q_MAJ;
         ct_sync_to_seq();
-        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0;
         /* SEQ view: tap SEQ -> opens timing view */
         tap(B_SEQ); frames(30);
         ok &= ct.seq_mode == 1u && ct.list_mode == 0u;
@@ -747,6 +749,7 @@ int main(int argc, char **argv)
         ok &= ct.list_kind == CT_LK_LEN && ct.loop_bars == 1u && trk[0].p[P_SLEN] == 4;
         encs[panel.enc[EN_K4]] = 1; frame();
         ok &= ct.list_kind == CT_LK_RATE && ct.rate == 2u && trk[0].p[P_SDIV] == 6;
+        tap(B_SCL); frames(4);
         ppm("canon-seq");
         /* Tap SEQ -> exits timing view */
         tap(B_SEQ); frames(30);
@@ -777,11 +780,36 @@ int main(int argc, char **argv)
         for (i = 0; i < CT_BARS; i++) ct.bar[i] = keep_bar[i];
         ct.scale = keep_scale; ct.key_root = keep_root; ct.focus = keep_focus;
         ct.loop_bars = keep_len; ct.rate = keep_rate;
-        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0; ct.rec_valid = 0;
+        ct.edit_mode = 0; ct.seq_mode = 0; ct.rec_mode = 0; ct.list_mode = 0; ct.list_sticky = 0; ct.list_hide_ms = 0;
         ct_off = 1;
         trk[0] = keep0;
         check(ok, "Canon SEQ & REC: per-bar HOLD/REST, 4-beat rhythm, loop length, rate; REC replaces progression");
     }
+        /* Track 1 Spine voice leading (ct_sync_to_seq) + Canon reharm turnaround scoring (ct_list_build) */
+        {
+            uint32_t i, saw_g = 0;
+            int vl_ok = 1;
+            memset(&ct, 0, sizeof ct);
+            ct_trk_init();                          /* default C -> Am -> F -> G in C major */
+            /* Voice-led Am after C [48,52,55] keeps C3 and E3 as common tones -> [48,52,57] */
+            vl_ok &= trk[0].step[4].time == ST_NOTE && trk[0].step[4].n == 3u;
+            vl_ok &= trk[0].step[4].note[0] == 48u && trk[0].step[4].note[1] == 52u && trk[0].step[4].note[2] == 57u;
+            /* Explicit inversion (1ST on bar 1) is respected verbatim */
+            ct.bar[1].inv = CT_INV_1ST;
+            ct_sync_to_seq();
+            vl_ok &= trk[0].step[4].note[0] == 48u || trk[0].step[4].note[0] == 60u;
+            /* Turnaround / bridge scoring: C -> F -> [focus=2] -> C surfaces G/G7 in SUGGEST */
+            ct.bar[0].root = 0u; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].inv = CT_INV_ROOT;
+            ct.bar[1].root = 5u; ct.bar[1].quality = CT_Q_MAJ; ct.bar[1].inv = CT_INV_ROOT;
+            ct.bar[2].root = CT_NO_CHORD;
+            ct.bar[3].root = 0u; ct.bar[3].quality = CT_Q_MAJ; ct.bar[3].inv = CT_INV_ROOT;
+            ct.focus = 2u;
+            ct_list_build(0);
+            vl_ok &= ct.list_n >= 3u;
+            for (i = 0; i < ct.list_n && i < 4u; i++)
+                if (ct.list_r[i] == 7u) saw_g = 1u;
+            check(vl_ok && saw_g, "Canon: Spine voice leading (ct_sync_to_seq) and turnaround/bridge SUGGEST scoring");
+        }
 #endif /* FELUCCA_CANON */
     go_home(); frame();
     press(B_FX); frames(24); check(ui.layer == LY_FX && punch.hold, "FX held: the punch layer shows");   /* (2.8.3: after 0.35 s) */
@@ -1306,6 +1334,31 @@ int main(int argc, char **argv)
             }
             t->p[P_CHORD] = ch; t->p[P_SCALE] = sc; t->p[P_ROOT] = rt; t->p[P_QUANT] = qu;
             pen_n = 0;                                          /* (the chords played here are not the SEQ pen later) */
+        }
+        /* Track 1 Spine voice leading (ct_sync_to_seq) + Canon reharm turnaround scoring (ct_list_build) */
+        {
+            uint32_t i, saw_g = 0;
+            int vl_ok = 1;
+            memset(&ct, 0, sizeof ct);
+            ct_trk_init();                          /* default C -> Am -> F -> G in C major */
+            /* Voice-led Am after C [48,52,55] keeps C3 and E3 as common tones -> [48,52,57] */
+            vl_ok &= trk[0].step[4].time == ST_NOTE && trk[0].step[4].n == 3u;
+            vl_ok &= trk[0].step[4].note[0] == 48u && trk[0].step[4].note[1] == 52u && trk[0].step[4].note[2] == 57u;
+            /* Explicit inversion (1ST on bar 1) is respected verbatim */
+            ct.bar[1].inv = CT_INV_1ST;
+            ct_sync_to_seq();
+            vl_ok &= trk[0].step[4].note[0] == 48u || trk[0].step[4].note[0] == 60u;
+            /* Turnaround / bridge scoring: C -> F -> [focus=2] -> C surfaces G/G7 in SUGGEST */
+            ct.bar[0].root = 0u; ct.bar[0].quality = CT_Q_MAJ; ct.bar[0].inv = CT_INV_ROOT;
+            ct.bar[1].root = 5u; ct.bar[1].quality = CT_Q_MAJ; ct.bar[1].inv = CT_INV_ROOT;
+            ct.bar[2].root = CT_NO_CHORD;
+            ct.bar[3].root = 0u; ct.bar[3].quality = CT_Q_MAJ; ct.bar[3].inv = CT_INV_ROOT;
+            ct.focus = 2u;
+            ct_list_build(0);
+            vl_ok &= ct.list_n >= 3u;
+            for (i = 0; i < ct.list_n && i < 4u; i++)
+                if (ct.list_r[i] == 7u) saw_g = 1u;
+            check(vl_ok && saw_g, "Canon: Spine voice leading (ct_sync_to_seq) and turnaround/bridge SUGGEST scoring");
         }
 #endif /* FELUCCA_CANON */
         ui.menu = 1; ui.menu_sel = MI_USB; ui.force = 1; frame(); ppm("menu-usb");
