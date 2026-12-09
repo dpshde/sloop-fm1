@@ -2501,8 +2501,8 @@ a { color: inherit; text-decoration: none; }
     gap: 1px;
     background: var(--line);
     border-top: 2px solid var(--ink);
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.28);
+    border-radius: 0;
+    box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.32);
     padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
   }
   body:not([data-view="synth"]).mob-sculpt-open .row-top {
@@ -2527,7 +2527,7 @@ a { color: inherit; text-decoration: none; }
     font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.08em;
-    border-radius: 14px 14px 0 0;
+    border-radius: 0;
   }
   .mob-sculpt-close {
     min-width: 56px;
@@ -2941,15 +2941,15 @@ a { color: inherit; text-decoration: none; }
     touch-action: pan-x pan-y;
   }
 
-  /* Chart Export Popover becomes a centered/bottom touch sheet */
+  /* Chart Export Popover becomes a sharp-edged bottom hardware sheet */
   .chart-pop {
     position: fixed !important;
-    left: 12px !important;
-    right: 12px !important;
-    bottom: calc(118px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
     top: auto !important;
     width: auto !important;
-    border-radius: 12px;
+    border-radius: 0;
     overflow: hidden;
     box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.3);
   }
@@ -2959,7 +2959,7 @@ a { color: inherit; text-decoration: none; }
     font-size: 13px;
   }
 
-  /* 9. Right Channel Strip (Mix + XY Strum Pad) -> Full-width Bottom Sheet */
+  /* 9. Right Channel Strip (Mix + XY Strum Pad) -> Full-width Hardware Sheet */
   .rail-col {
     display: none;
     position: fixed;
@@ -2970,7 +2970,7 @@ a { color: inherit; text-decoration: none; }
     max-height: 82dvh;
     border: 0;
     border-top: 2px solid var(--ink);
-    border-radius: 16px 16px 0 0;
+    border-radius: 0;
     box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.32);
     z-index: 46;
     background: var(--chassis);
@@ -3017,7 +3017,7 @@ a { color: inherit; text-decoration: none; }
     flex: 1;
   }
 
-  /* 10. Setup & Import Drawers -> Native Bottom Sheets */
+  /* 10. Setup & Import Drawers -> Sharp-Edged Hardware Sheets */
   .drawer {
     position: fixed;
     left: 0 !important;
@@ -3030,13 +3030,13 @@ a { color: inherit; text-decoration: none; }
     max-height: 86dvh;
     border: 0;
     border-top: 2px solid var(--ink);
-    border-radius: 16px 16px 0 0;
+    border-radius: 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .drawer-head {
     min-height: 52px;
     padding: 8px 14px;
-    border-radius: 14px 14px 0 0;
+    border-radius: 0;
   }
   .drawer-head .sb-pill {
     min-width: 44px;
@@ -3137,7 +3137,7 @@ a { color: inherit; text-decoration: none; }
   }
   .mob-bar-row {
     display: grid;
-    grid-template-columns: 1.1fr 1.3fr 1fr 1fr;
+    grid-template-columns: 1fr 1.45fr 1.15fr 1fr;
     gap: 6px;
   }
   .mob-tbtn {
@@ -3150,7 +3150,7 @@ a { color: inherit; text-decoration: none; }
     padding: 0 8px;
     background: #24201b;
     border: 1px solid #3c352d;
-    border-radius: 6px;
+    border-radius: 2px;
     color: var(--bar-ink);
     font-family: var(--mono);
     font-size: 12px;
@@ -3175,9 +3175,21 @@ a { color: inherit; text-decoration: none; }
     border-color: var(--gold-hi);
     color: #181410;
   }
+  .mob-shuffle-btn {
+    background: #e8be5a;
+    border-color: #e8be5a;
+    color: #181410;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+  }
+  .mob-shuffle-btn:active {
+    background: #f5d37a;
+    color: #181410;
+    transform: scale(0.97);
+  }
   .mob-mode-btn {
     border-color: #544a3f;
-    color: var(--gold-hi);
+    color: var(--bar-ink);
   }
   .mob-mode-btn svg {
     width: 15px;
@@ -3188,7 +3200,7 @@ a { color: inherit; text-decoration: none; }
     flex-shrink: 0;
   }
 
-  /* Mode & Audio Menu Bottom Sheet */
+  /* Mode & Audio Menu Bottom Sheet (crisp square hardware edges) */
   .mob-mode-sheet {
     position: fixed;
     left: 0;
@@ -3197,7 +3209,7 @@ a { color: inherit; text-decoration: none; }
     z-index: 46;
     background: var(--cell);
     border-top: 2px solid var(--ink);
-    border-radius: 16px 16px 0 0;
+    border-radius: 0;
     box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.34);
     padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
     overflow: hidden;
@@ -3845,12 +3857,13 @@ a { color: inherit; text-decoration: none; }
         <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><polygon points="3,2 12,7 3,12" fill="currentColor"/></svg>
         <span id="mob-play-lbl">PLAY</span>
       </button>
-      <button id="mob-btn-mode" class="mob-tbtn mob-mode-btn" type="button" aria-label="Switch workspace mode, tempo, and audio voice">
+      <button id="mob-btn-shuffle" class="mob-tbtn mob-shuffle-btn dice-btn" type="button" aria-label="Shuffle progression or selected bars with Canon">
+        <svg class="dice-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"></rect><circle cx="5.2" cy="5.2" r="1.2" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.2" fill="currentColor"></circle><circle cx="8" cy="8" r="1.2" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.2" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.2" fill="currentColor"></circle></svg>
+        <span id="mob-shuffle-lbl">SHUFFLE</span>
+      </button>
+      <button id="mob-btn-mode" class="mob-tbtn mob-mode-btn" type="button" aria-label="Switch workspace mode, rhythm, tempo, and audio voice">
         <span id="mob-mode-lbl">CHORD</span>
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 5.25 7 8.75l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <button id="mob-btn-rhythm" class="mob-tbtn" type="button" aria-label="Pick rhythm pattern for active bar">
-        <span id="mob-rhy-lbl">WHOLE</span>
       </button>
       <button id="mob-btn-pad" class="mob-tbtn" type="button" aria-label="Open Mix and XY Strum Pad">
         <span>PAD·MIX</span>
@@ -3883,7 +3896,7 @@ a { color: inherit; text-decoration: none; }
           <span>DAW Piano Roll</span>
         </button>
       </div>
-      <div class="mob-quick-lbl">TEMPO &amp; PREVIEW VOICE</div>
+      <div class="mob-quick-lbl">TEMPO, RHYTHM &amp; PREVIEW VOICE</div>
       <div class="mob-audio-row">
         <button id="mob-bpm-dec" class="mob-qbtn" type="button" aria-label="Decrease tempo">−</button>
         <button id="mob-btn-bpm" class="mob-qbtn mob-bpm-btn" type="button" data-dial-drag="bpm" aria-label="Drag vertically to change tempo">
@@ -3894,6 +3907,9 @@ a { color: inherit; text-decoration: none; }
           <span id="mob-voice-lbl">FELT</span>
         </button>
       </div>
+      <button id="mob-btn-rhythm" class="mob-qbtn" type="button" style="width:100%;" aria-label="Pick rhythm pattern for active bar">
+        RHYTHM: <span id="mob-rhy-lbl">WHOLE</span>
+      </button>
     </div>
   </div>
 

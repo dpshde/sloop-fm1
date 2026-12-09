@@ -2693,6 +2693,8 @@
     if (mobRhyLbl) mobRhyLbl.textContent = (CT_PAT[state.bars[state.focus]?.pat] || CT_PAT[0]).name;
     const mobRhyBtn = $("mob-btn-rhythm");
     if (mobRhyBtn) mobRhyBtn.classList.toggle("active", Boolean(state.rhythmOpen));
+    const mobShufLbl = $("mob-shuffle-lbl");
+    if (mobShufLbl) mobShufLbl.textContent = state.selectedBars.size > 1 ? `SHUFFLE (${state.selectedBars.size})` : "SHUFFLE";
     const mobPad = $("mob-btn-pad");
     if (mobPad) mobPad.classList.toggle("active", Boolean($("rail-col")?.classList.contains("mobile-open")));
     document.querySelectorAll("[data-mob-view]").forEach((tab) => {
@@ -4614,6 +4616,10 @@
       syncMobileUI();
     });
     $("mob-btn-play")?.addEventListener("click", () => { $("btn-play")?.click(); syncMobileUI(); });
+    $("mob-btn-shuffle")?.addEventListener("click", (e) => {
+      shuffleSpineOrSelection(e.currentTarget);
+      syncMobileUI();
+    });
     $("mob-btn-mode")?.addEventListener("click", () => {
       const open = !$("mob-mode-sheet")?.classList.contains("open");
       closeAllSheets();
