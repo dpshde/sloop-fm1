@@ -2342,7 +2342,8 @@ a { color: inherit; text-decoration: none; }
 .mob-sheet-head,
 .mob-setup-quick,
 .mob-dock,
-.mob-sculpt-backdrop {
+.mob-sculpt-backdrop,
+.mob-mode-sheet {
   display: none;
 }
 
@@ -2799,47 +2800,53 @@ a { color: inherit; text-decoration: none; }
     font-size: 12px;
   }
 
-  /* 6. Touch-First Rhythm Strip (48px tall, horizontal touch scroll when open) */
+  /* 6. Touch-First Rhythm Strip: zero resting height; opens as sleek overlay when tapped from dock */
   .rhythm-strip {
-    height: 46px;
+    height: 0;
+    min-height: 0;
+    border-top: 0;
+    overflow: visible;
     flex-shrink: 0;
-    border-top: 1px solid var(--line);
+    z-index: 32;
   }
   .rhy-dock-layer {
-    grid-template-columns: 1fr !important;
-    display: flex !important;
-  }
-  .rhy-dock-btn {
-    grid-column: auto !important;
-    width: 100%;
-    height: 46px;
-    min-height: 46px;
-    font-size: 13px;
-    gap: 8px;
+    display: none !important;
   }
   .rhy-tray {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    height: 54px;
     display: flex !important;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     clip-path: none !important;
-    transform: translateY(100%);
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease;
+    transform: translateY(16px);
+    opacity: 0;
+    pointer-events: none;
+    border-top: 2px solid var(--ink);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
     scrollbar-width: none;
   }
   .rhy-tray::-webkit-scrollbar { display: none; }
   .rhythm-strip.expanded .rhy-tray {
     transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
   }
   .rhy-btn {
     flex: 0 0 auto;
-    min-width: 78px;
-    height: 46px;
-    padding: 0 10px;
+    min-width: 82px;
+    height: 52px;
+    padding: 0 12px;
   }
   .rhy-close-btn {
-    flex: 0 0 48px;
-    min-width: 48px;
-    height: 46px;
+    flex: 0 0 52px;
+    min-width: 52px;
+    height: 52px;
     position: sticky;
     right: 0;
   }
@@ -2863,6 +2870,11 @@ a { color: inherit; text-decoration: none; }
     scrollbar-width: none;
   }
   .seq-grid::-webkit-scrollbar { display: none; }
+  .seq-grid.mob-selecting {
+    touch-action: none;
+    outline: 2px solid var(--blue);
+    outline-offset: -2px;
+  }
   .step-cell {
     flex: 0 0 84px;
     min-width: 84px;
@@ -3109,37 +3121,32 @@ a { color: inherit; text-decoration: none; }
     opacity: 0.85;
   }
 
-  /* 11. Hide Desktop Statusbar & Show Thumb-Zone Handheld Hardware Dock */
+  /* 11. Hide Desktop Statusbar & Show Single-Row Thumb-Zone Hardware Dock */
   .statusbar {
     display: none !important;
   }
 
   .mob-dock {
-    display: flex;
-    flex-direction: column;
+    display: block;
     background: var(--bar-bg);
     color: var(--bar-ink);
     border-top: 1px solid #352f28;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
+    padding: 6px max(10px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
     z-index: 30;
     flex-shrink: 0;
   }
-  .mob-transport {
+  .mob-bar-row {
     display: grid;
-    grid-template-columns: 1.25fr 1fr 1fr 1fr;
+    grid-template-columns: 1.1fr 1.3fr 1fr 1fr;
     gap: 6px;
-    padding: 7px 10px 5px;
-    border-bottom: 1px solid #2b2620;
   }
   .mob-tbtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 46px;
-    min-height: 46px;
+    gap: 5px;
+    height: 48px;
+    min-height: 48px;
     padding: 0 8px;
     background: #24201b;
     border: 1px solid #3c352d;
@@ -3148,10 +3155,11 @@ a { color: inherit; text-decoration: none; }
     font-family: var(--mono);
     font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     cursor: pointer;
     touch-action: manipulation;
     white-space: nowrap;
+    min-width: 0;
   }
   .mob-tbtn:active {
     background: #383028;
@@ -3167,47 +3175,102 @@ a { color: inherit; text-decoration: none; }
     border-color: var(--gold-hi);
     color: #181410;
   }
-  .mob-bpm-btn {
-    touch-action: none;
+  .mob-mode-btn {
+    border-color: #544a3f;
+    color: var(--gold-hi);
+  }
+  .mob-mode-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    flex-shrink: 0;
   }
 
-  .mob-tabbar {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 2px;
-    padding: 4px 8px 5px;
+  /* Mode & Audio Menu Bottom Sheet */
+  .mob-mode-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 46;
+    background: var(--cell);
+    border-top: 2px solid var(--ink);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.34);
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
   }
-  .mob-tab {
+  .mob-mode-sheet.open {
     display: flex;
     flex-direction: column;
-    align-items: center;
+  }
+  .mob-mode-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .mob-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mob-mode-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     justify-content: center;
-    gap: 3px;
-    min-height: 48px;
-    height: 48px;
-    background: transparent;
-    border: 0;
-    border-radius: 6px;
-    color: var(--bar-dim);
-    font-family: var(--mono);
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.09em;
+    gap: 4px;
+    min-height: 68px;
+    padding: 12px 14px;
+    background: var(--cell-alt);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    color: var(--ink);
+    text-align: left;
     cursor: pointer;
     touch-action: manipulation;
   }
-  .mob-tab.active {
-    background: #2b251e;
+  .mob-mode-card strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 14px;
+    letter-spacing: 0.06em;
+  }
+  .mob-mode-card span {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--label);
+  }
+  .mob-mode-card.active {
+    background: var(--ink);
+    color: var(--ink-inv);
+    border-color: var(--ink);
+  }
+  .mob-mode-card.active span {
     color: var(--gold-hi);
   }
-  .mob-tab svg {
-    width: 18px;
-    height: 18px;
+  .mob-mode-card svg {
+    width: 17px;
+    height: 17px;
     stroke: currentColor;
     fill: none;
     stroke-width: 1.7;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .mob-audio-row {
+    display: grid;
+    grid-template-columns: 48px 1fr 48px 1.15fr;
+    gap: 6px;
+    align-items: stretch;
+  }
+  .mob-bpm-btn {
+    touch-action: none;
   }
 
   /* Playmode HUD on mobile: large 48px touch controls */
@@ -3225,7 +3288,7 @@ a { color: inherit; text-decoration: none; }
     font-size: 12px;
   }
 
-  /* Landscape phone compact mode: merge transport + tabs cleanly so workspace stays tall */
+  /* Landscape phone compact mode */
   @media (max-height: 460px) {
     .app {
       grid-template-rows: 48px minmax(0, 1fr) auto;
@@ -3234,25 +3297,7 @@ a { color: inherit; text-decoration: none; }
       height: 48px;
     }
     .mob-dock {
-      flex-direction: row;
-      align-items: center;
       padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
-      gap: 6px;
-    }
-    .mob-transport {
-      flex: 1;
-      padding: 0;
-      border-bottom: 0;
-    }
-    .mob-tabbar {
-      flex: 1;
-      padding: 0;
-    }
-    .mob-tab {
-      flex-direction: row;
-      height: 44px;
-      min-height: 44px;
-      gap: 5px;
     }
     .mob-tbtn {
       height: 44px;
@@ -3263,13 +3308,6 @@ a { color: inherit; text-decoration: none; }
     }
     .sug-pill {
       min-height: 52px;
-    }
-    .rhythm-strip,
-    .rhy-dock-btn,
-    .rhy-btn,
-    .rhy-close-btn {
-      height: 44px;
-      min-height: 44px;
     }
   }
 }
@@ -3800,42 +3838,64 @@ a { color: inherit; text-decoration: none; }
     </div>
   </footer>
 
-  <!-- MOBILE THUMB-ZONE HARDWARE DOCK (hidden on desktop via display:none) -->
+  <!-- MOBILE SINGLE-ROW THUMB-ZONE DOCK (hidden on desktop via display:none) -->
   <nav id="mob-dock" class="mob-dock" aria-label="Handheld FM-1 Controls">
-    <div class="mob-transport">
+    <div class="mob-bar-row">
       <button id="mob-btn-play" class="mob-tbtn" type="button" aria-label="Play or stop sequence">
         <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><polygon points="3,2 12,7 3,12" fill="currentColor"/></svg>
         <span id="mob-play-lbl">PLAY</span>
       </button>
-      <button id="mob-btn-bpm" class="mob-tbtn mob-bpm-btn" type="button" data-dial-drag="bpm" aria-label="Drag vertically to change tempo">
-        <span id="mob-bpm-lbl">116 BPM</span>
+      <button id="mob-btn-mode" class="mob-tbtn mob-mode-btn" type="button" aria-label="Switch workspace mode, tempo, and audio voice">
+        <span id="mob-mode-lbl">CHORD</span>
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 5.25 7 8.75l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <button id="mob-btn-voice" class="mob-tbtn" type="button" aria-label="Switch preview instrument voice">
-        <span id="mob-voice-lbl">FELT</span>
+      <button id="mob-btn-rhythm" class="mob-tbtn" type="button" aria-label="Pick rhythm pattern for active bar">
+        <span id="mob-rhy-lbl">WHOLE</span>
       </button>
       <button id="mob-btn-pad" class="mob-tbtn" type="button" aria-label="Open Mix and XY Strum Pad">
         <span>PAD·MIX</span>
       </button>
     </div>
-    <div class="mob-tabbar" role="tablist" aria-label="Mobile workspace mode">
-      <button class="mob-tab active" type="button" role="tab" data-mob-view="chord" aria-selected="true">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="6.5" height="6" rx="1"/><rect x="11" y="3" width="6.5" height="6" rx="1"/><rect x="2.5" y="11" width="6.5" height="6" rx="1"/><rect x="11" y="11" width="6.5" height="6" rx="1"/></svg>
-        <span>CHORD</span>
-      </button>
-      <button class="mob-tab" type="button" role="tab" data-mob-view="synth" aria-selected="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 14.5 6.5 5.5 11.5 10 15.5 10 17.5 14.5"/></svg>
-        <span>SYNTH</span>
-      </button>
-      <button class="mob-tab" type="button" role="tab" data-mob-view="score" aria-selected="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><line x1="3" y1="6" x2="17" y2="6"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14" x2="17" y2="14"/><circle cx="7.5" cy="12" r="2" fill="currentColor" stroke="none"/><line x1="9.5" y1="12" x2="9.5" y2="4.5"/></svg>
-        <span>SCORE</span>
-      </button>
-      <button class="mob-tab" type="button" role="tab" data-mob-view="midi" aria-selected="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="6" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="8" y="8.5" width="9" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="5" y="13" width="7" height="3" rx="0.8" fill="currentColor" stroke="none"/></svg>
-        <span>MIDI</span>
-      </button>
-    </div>
   </nav>
+
+  <!-- MOBILE WORKSPACE & AUDIO MENU SHEET (hidden on desktop via display:none) -->
+  <div id="mob-mode-sheet" class="mob-mode-sheet" role="dialog" aria-label="Workspace Mode and Audio">
+    <div class="mob-sheet-head" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--bar-bg);color:var(--bar-ink);font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:0.08em;">
+      <span>WORKSPACE &amp; AUDIO</span>
+      <button id="mob-btn-mode-close" class="mob-sculpt-close" type="button">DONE</button>
+    </div>
+    <div class="mob-mode-body">
+      <div class="mob-mode-grid" role="tablist" aria-label="Mobile workspace mode">
+        <button class="mob-mode-card active" type="button" role="tab" data-mob-view="chord" aria-selected="true">
+          <strong><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="6.5" height="6" rx="1"/><rect x="11" y="3" width="6.5" height="6" rx="1"/><rect x="2.5" y="11" width="6.5" height="6" rx="1"/><rect x="11" y="11" width="6.5" height="6" rx="1"/></svg>CHORD</strong>
+          <span>Safe · Color · Bold decks</span>
+        </button>
+        <button class="mob-mode-card" type="button" role="tab" data-mob-view="synth" aria-selected="false">
+          <strong><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 14.5 6.5 5.5 11.5 10 15.5 10 17.5 14.5"/></svg>SYNTH</strong>
+          <span>ADSR · Filter · LFO</span>
+        </button>
+        <button class="mob-mode-card" type="button" role="tab" data-mob-view="score" aria-selected="false">
+          <strong><svg viewBox="0 0 20 20" aria-hidden="true"><line x1="3" y1="6" x2="17" y2="6"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14" x2="17" y2="14"/><circle cx="7.5" cy="12" r="2" fill="currentColor" stroke="none"/><line x1="9.5" y1="12" x2="9.5" y2="4.5"/></svg>SCORE</strong>
+          <span>Engraved Grand Staff</span>
+        </button>
+        <button class="mob-mode-card" type="button" role="tab" data-mob-view="midi" aria-selected="false">
+          <strong><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="6" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="8" y="8.5" width="9" height="3" rx="0.8" fill="currentColor" stroke="none"/><rect x="5" y="13" width="7" height="3" rx="0.8" fill="currentColor" stroke="none"/></svg>MIDI</strong>
+          <span>DAW Piano Roll</span>
+        </button>
+      </div>
+      <div class="mob-quick-lbl">TEMPO &amp; PREVIEW VOICE</div>
+      <div class="mob-audio-row">
+        <button id="mob-bpm-dec" class="mob-qbtn" type="button" aria-label="Decrease tempo">−</button>
+        <button id="mob-btn-bpm" class="mob-qbtn mob-bpm-btn" type="button" data-dial-drag="bpm" aria-label="Drag vertically to change tempo">
+          <span id="mob-bpm-lbl">116 BPM</span>
+        </button>
+        <button id="mob-bpm-inc" class="mob-qbtn" type="button" aria-label="Increase tempo">+</button>
+        <button id="mob-btn-voice" class="mob-qbtn" type="button" aria-label="Switch preview instrument voice">
+          <span id="mob-voice-lbl">FELT</span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- CHORD CHART EXPORT MENU (FIXED TOP-LEVEL TO AVOID OVERFLOW CLIPPING) -->
   <div id="chart-pop" class="chart-pop hidden" role="menu" aria-label="Chord chart export formats">

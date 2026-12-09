@@ -2685,9 +2685,17 @@
     if (mobBpmLbl) mobBpmLbl.textContent = `${state.bpm} BPM`;
     const mobVoiceLbl = $("mob-voice-lbl");
     if (mobVoiceLbl && $("voice-mode-lbl")) mobVoiceLbl.textContent = $("voice-mode-lbl").textContent;
+    const mobModeLbl = $("mob-mode-lbl");
+    if (mobModeLbl) mobModeLbl.textContent = state.view.toUpperCase();
+    const mobModeBtn = $("mob-btn-mode");
+    if (mobModeBtn) mobModeBtn.classList.toggle("active", Boolean($("mob-mode-sheet")?.classList.contains("open")));
+    const mobRhyLbl = $("mob-rhy-lbl");
+    if (mobRhyLbl) mobRhyLbl.textContent = (CT_PAT[state.bars[state.focus]?.pat] || CT_PAT[0]).name;
+    const mobRhyBtn = $("mob-btn-rhythm");
+    if (mobRhyBtn) mobRhyBtn.classList.toggle("active", Boolean(state.rhythmOpen));
     const mobPad = $("mob-btn-pad");
     if (mobPad) mobPad.classList.toggle("active", Boolean($("rail-col")?.classList.contains("mobile-open")));
-    document.querySelectorAll(".mob-tab[data-mob-view]").forEach((tab) => {
+    document.querySelectorAll("[data-mob-view]").forEach((tab) => {
       const on = tab.dataset.mobView === state.view;
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", on ? "true" : "false");
@@ -4097,11 +4105,104 @@
     // Sequencer grid pointer drag-to-select (mouse & touch) + per-bar shuffle die + Shift/Cmd/MULTI click
     const seqGrid = $("seq-grid");
     let seqDrag = null;
+    let touchSeq = null;
     const stepIdxFromPoint = (clientX, clientY) => {
       const el = document.elementFromPoint(clientX, clientY)?.closest("[data-step]");
       return el ? Number(el.dataset.step) : null;
     };
+    const updateRangeSelection = (startIdx, curIdx) => {
+      const lo = Math.min(startIdx, curIdx);
+      const hi = Math.max(startIdx, curIdx);
+      state.selectedBars = new Set();
+      for (let i = lo; i <= hi; i++) state.selectedBars.add(i);
+      state.focus = curIdx;
+      render();
+    };
+
+    // Native iOS/Android touch handling on mobile Spine:
+    // - Tap: select & audition bar
+    // - Quick swipe: smooth native horizontal scroll of the Spine
+    // - Hold (~200ms) + drag: range multi-select bars (with edge auto-scroll & non-passive preventDefault)
+    seqGrid.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      if (e.target.closest("[data-step-shuffle]")) return;
+      const cell = e.target.closest("[data-step]");
+      if (!cell) return;
+      const idx = Number(cell.dataset.step);
+      const t0 = e.touches[0];
+      const st = {
+        start: idx,
+        cur: idx,
+        startX: t0.clientX,
+        startY: t0.clientY,
+        mode: "pending",
+        timer: null,
+      };
+      if (state.track === 0 || state.view !== "synth") {
+        st.timer = setTimeout(() => {
+          if (touchSeq !== st || st.mode !== "pending") return;
+          st.mode = "select";
+          seqGrid.classList.add("mob-selecting");
+          try { navigator.vibrate?.(12); } catch {}
+          state.selectedBars = new Set([idx]);
+          state.focus = idx;
+          render();
+        }, 200);
+      }
+      touchSeq = st;
+    }, { passive: true });
+
+    seqGrid.addEventListener("touchmove", (e) => {
+      if (!touchSeq || e.touches.length !== 1) return;
+      const t0 = e.touches[0];
+      if (touchSeq.mode === "pending") {
+        if (Math.hypot(t0.clientX - touchSeq.startX, t0.clientY - touchSeq.startY) > 8) {
+          clearTimeout(touchSeq.timer);
+          touchSeq.mode = "scroll";
+        }
+        return;
+      }
+      if (touchSeq.mode === "select") {
+        e.preventDefault();
+        const rect = seqGrid.getBoundingClientRect();
+        if (t0.clientX < rect.left + 38) seqGrid.scrollLeft -= 10;
+        else if (t0.clientX > rect.right - 38) seqGrid.scrollLeft += 10;
+        const idx = stepIdxFromPoint(t0.clientX, Math.max(rect.top + 8, Math.min(rect.bottom - 8, t0.clientY)));
+        if (idx !== null && idx !== touchSeq.cur) {
+          touchSeq.cur = idx;
+          updateRangeSelection(touchSeq.start, idx);
+        }
+      }
+    }, { passive: false });
+
+    const finishTouchSeq = (cancelled) => {
+      if (!touchSeq) return;
+      clearTimeout(touchSeq.timer);
+      const st = touchSeq;
+      touchSeq = null;
+      seqGrid.classList.remove("mob-selecting");
+      if (cancelled) return;
+      if (st.mode === "pending") {
+        if (state.track === 0 || state.view !== "synth") {
+          state.selectedBars = new Set([st.start]);
+          state.focus = st.start;
+          auditionFocus();
+          render();
+        } else {
+          const t = state.tracks[state.track];
+          t.steps[st.start] = t.steps[st.start] ? 0 : 1;
+          state.focus = st.start;
+          render();
+        }
+      } else if (st.mode === "select" && st.start === st.cur) {
+        auditionFocus();
+      }
+    };
+    seqGrid.addEventListener("touchend", () => finishTouchSeq(false), { passive: true });
+    seqGrid.addEventListener("touchcancel", () => finishTouchSeq(true), { passive: true });
+
     seqGrid.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return; // handled cleanly by touchstart/move/end above
       const diceBtn = e.target.closest("[data-step-shuffle]");
       if (diceBtn) {
         e.stopPropagation();
@@ -4133,23 +4234,23 @@
       }
     });
     seqGrid.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
       if (!seqDrag || !seqGrid.hasPointerCapture(e.pointerId)) return;
       const idx = stepIdxFromPoint(e.clientX, e.clientY);
       if (idx === null || idx === seqDrag.cur) return;
       seqDrag.cur = idx;
       seqDrag.dragged = true;
-      const lo = Math.min(seqDrag.start, idx);
-      const hi = Math.max(seqDrag.start, idx);
-      state.selectedBars = new Set();
-      for (let i = lo; i <= hi; i++) state.selectedBars.add(i);
-      state.focus = idx;
-      render();
+      updateRangeSelection(seqDrag.start, idx);
     });
-    seqGrid.addEventListener("pointerup", () => {
+    seqGrid.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch") return;
       if (seqDrag && !seqDrag.dragged) auditionFocus();
       seqDrag = null;
     });
-    seqGrid.addEventListener("pointercancel", () => { seqDrag = null; });
+    seqGrid.addEventListener("pointercancel", (e) => {
+      if (e.pointerType === "touch") return;
+      seqDrag = null;
+    });
 
     const setBarsCount = (n) => {
       const clamped = Math.max(1, Math.min(16, Math.round(Number(n) || 1)));
@@ -4487,6 +4588,7 @@
       document.body.classList.remove("mob-sculpt-open");
       $("rail-col")?.classList.remove("mobile-open");
       $("setup-drawer")?.classList.remove("open");
+      $("mob-mode-sheet")?.classList.remove("open");
       $("drawer-backdrop")?.classList.remove("open");
       syncMobileUI();
     };
@@ -4495,6 +4597,7 @@
       if (next) {
         $("rail-col")?.classList.remove("mobile-open");
         $("setup-drawer")?.classList.remove("open");
+        $("mob-mode-sheet")?.classList.remove("open");
         $("drawer-backdrop")?.classList.remove("open");
       }
       document.body.classList.toggle("mob-sculpt-open", next);
@@ -4506,25 +4609,52 @@
     $("mob-btn-undo")?.addEventListener("click", () => { $("btn-undo")?.click(); syncMobileUI(); });
     $("mob-btn-setup")?.addEventListener("click", () => {
       document.body.classList.remove("mob-sculpt-open");
+      $("mob-mode-sheet")?.classList.remove("open");
       $("btn-setup")?.click();
       syncMobileUI();
     });
     $("mob-btn-play")?.addEventListener("click", () => { $("btn-play")?.click(); syncMobileUI(); });
+    $("mob-btn-mode")?.addEventListener("click", () => {
+      const open = !$("mob-mode-sheet")?.classList.contains("open");
+      closeAllSheets();
+      if (open) {
+        $("mob-mode-sheet")?.classList.add("open");
+        $("drawer-backdrop")?.classList.add("open");
+      }
+      syncMobileUI();
+    });
+    $("mob-btn-mode-close")?.addEventListener("click", closeAllSheets);
+    $("mob-btn-rhythm")?.addEventListener("click", () => {
+      closeAllSheets();
+      state.rhythmOpen = !state.rhythmOpen;
+      renderRhythmStrip();
+      syncMobileUI();
+    });
+    $("mob-bpm-dec")?.addEventListener("click", () => {
+      state.bpm = Math.max(40, state.bpm - 2);
+      if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+      midi.sendGlobalParam(G_BPM, state.bpm);
+      render();
+    });
+    $("mob-bpm-inc")?.addEventListener("click", () => {
+      state.bpm = Math.min(240, state.bpm + 2);
+      if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+      midi.sendGlobalParam(G_BPM, state.bpm);
+      render();
+    });
     $("mob-btn-voice")?.addEventListener("click", () => { $("btn-voice-mode")?.click(); syncMobileUI(); });
     $("mob-btn-pad")?.addEventListener("click", () => {
-      document.body.classList.remove("mob-sculpt-open");
       const open = !$("rail-col")?.classList.contains("mobile-open");
-      $("setup-drawer")?.classList.remove("open");
-      $("rail-col")?.classList.toggle("mobile-open", open);
-      $("drawer-backdrop")?.classList.toggle("open", open);
+      closeAllSheets();
+      if (open) {
+        $("rail-col")?.classList.add("mobile-open");
+        $("drawer-backdrop")?.classList.add("open");
+      }
       syncMobileUI();
     });
     $("mob-btn-mix-close")?.addEventListener("click", closeAllSheets);
-    $("drawer-backdrop")?.addEventListener("click", () => {
-      $("rail-col")?.classList.remove("mobile-open");
-      syncMobileUI();
-    });
-    document.querySelectorAll(".mob-tab[data-mob-view]").forEach((tab) => {
+    $("drawer-backdrop")?.addEventListener("click", closeAllSheets);
+    document.querySelectorAll("[data-mob-view]").forEach((tab) => {
       tab.addEventListener("click", () => {
         closeAllSheets();
         const v = tab.dataset.mobView;
