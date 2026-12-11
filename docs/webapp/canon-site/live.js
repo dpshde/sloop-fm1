@@ -1141,6 +1141,13 @@
 
   /* ---- DOM References & Renderers ---- */
   const $ = (id) => document.getElementById(id);
+  function setHtmlIfChanged(el, html) {
+    if (!el) return;
+    if (el._lastHtml === html) return;
+    if (el.innerHTML === html) { el._lastHtml = html; return; }
+    el.innerHTML = html;
+    el._lastHtml = html;
+  }
   const synth = new PreviewSynth();
   const activeMidiNotes = new Set();
   let playTimer = null;
@@ -1403,13 +1410,14 @@
         `</button>`;
     };
 
+    let nextHtml = "";
     if (state.sugMode === "suggest") {
       const lanes = [
         ["safe", "SAFE"],
         ["color", "COLOR"],
         ["bold", "BOLD"],
       ];
-      grid.innerHTML = lanes.map(([tier, lbl]) => {
+      nextHtml = lanes.map(([tier, lbl]) => {
         const cards = items
           .map((c, idx) => (c.tier === tier ? renderCard(c, idx) : ""))
           .filter(Boolean)
@@ -1418,8 +1426,9 @@
         return `<div class="sug-lane"><div class="sug-lane-lbl t-${tier}">${lbl}</div><div class="sug-lane-cards">${cards}</div></div>`;
       }).join("");
     } else {
-      grid.innerHTML = `<div class="sug-flat-cards">${items.map((c, idx) => renderCard(c, idx)).join("")}</div>`;
+      nextHtml = `<div class="sug-flat-cards">${items.map((c, idx) => renderCard(c, idx)).join("")}</div>`;
     }
+    setHtmlIfChanged(grid, nextHtml);
     grid._items = items;
   }
 
@@ -1526,25 +1535,26 @@
       : (selN > 1 ? `<span class="rhy-name" style="opacity:0.75">×${selN}</span>` : "");
 
     if (isScore) {
-      dockLayer.style.gridTemplateColumns = "";
-      dockLayer.innerHTML = `<button class="rhy-dock-btn" type="button" data-rhy-toggle title="Expand rhythm picker (or press R to cycle)">` +
+      if (dockLayer.style.gridTemplateColumns) dockLayer.style.gridTemplateColumns = "";
+      setHtmlIfChanged(dockLayer, `<button class="rhy-dock-btn" type="button" data-rhy-toggle title="Expand rhythm picker (or press R to cycle)">` +
         `${scopePre}<span class="rhy-bars">${mkBars(p)}</span><span class="rhy-name">${p.name}</span><span class="rhy-chev">${chevRight}</span>` +
-        `</button>`;
+        `</button>`);
     } else {
-      dockLayer.style.gridTemplateColumns = `repeat(${len}, minmax(0, 1fr))`;
-      dockLayer.innerHTML = `<button class="rhy-dock-btn" type="button" data-rhy-toggle style="grid-column:${colIdx + 1}" title="Expand rhythm picker for Bar ${state.focus + 1} (or press R to cycle)">` +
+      const nextCols = `repeat(${len}, minmax(0, 1fr))`;
+      if (dockLayer.style.gridTemplateColumns !== nextCols) dockLayer.style.gridTemplateColumns = nextCols;
+      setHtmlIfChanged(dockLayer, `<button class="rhy-dock-btn" type="button" data-rhy-toggle style="grid-column:${colIdx + 1}" title="Expand rhythm picker for Bar ${state.focus + 1} (or press R to cycle)">` +
         `<span class="rhy-bars">${mkBars(p)}</span><span class="rhy-name">${p.name}</span>${scopePre}<span class="rhy-chev">${chevRight}</span>` +
-        `</button>`;
+        `</button>`);
     }
 
-    trayLayer.innerHTML = CT_PAT.map((pat, idx) => {
+    setHtmlIfChanged(trayLayer, CT_PAT.map((pat, idx) => {
       const act = idx === curPat ? " active" : "";
       return `<button class="rhy-btn${act}" type="button" data-pat="${idx}" title="Set rhythm to ${pat.name}">` +
         `<span class="rhy-bars">${mkBars(pat)}</span>` +
         `<span class="rhy-name">${pat.name}</span>` +
         `</button>`;
     }).join("") +
-      `<button class="rhy-close-btn" type="button" data-rhy-toggle title="Collapse rhythm picker (Esc)" aria-label="Collapse rhythm picker">${chevLeft}</button>`;
+      `<button class="rhy-close-btn" type="button" data-rhy-toggle title="Collapse rhythm picker (Esc)" aria-label="Collapse rhythm picker">${chevLeft}</button>`);
   }
 
   function renderRhythmIcon() {
@@ -2870,7 +2880,8 @@
     const len = loopLen();
     const showSpine = state.track === 0;
     const count = showSpine ? len : 16;
-    grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+    const nextCols = `repeat(${count}, minmax(0, 1fr))`;
+    if (grid.style.gridTemplateColumns !== nextCols) grid.style.gridTemplateColumns = nextCols;
     const t = state.tracks[state.track];
     let html = "";
     const stepDiceSvg = `<svg class="dice-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>`;
@@ -2925,7 +2936,7 @@
           `</div>`;
       }
     }
-    grid.innerHTML = html;
+    setHtmlIfChanged(grid, html);
     const barsInp = $("val-bars-ctl");
     if (barsInp && document.activeElement !== barsInp) barsInp.value = String(len);
     if ($("btn-rate-cycle")) $("btn-rate-cycle").textContent = CT_RATES[state.rate].name;
@@ -3043,13 +3054,17 @@
         $(`knob-d${i}`)?.classList.add("hidden");
       }
 
-      // Refresh root picker labels for active accidental spelling (♭/♯)
+      // Refresh root picker labels only when empty or accidental spelling (♭/♯) changed
       const pickRoot = $("pick-root");
       if (pickRoot) {
         const curRootVal = String(bar.root);
-        pickRoot.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}">${pcName(pc)}</option>`).join("") +
-          `<option value="${CT_HOLD}">== HOLD</option><option value="${CT_NO_CHORD}">— REST</option>`;
-        pickRoot.value = curRootVal;
+        const rootModeKey = state.useSharps ? "sharp" : "flat";
+        if (pickRoot.options.length !== 14 || (pickRoot.dataset.accMode && pickRoot.dataset.accMode !== rootModeKey)) {
+          pickRoot.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}">${pcName(pc)}</option>`).join("") +
+            `<option value="${CT_HOLD}">== HOLD</option><option value="${CT_NO_CHORD}">— REST</option>`;
+        }
+        pickRoot.dataset.accMode = rootModeKey;
+        if (pickRoot.value !== curRootVal) pickRoot.value = curRootVal;
       }
       if ($("pick-qual")) $("pick-qual").value = String(bar.quality);
       if ($("pick-ext")) $("pick-ext").value = String(bar.ext);
@@ -3149,10 +3164,10 @@
     renderSequencer();
 
     // Bottom hardware bar
-    $("bpm-status").textContent = `${state.bpm} BPM`;
+    setText($("bpm-status"), `${state.bpm} BPM`);
     setDialAngle($("cell-bpm"), (state.bpm - 40) / 200);
     $("btn-play").classList.toggle("play-on", state.playing);
-    $("btn-play").textContent = state.playing ? "STOP" : "PLAY";
+    setText($("btn-play"), state.playing ? "STOP" : "PLAY");
     $("btn-rec").classList.toggle("rec-on", state.recArmed);
     $("btn-keys-toggle")?.classList.toggle("live", state.keysOpen);
     $("play-keys-dock")?.classList.toggle("hidden", !state.keysOpen || state.playmode);
@@ -4384,17 +4399,18 @@
   }
 
   function bindEvents() {
-    // Populate dropdowns
-    $("sel-scale").innerHTML = SCALES.map((s, i) => `<option value="${i}">${s.name}</option>`).join("");
+    // Populate dropdowns (idempotent: preserves pre-hydrated <option> DOM for zero-flash load)
+    const setOptsIfEmpty = (el, html) => { if (el && el.options.length === 0) el.innerHTML = html; };
+    setOptsIfEmpty($("sel-scale"), SCALES.map((s, i) => `<option value="${i}">${s.name}</option>`).join(""));
     const engOpts = ENGINES.map((e, i) => `<option value="${i}">${e}</option>`).join("");
-    $("sel-engine").innerHTML = engOpts;
-    if ($("hdr-engine")) $("hdr-engine").innerHTML = engOpts;
+    setOptsIfEmpty($("sel-engine"), engOpts);
+    setOptsIfEmpty($("hdr-engine"), engOpts);
     const vibeOpts = Object.entries(PROG_PRESETS).map(([k, p]) => `<option value="${k}">${p.label || k}</option>`).join("");
-    if ($("sel-vibe")) $("sel-vibe").innerHTML = vibeOpts;
-    if ($("sel-prog")) $("sel-prog").innerHTML = vibeOpts;
-    $("midi-ch").innerHTML = `<option value="0">ALL</option>` + Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">CH ${i + 1}</option>`).join("");
-    if ($("pick-qual")) $("pick-qual").innerHTML = CT_QUAL.map((q, i) => `<option value="${i}">${q.short}</option>`).join("");
-    if ($("pick-ext"))  $("pick-ext").innerHTML  = CT_EXT.map((e, i) => `<option value="${i}">${e.name}</option>`).join("");
+    setOptsIfEmpty($("sel-vibe"), vibeOpts);
+    setOptsIfEmpty($("sel-prog"), vibeOpts);
+    setOptsIfEmpty($("midi-ch"), `<option value="0">ALL</option>` + Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">CH ${i + 1}</option>`).join(""));
+    setOptsIfEmpty($("pick-qual"), CT_QUAL.map((q, i) => `<option value="${i}">${q.short}</option>`).join(""));
+    setOptsIfEmpty($("pick-ext"), CT_EXT.map((e, i) => `<option value="${i}">${e.name}</option>`).join(""));
 
     // Old-Growth discrete chord pickers (ROOT / QUAL / EXT / INV / OCT)
     $("pick-root")?.addEventListener("change", (e) => {
@@ -5893,9 +5909,20 @@
     $("mob-q-playmode")?.addEventListener("click", () => { closeAllSheets(); $("btn-playmode")?.click(); });
   }
 
-  async function init() {
-    const fromHash = await restoreFromUrlHash();
-    if (!fromHash) restorePersistedPatch();
+  function init() {
+    // Fast synchronous hydration when no #song= share link is in the URL (zero microtask delay)
+    const hasHash = (window.location.hash || "").includes("song=");
+    if (hasHash) {
+      restoreFromUrlHash().then((ok) => {
+        if (!ok) restorePersistedPatch();
+        bindEvents();
+        render();
+        synth.startScope();
+        synth.prewarmFelt();
+      });
+      return;
+    }
+    restorePersistedPatch();
     bindEvents();
     render();
     synth.startScope();
