@@ -312,12 +312,12 @@ button { font: inherit; color: inherit; }
   color: var(--ink-soft);
 }
 
-/* Primary Action Row */
+/* Primary Action Grid (2x2 architectural alignment) */
 .hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  max-width: 34rem;
 }
 .cta-primary {
   display: inline-flex;
@@ -852,7 +852,8 @@ pre#log:empty {
     font-size: 0.72rem;
   }
   .hero-actions {
-    flex-direction: column;
+    grid-template-columns: 1fr;
+    max-width: none;
   }
   .cta-primary,
   .cta-secondary {
