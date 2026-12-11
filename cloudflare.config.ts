@@ -4,7 +4,7 @@
 export default {
 	accountId: "91ff2c2b757414041aeaa00896a8a43f",
 	worker: {
-		name: "sloop-install",
+		name: "sloop-canon",
 		compatibilityDate: "2026-12-01",
 		workersDev: false,
 		assets: {
