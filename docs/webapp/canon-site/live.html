@@ -151,6 +151,8 @@
 [data-theme="dark"] .roll-key.blk { background: #110e0c; color: #8c8273; }
 [data-theme="dark"] .roll-row { background: #1e1a16; }
 [data-theme="dark"] .roll-row.blk { background: #171411; }
+[data-theme="dark"] .roll-row.out-scale { background: #14110e; }
+[data-theme="dark"] .roll-key.is-tonic { box-shadow: inset 3px 0 0 var(--green); }
 [data-theme="dark"] .roll-bar-hdr.focus { background: var(--ink); color: #704900; }
 [data-theme="dark"] .roll-bar-hdr.focus strong { color: var(--ink-inv); }
 [data-theme="dark"] .touch-pad-hint { background: rgba(28, 24, 20, 0.9); color: var(--label); }
@@ -2348,7 +2350,9 @@ a { color: inherit; text-decoration: none; }
   background: #dfdfdb;
 }
 .roll-row.blk { background: #d2d2ce; }
+.roll-row.out-scale { background: #cacac5; }
 .roll-row.c-note { border-bottom: 1px solid rgba(120, 120, 114, 0.55); }
+.roll-key.is-tonic { box-shadow: inset 3px 0 0 var(--green); }
 .roll-bar-line {
   position: absolute;
   top: 0;
@@ -2363,6 +2367,14 @@ a { color: inherit; text-decoration: none; }
   bottom: 0;
   width: 1px;
   background: rgba(156, 156, 150, 0.35);
+  pointer-events: none;
+}
+.roll-sub-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(156, 156, 150, 0.16);
   pointer-events: none;
 }
 .roll-note {
@@ -2387,6 +2399,18 @@ a { color: inherit; text-decoration: none; }
 .roll-note.f-perfect { background: var(--blue); }
 .roll-note.f-tension { background: var(--red); }
 .roll-note.is-root   { box-shadow: inset 3px 0 0 #171716; }
+.roll-note.is-auto   { opacity: 0.72; border-style: dashed; }
+.roll-note[data-roll-trk-step] { cursor: grab; padding-right: 7px; }
+.roll-note[data-roll-trk-step]:active { cursor: grabbing; }
+.roll-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.22));
+}
 .roll-note.note-sel  {
   outline: 2px solid #ffffff;
   outline-offset: -2px;
@@ -4136,7 +4160,8 @@ a { color: inherit; text-decoration: none; }
             <div class="cell-lbl" id="conv-trk-lbl">TRACK PATTERN</div>
             <div class="conv-cell-row">
               <button id="btn-conv-groove" class="conv-btn on" type="button" title="Cycle 4-track band groove preset">GROOVE: NEO-SOUL</button>
-              <button id="btn-conv-clear-trk" class="conv-btn" type="button" title="Clear active track steps">CLEAR TRACK</button>
+              <button id="btn-conv-auto-trk" class="conv-btn on hidden" type="button" title="Reset Track 2/3 back to auto-following chords">AUTO</button>
+              <button id="btn-conv-clear-trk" class="conv-btn" type="button" title="Clear active track notes">CLEAR TRACK</button>
             </div>
           </div>
 
@@ -4263,7 +4288,7 @@ a { color: inherit; text-decoration: none; }
       <nav style="display:inline-flex;gap:3px;align-items:center;" aria-label="4 Tracks (click to select, right-click or Alt+click to mute)">
         <button class="trk-btn active" type="button" data-trk="0" title="Track 1: Chords (Alt/Right-click to mute)"><span class="trk-sq"></span><span>1 CHORD</span></button>
         <button class="trk-btn" type="button" data-trk="1" title="Track 2: Bass (Alt/Right-click to mute)"><span class="trk-sq"></span><span>2 BASS</span></button>
-        <button class="trk-btn" type="button" data-trk="2" title="Track 3: Arp/Lead (Alt/Right-click to mute)"><span class="trk-sq"></span><span>3 ARP</span></button>
+        <button class="trk-btn" type="button" data-trk="2" title="Track 3: Lead / Melody (Alt/Right-click to mute)"><span class="trk-sq"></span><span>3 LEAD</span></button>
         <button class="trk-btn" type="button" data-trk="3" title="Track 4: Drums (Alt/Right-click to mute)"><span class="trk-sq"></span><span>4 DRUM</span></button>
       </nav>
       <span class="sb-sep" aria-hidden="true"></span>

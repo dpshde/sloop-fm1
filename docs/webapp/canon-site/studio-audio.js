@@ -694,34 +694,64 @@
             }
           }
 
-          // Track 2: Bass follows chord root/bass note (uses tracks[1].steps directly)
-          if (info && info.notes.length && !tracks[1].mute && tracks[1].steps[st]) {
-            const bVel = grv.bass[st] > 0 ? grv.bass[st] : 0.85;
-            let bassMidi = info.notes[0];
-            while (bassMidi > 48) bassMidi -= 12;
-            while (bassMidi < 34) bassMidi += 12;
-            scheduleNotesOnGraph(graph, [bassMidi], tracks[1], {
-              time: t0,
-              durationSec: stepSec * 1.85,
-              voiceMode: "synth",
-              velocity: bVel * 0.85,
-              allowStrum: false,
-            });
+          // Track 2: Bass (custom barNotes when edited, else auto-follows chord root/bass)
+          if (!tracks[1].mute) {
+            const customB = tracks[1].barNotes && tracks[1].barNotes[b];
+            if (Array.isArray(customB)) {
+              const ev = customB[st];
+              if (ev && typeof ev.m === "number") {
+                const dur = Math.max(1, Math.min(16 - st, ev.d || 2));
+                scheduleNotesOnGraph(graph, [ev.m], tracks[1], {
+                  time: t0,
+                  durationSec: stepSec * dur * 0.92,
+                  voiceMode: "synth",
+                  velocity: 0.85,
+                  allowStrum: false,
+                });
+              }
+            } else if (info && info.notes.length && tracks[1].steps[st]) {
+              const bVel = grv.bass[st] > 0 ? grv.bass[st] : 0.85;
+              let bassMidi = info.notes[0];
+              while (bassMidi > 48) bassMidi -= 12;
+              while (bassMidi < 34) bassMidi += 12;
+              scheduleNotesOnGraph(graph, [bassMidi], tracks[1], {
+                time: t0,
+                durationSec: stepSec * 1.85,
+                voiceMode: "synth",
+                velocity: bVel * 0.85,
+                allowStrum: false,
+              });
+            }
           }
 
-          // Track 3: Arp / Lead follows chord tones (uses tracks[2].steps directly)
-          if (info && info.notes.length && !tracks[2].mute && tracks[2].steps[st]) {
-            const aVel = grv.arp[st] > 0 ? grv.arp[st] : 0.65;
-            const idx = (st + b) % info.notes.length;
-            let leadMidi = info.notes[idx] + 12;
-            if (leadMidi > 84) leadMidi -= 12;
-            scheduleNotesOnGraph(graph, [leadMidi], tracks[2], {
-              time: t0,
-              durationSec: stepSec * 1.45,
-              voiceMode: "synth",
-              velocity: aVel * 0.58,
-              allowStrum: false,
-            });
+          // Track 3: Lead / Melody (custom barNotes when edited, else auto-arp chord tones)
+          if (!tracks[2].mute) {
+            const customL = tracks[2].barNotes && tracks[2].barNotes[b];
+            if (Array.isArray(customL)) {
+              const ev = customL[st];
+              if (ev && typeof ev.m === "number") {
+                const dur = Math.max(1, Math.min(16 - st, ev.d || 2));
+                scheduleNotesOnGraph(graph, [ev.m], tracks[2], {
+                  time: t0,
+                  durationSec: stepSec * dur * 0.92,
+                  voiceMode: "synth",
+                  velocity: 0.72,
+                  allowStrum: false,
+                });
+              }
+            } else if (info && info.notes.length && tracks[2].steps[st]) {
+              const aVel = grv.arp[st] > 0 ? grv.arp[st] : 0.65;
+              const idx = (st + b) % info.notes.length;
+              let leadMidi = info.notes[idx] + 12;
+              if (leadMidi > 84) leadMidi -= 12;
+              scheduleNotesOnGraph(graph, [leadMidi], tracks[2], {
+                time: t0,
+                durationSec: stepSec * 1.45,
+                voiceMode: "synth",
+                velocity: aVel * 0.58,
+                allowStrum: false,
+              });
+            }
           }
 
           // Track 4: Drums (uses editable tracks[3].lanes when present, else groove preset)
