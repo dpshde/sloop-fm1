@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: CI & Deploy (Cloudflare Workers)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify, Build & Deploy sloop.dpslabs.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://sloop.dpslabs.dev
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python & Node
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Handbook, Changelog, JS & CSP
+        run: python3 tools/build_guide.py --check-changelog
+
+      - name: Test C 996B ChordMixer (256 decks, ASan + UBSan)
+        run: |
+          mkdir -p /tmp/sloop-test
+          cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I. -Ifirmware/src -Itests \
+            -o /tmp/sloop-test/canon_m2_1k_test tests/canon_m2_1k_test.c
+          /tmp/sloop-test/canon_m2_1k_test
+
+      - name: Test JS canon-model.js 256/256 parity
+        run: |
+          node -e '
+          const fs = require("fs");
+          const M = require("./docs/webapp/canon-site/canon-model.js");
+          const h = fs.readFileSync("tests/canon_m2_1k_vec.h", "utf8");
+          const re = /\{\{([\d,]+)\},\s*\{([\d,]+)\},\s*(\d+),\s*(\d+),\s*\{([\d,]+)\},\s*\{([\d,]+)\},\s*\{([\d,]+)\}\}/g;
+          let m, count = 0;
+          while ((m = re.exec(h))) {
+            const q = m[1].split(",").map(Number);
+            const step = m[2].split(",").map(Number);
+            const len = Number(m[3]), n = Number(m[4]);
+            const iv = m[5].split(",").map(Number);
+            const oq = m[6].split(",").map(Number);
+            const band = m[7].split(",").map(Number);
+            const got = M.deck(q, step, len);
+            if (got.n !== n) throw new Error(`vec ${count}: n ${got.n} != ${n}`);
+            for (let j = 0; j < n; j++) {
+              if (got.iv[j] !== iv[j] || got.q[j] !== oq[j] || got.band[j] !== band[j]) {
+                throw new Error(`vec ${count} slot ${j} mismatch`);
+              }
+            }
+            count++;
+          }
+          if (count !== 256) throw new Error(`expected 256 vectors, got ${count}`);
+          console.log(`PASS: ${count}/256 bit-exact parity decks`);
+          '
+
+      - name: Restore cached Canon FM-1 firmware package
+        id: fw-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/felucca.fwsc
+            build/canon_gap.bin
+            build/installer
+          key: canon-fw-v1-${{ hashFiles('firmware/**', 'tools/build.py', 'tools/gen_*.py', 'tools/fm1*.py', 'tools/canon_installer.py', 'tools/lz4blk.py', 'docs/webapp/installer/index.html') }}
+
+      - name: Restore cached JieLi toolchain & AC79NN SDK
+        if: steps.fw-cache.outputs.cache-hit != 'true'
+        id: tc-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-sdk-v1-${{ hashFiles('tools/get_toolchain.sh') }}
+
+      - name: Install JieLi toolchain, AC79NN SDK & build Canon firmware
+        if: steps.fw-cache.outputs.cache-hit != 'true'
+        env:
+          FELUCCA_CANON: "1"
+        run: |
+          python3 -m pip install -q pillow
+          if [ ! -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ]; then
+            sh tools/get_toolchain.sh
+          fi
+          if [ ! -d "$HOME/fw-AC79_AIoT_SDK" ]; then
+            for try in 1 2 3; do
+              git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+                https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK.part" &&
+                mv "$HOME/fw-AC79_AIoT_SDK.part" "$HOME/fw-AC79_AIoT_SDK" && break
+              rm -rf "$HOME/fw-AC79_AIoT_SDK.part"
+              echo "SDK clone failed (try $try of 3)" >&2
+              [ "$try" = 3 ] && exit 1
+            done
+          fi
+          JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/fw-AC79_AIoT_SDK" python3 tools/build.py
+          python3 - <<'PY'
+          import hashlib, json, re, shutil
+          from pathlib import Path
+          root = Path(".")
+          out = root / "build/installer"
+          out.mkdir(parents=True, exist_ok=True)
+          fwsc = root / "build/felucca.fwsc"
+          shutil.copy2(fwsc, out / "felucca.fwsc")
+          sha = hashlib.sha256(fwsc.read_bytes()).hexdigest()
+          html = (root / "docs/webapp/installer/index.html").read_text()
+          meta = json.dumps({"version": "2.8.5-canon", "product": "FM-1_900", "pkg": "./felucca.fwsc", "sha256": sha})
+          html = re.sub(r"const meta = \{.*?\};", f"const meta = {meta};", html, count=1)
+          (out / "index.html").write_text(html)
+          (out / "canon_gap.bin").unlink(missing_ok=True)
+          print(f"installer ready: {out}/index.html (sha256 {sha[:16]}...)")
+          PY
+          python3 tools/canon_installer.py build/installer/index.html build/canon_gap.bin
+
+      - name: Stage build/site (strict CSP + CRC + SHA-256 verification)
+        run: python3 tools/build_site.py stage
+
+      - name: Deploy to Cloudflare Workers (sloop-canon)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          npx -y cf@1.0.0 deploy build/site --tag "$SHORT_SHA" --message "sloop ci deploy $SHORT_SHA"
+
+      - name: Verify live production site
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          want_sha = os.environ["GITHUB_SHA"]
+          for attempt in range(6):
+              try:
+                  req = urllib.request.Request("https://sloop.dpslabs.dev/version.json", headers={"User-Agent": "sloop-ci-check", "Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      ver = json.loads(r.read())
+                  if ver.get("commit", "").startswith(want_sha[:12]):
+                      print("version.json OK:", ver["version"], ver["commit"][:12])
+                      break
+                  print(f"waiting for edge propagation (attempt {attempt+1}, saw {ver.get('commit','')[:12]})")
+              except Exception as e:
+                  print(f"retry {attempt+1}: {e}")
+              time.sleep(3)
+          else:
+              raise SystemExit(f"live version.json never matched {want_sha[:12]}")
+
+          for path in ["/", "/live.html", "/canon-model.js", "/studio-audio.js", "/try/", "/try/sloop-emu.wasm"]:
+              req = urllib.request.Request("https://sloop.dpslabs.dev" + path, headers={"User-Agent": "sloop-ci-check", "Cache-Control": "no-cache"})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  assert r.status == 200, f"{path}: HTTP {r.status}"
+                  assert r.headers.get("Content-Security-Policy"), f"{path}: missing CSP"
+                  print(f"200 OK ({len(r.read())} B, CSP=True) {path}")
+          PY
