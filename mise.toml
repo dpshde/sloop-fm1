@@ -378,6 +378,32 @@ run = [
 description = "Verify https://sloop.dpslabs.dev serves exactly build/site (package sha256, page, security headers)"
 run = "python3 tools/build_site.py check-live https://sloop.dpslabs.dev"
 
+[tasks."ctl:build"]
+description = "Build sloop-ctl (Go CLI + headless C SLOOP/Canon engine) into build/host/"
+run = """
+set -e
+mkdir -p build/host
+cc -O2 -w -DFELUCCA_CANON=1 -Ibuild/gen -Ifirmware/src -Ifirmware/hal \
+  -o build/host/sloop-ctl-host tools/sloop_ctl_host.c -lm
+(cd tools/sloop-ctl && CC=/usr/bin/clang go build -o ../../build/host/sloop-ctl .)
+if [ "$(uname -s)" = "Darwin" ]; then codesign -f -s - build/host/sloop-ctl >/dev/null 2>&1; fi
+"""
+
+[tasks."ctl:test"]
+description = "Run Go unit + headless audio/MIDI/Canon-parity tests for sloop-ctl"
+depends = ["ctl:build"]
+run = """
+set -e
+(cd tools/sloop-ctl && CC=/usr/bin/clang go test -c -o ../../build/host/sloop-ctl.test .)
+if [ "$(uname -s)" = "Darwin" ]; then codesign -f -s - build/host/sloop-ctl.test >/dev/null 2>&1; fi
+build/host/sloop-ctl.test -test.v
+"""
+
+[tasks.ctl]
+description = "Run sloop-ctl (pass args after --, e.g. mise run ctl -- suggest C G Am F)"
+depends = ["ctl:build"]
+run = "build/host/sloop-ctl"
+
 [tasks.release]
 description = "Run full host + Canon + emulator + hardware firmware gates"
 run = ["mise run site:gate", "echo 'release gates green: build/emu and build/site are ready (publish: mise run site:deploy)'"]
