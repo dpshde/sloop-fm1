@@ -23,6 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE_SRC = ROOT / "docs/webapp/canon-site"
+INDEX_HTML = SITE_SRC / "index.html"
+CANON_CSS = SITE_SRC / "canon.css"
 GUIDE_HTML = SITE_SRC / "guide.html"
 GUIDE_SEARCH = SITE_SRC / "guide-search.js"
 GUIDE_INSTALL = SITE_SRC / "guide-install.js"
@@ -309,7 +311,7 @@ def render_changelog(check_freshness: bool = False) -> None:
 
 
 def validate() -> None:
-    for page in (GUIDE_HTML, LIVE_HTML):
+    for page in (INDEX_HTML, GUIDE_HTML, LIVE_HTML):
         if not page.is_file():
             die(f"missing {page.relative_to(ROOT)}")
         phtml = page.read_text(encoding="utf-8")
@@ -334,7 +336,7 @@ def check_design() -> None:
         print("guide: Impeccable not installed in .gemini; skipping design check")
         return
     r = subprocess.run(
-        [str(imp), "detect", "--json", str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL), str(LIVE_HTML), str(LIVE_JS)],
+        [str(imp), "detect", "--json", str(INDEX_HTML), str(CANON_CSS), str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL), str(LIVE_HTML), str(LIVE_JS)],
         capture_output=True, text=True,
     )
     out = r.stdout.strip()

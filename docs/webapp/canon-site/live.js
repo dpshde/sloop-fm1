@@ -1680,8 +1680,8 @@
         const yBot = sys.staffTops[sys.staffTops.length - 1] + 5.2;
         const h = yBot - yTop;
 
-        const isFocus = state.focus === bi;
-        const isMulti = state.selectedBars.size > 1 && state.selectedBars.has(bi);
+        const isFocus = !state.playmode && state.focus === bi;
+        const isMulti = !state.playmode && state.selectedBars.size > 1 && state.selectedBars.has(bi);
         const focusInk = isDarkSheet ? "#efe9de" : "#241d14";
         const multiInk = isDarkSheet ? "#6ab0de" : "#2d5e82";
 
@@ -1814,7 +1814,7 @@
     // Top bar ruler
     let rulerHtml = "";
     for (let b = 0; b < len; b++) {
-      const foc = b === state.focus ? " focus" : "";
+      const foc = !state.playmode && b === state.focus ? " focus" : "";
       const lbl = formatBarName(state.bars[b]);
       rulerHtml += `<div class="roll-bar-hdr${foc}" data-roll-bar="${b}" style="width:${barW}px"><span>${b + 1}</span><strong>${lbl}</strong></div>`;
     }
@@ -1840,7 +1840,7 @@
         if (m < loMidi || m > hiMidi) continue;
         const y = (hiMidi - m) * rowH;
         const isRoot = mod12(m) === ev.root ? " is-root" : "";
-        const isSel = state.selectedRollNotes.has(`${ev.bar}:${m}`) ? " note-sel" : "";
+        const isSel = !state.playmode && state.selectedRollNotes.has(`${ev.bar}:${m}`) ? " note-sel" : "";
         const sp = spellMidi(m);
         notesHtml += `<div class="roll-note f-${ev.fam}${isRoot}${isSel}" data-roll-bar="${ev.bar}" data-roll-midi="${m}" style="left:${x}px;top:${y}px;width:${w}px" title="Drag ↑↓ to move note · Shift/Cmd-click to multi-select · Dbl/Right-click to delete (${sp.name})">${w >= 26 ? sp.name : ""}</div>`;
       }
@@ -2597,11 +2597,14 @@
     updateUndoBtn();
     const barScopeLabel = isChord ? (selCount > 1 ? `${selCount} BARS` : `BAR ${state.focus + 1}`) : "TRK";
     document.querySelectorAll("[data-scope-bar]").forEach((el) => { el.textContent = barScopeLabel; });
+    const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+    const setAttr = (el, k, v) => { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); };
+    const setClass = (el, c, on) => { if (el && el.classList.contains(c) !== Boolean(on)) el.classList.toggle(c, Boolean(on)); };
     ["cell-d0", "cell-d1", "cell-d2", "cell-d3", "cell-d4", "cell-b3", "row-seg0"].forEach((id) => {
       const el = $(id);
       if (!el) return;
-      el.classList.toggle("scope-bar", isChord);
-      el.classList.toggle("scope-global", !isChord);
+      setClass(el, "scope-global", !isChord);
+      setClass(el, "scope-bar", isChord);
     });
 
     $("cell-sound")?.classList.toggle("hidden", !isChord);
@@ -3615,8 +3618,12 @@
 
     // Dark / Light Theme toggle (persisted + respects system preference; score stays light unless toggled)
     const applyTheme = (theme) => {
-      document.documentElement.setAttribute("data-theme", theme);
-      if ($("btn-theme")) $("btn-theme").textContent = theme === "dark" ? "LIGHT" : "DARK";
+      if (document.documentElement.getAttribute("data-theme") !== theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+      const lbl = theme === "dark" ? "LIGHT" : "DARK";
+      const btn = $("btn-theme");
+      if (btn && btn.textContent !== lbl) btn.textContent = lbl;
       try { localStorage.setItem("fm1-theme", theme); } catch {}
     };
     let initTheme = "light";

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Canon SLOOP for the M-VAVE FM-1: WebMIDI firmware installer, tactile OP-Z style Live Companion, and printed Field Handbook.">
+<title>Canon SLOOP — M-VAVE FM-1 Firmware, Live Companion &amp; Handbook</title>
+<link rel="icon" href="./icon-192.png">
+<link rel="preload" as="font" type="font/woff2" href="./fonts/libre-baskerville.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="./fonts/libre-baskerville-italic.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-bold.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-regular.woff2" crossorigin>
+<link rel="stylesheet" href="./canon.css">
+</head>
+<body>
+<div class="desk">
+  <div class="sheet">
+    <!-- TOP MASTHEAD & OBVIOUS SITE NAVIGATION -->
+    <header class="masthead">
+      <a class="brand" href="./">
+        <img src="./canon-wordmark.png" width="560" height="134" alt="Canon">
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-tag">SLOOP · FM-1</span>
+      </a>
+      <nav class="site-nav" aria-label="Canon SLOOP pages">
+        <a class="nav-link current" href="#install">Installer</a>
+        <a class="nav-link live-link" href="./live.html">
+          <span class="led-dot" aria-hidden="true"></span>
+          Live Companion
+        </a>
+        <a class="nav-link" href="./guide.html">Handbook</a>
+        <button class="lang" id="lang" type="button">日本語</button>
+      </nav>
+    </header>
+
+    <div class="family-strip" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <main class="content">
+      <!-- HERO: EDITORIAL INTRO + REAL 240x240 FM-1 LCD SPECIMEN -->
+      <section class="hero" aria-label="Overview">
+        <div>
+          <p class="eyebrow">M-VAVE FM-1 · Track 1 Harmonic Spine · SLOOP 2.8.5</p>
+          <h1>Canon SLOOP for the M-VAVE FM-1</h1>
+          <p class="lede">SLOOP, the 4-track live groovebox firmware, with an on-device harmony co-pilot on Track 1. Play a chord and Canon's 996-byte model suggests what comes next — Safe, Color, or Bold — with no phone and no cloud, while keeping every SLOOP synth engine, drum kit, punch-in effect, and song mode intact.</p>
+          <div class="hero-actions">
+            <a class="cta-primary" href="#install">
+              Install Firmware
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+            </a>
+            <a class="cta-secondary" href="./live.html">
+              <span class="led-dot" aria-hidden="true"></span>
+              Live Companion
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </a>
+            <a class="cta-secondary" href="./guide.html">
+              Field Handbook
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </a>
+          </div>
+        </div>
+
+        <figure class="hero-specimen">
+          <div class="lcd-bezel">
+            <img src="./changelog/2026-12-06-spine.png" width="240" height="240" alt="M-VAVE FM-1 240x240 LCD showing the Track 1 Canon Harmonic Spine grid">
+          </div>
+          <div class="specimen-meta">
+            <span>T1 · CHORD SPINE</span>
+            <span>240×240 LCD</span>
+          </div>
+          <figcaption class="specimen-caption">16-bar chord progression grid on the FM-1 screen with live tie bars and key lock.</figcaption>
+        </figure>
+      </section>
+
+      <!-- TWO OBVIOUS DESTINATION PORTALS: LIVE COMPANION + FIELD HANDBOOK -->
+      <section aria-label="Companion and Handbook">
+        <div class="portals-head">
+          <p class="section-kicker">Companion &amp; Reference</p>
+        </div>
+        <div class="portals">
+          <a class="portal portal-live" href="./live.html">
+            <div class="portal-bar">
+              <span class="portal-bar-left"><span class="led-dot" aria-hidden="true"></span>FM-1 Live Companion</span>
+              <span>/live.html · WebMIDI</span>
+            </div>
+            <div class="portal-media">
+              <div class="portal-frame">
+                <img src="./changelog/2026-12-06-live-stage.png" width="840" height="520" alt="FM-1 Live Companion quiet visualizer displaying Fmaj7 chord and pitch-class dots">
+              </div>
+            </div>
+            <div class="portal-body">
+              <h2 class="portal-title">Live Companion</h2>
+              <p class="portal-desc">Tactile hardware grid display over USB-MIDI. Bidirectional live sync with the FM-1 CHORDS screen, real-time grand-staff engraving, DAW piano roll, Felt Piano preview, and lossless exports (.mid, .musicxml, .svg, .cho).</p>
+              <span class="portal-cta">
+                Launch Live Companion
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              </span>
+            </div>
+          </a>
+
+          <a class="portal" href="./guide.html">
+            <div class="portal-bar">
+              <span class="portal-bar-left">Printed Field Handbook</span>
+              <span>/guide.html · / or ⌘K</span>
+            </div>
+            <div class="portal-media">
+              <div class="portal-lcd-pair">
+                <img src="./changelog/2026-12-06-edit-root.png" width="240" height="240" alt="FM-1 LCD Chord Sculptor root editor">
+                <img src="./changelog/2026-12-06-seq.png" width="240" height="240" alt="FM-1 LCD Timing, Rhythm and Ties screen">
+              </div>
+            </div>
+            <div class="portal-body">
+              <h2 class="portal-title">Canon SLOOP Handbook</h2>
+              <p class="portal-desc">Every screen, held-button layer, knob turn, and SLOOP 2.8.5 page set like a printed book with instant command-bar search, real FM-1 LCD figures, and the illustrated firmware changelog.</p>
+              <span class="portal-cta">
+                Open Field Handbook
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              </span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- ENGRAVED 4-CELL SPEC STRIP -->
+      <div class="spec-strip" aria-label="Key capabilities">
+        <div class="spec-cell"><b class="c-maj">T1</b><span>16-bar Harmonic Spine</span></div>
+        <div class="spec-cell"><b class="c-min">996 B</b><span>On-device chord model</span></div>
+        <div class="spec-cell"><b class="c-per">3</b><span>Safe, Color, Bold decks</span></div>
+        <div class="spec-cell"><b class="c-ten">ARP</b><span>Follows chords in sync</span></div>
+      </div>
+
+      <!-- WEBMIDI FIRMWARE INSTALLER -->
+      <section id="install" class="install-section" aria-labelledby="install-heading">
+        <div class="install-head">
+          <h2 id="install-heading">Install Firmware</h2>
+          <span class="install-badge">WebMIDI · Chrome / Edge · USB</span>
+        </div>
+
+        <div class="inst-panel">
+          <div class="inst-copy">
+            <p data-t="intro">Connect the FM-1 by USB. (Works in Chrome or Edge.)</p>
+            <p data-t="warn">Do not unplug the USB cable while writing.</p>
+          </div>
+
+          <div class="inst-steps" aria-label="Install steps">
+            <div class="inst-step"><strong>1. Connect USB</strong>Plug the M-VAVE FM-1 directly into this computer in Chrome or Edge.</div>
+            <div class="inst-step"><strong>2. Flash + Gap</strong>Press Install. SLOOP 2.8.5 and the 16 KB Canon add-on write in one pass.</div>
+            <div class="inst-step"><strong>3. Power Cycle</strong>Switch the FM-1 off and back on, then open <a href="./live.html">Live Companion</a> or <a href="./guide.html">Handbook</a>.</div>
+          </div>
+
+          <p class="inst-action-row"><button id="go" type="button" disabled data-t="install">Install</button></p>
+          <progress id="bar" max="100" value="0"></progress>
+          <p id="status" role="status" aria-live="polite"></p>
+          <pre id="log"></pre>
+          <button id="app" class="ed" type="button" hidden data-t="appInstall">Install the app (the editor and the installer offline, Android too)</button>
+        </div>
+      </section>
+
+      <!-- SAFETY, RESCUE & LEGAL COLOPHON -->
+      <footer class="colophon">
+        <div class="colophon-grid">
+          <div class="colophon-col">
+            <h3>Hardware &amp; USB Rescue</h3>
+            <p class="small" data-t="direct">Connect the USB cable directly to the computer. No probe or Transporter is needed.</p>
+            <p class="small" data-t="beta">This is a beta and may be unstable. The author accepts no responsibility if your FM-1 is damaged or misbehaves because of this custom firmware. Use it at your own risk.</p>
+            <p class="small"><span data-t="brick">If an install fails and the FM-1 no longer starts, recovering it needs a Transporter:</span> <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a>. Hold <strong>OCT−</strong> alone while switching on for USB rescue.</p>
+          </div>
+          <div class="colophon-col">
+            <h3>Official Firmware &amp; Issues</h3>
+            <p class="small" data-t="back">To return to the official firmware, use M-VAVE's own updater, M-UPGRADE (Downloads → PC Software → M-UPGRADE), with the official firmware from M-VAVE (PC Firmware → FM-1, V16). If it does not find the FM-1, close every other app and browser tab that uses MIDI; if it still does not, open Clipper's installer page and use its Return to the official firmware (no need to install Clipper).</p>
+            <p class="small"><a href="https://www.m-vave.com/download" target="_blank" rel="noopener">www.m-vave.com/download</a></p>
+            <p class="small">Canon SLOOP is an unofficial fork of SLOOP. Report issues at <a href="https://github.com/dpshde/sloop-fm1/issues" target="_blank" rel="noopener">github.com/dpshde/sloop-fm1</a>, not to the SLOOP or Felucca authors.</p>
+          </div>
+        </div>
+        <div class="legal">
+          <p class="small">SLOOP is based on Felucca by Leo Kuroshita (@kurogedelic), <a href="https://hugelton.com" target="_blank" rel="noopener">Hügelton Instruments</a>. Font: Terminus (Dimitar Toshkov Zhekov, SIL OFL 1.1). Samples: Versilian Studios VSCO-2 Community Edition and VCSL (CC0 1.0), and the Hügelton Sample Pack (© Hügelton Instruments, not CC0). M-VAVE and FM-1 are trademarks of their respective owners; SLOOP is not affiliated with them.</p>
+          <p class="small"><span data-t="license">GPL-3.0, no warranty. Source:</span> <!--SOURCE_LINK--></p>
+        </div>
+      </footer>
+    </main>
+  </div>
+</div>
+<!--INSTALLER_SCRIPT-->
+</body>
+</html>

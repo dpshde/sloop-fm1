@@ -7,26 +7,29 @@
 <meta name="description" content="FM-1 Companion Webapp: tactile hardware grid UI for M-VAVE FM-1 SLOOP with full Canon Chord Track customizations over WebMIDI.">
 <title>FM-1 — Canon SLOOP Companion</title>
 <link rel="icon" href="./icon-192.png">
+<link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-bold.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-regular.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="./fonts/inter.woff2" crossorigin>
 <style>
 @font-face {
   font-family: "Amaron";
   font-style: normal;
   font-weight: 400;
-  font-display: swap;
+  font-display: optional;
   src: url(fonts/amaron-regular.woff2) format("woff2");
 }
 @font-face {
   font-family: "Amaron";
   font-style: normal;
   font-weight: 700;
-  font-display: swap;
+  font-display: optional;
   src: url(fonts/amaron-bold.woff2) format("woff2");
 }
 @font-face {
   font-family: "Inter";
   font-style: normal;
   font-weight: 400 600;
-  font-display: swap;
+  font-display: optional;
   src: url(fonts/inter.woff2) format("woff2");
 }
 
@@ -54,6 +57,30 @@
   --cond: "Amaron", "DIN Condensed", "Arial Narrow", "Inter", system-ui, sans-serif;
   --mono: "Amaron", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk: #0a0807;
+    --chassis: #13100d;
+    --cell: #1c1814;
+    --cell-alt: #25201a;
+    --strip: #2c2620;
+    --line: #383028;
+    --line-strong: #50463a;
+    --ink: #efe9de;
+    --ink-inv: #181410;
+    --gold-hi: #8a5c00;
+    --label: #aba191;
+    --dial: #8f806d;
+    --dial-hi: #d6cbb8;
+    --red: #e05a4f;
+    --yellow: #e0a83a;
+    --green: #42a66d;
+    --blue: #5294c2;
+    --bar-bg: #0e0c0a;
+    --bar-ink: #d4cdc0;
+    --bar-dim: #9a9080;
+  }
 }
 [data-theme="dark"] {
   --desk: #0a0807;
@@ -3328,7 +3355,7 @@ a { color: inherit; text-decoration: none; }
 }
 </style>
 </head>
-<body>
+<body data-view="chord">
 <div id="app-root" class="app">
   <!-- HEADER -->
   <header class="hdr">
@@ -3392,7 +3419,7 @@ a { color: inherit; text-decoration: none; }
           <!-- ROW 1: SOUND/KEY + 4 CROSSHAIR DIALS -->
           <div class="row-top">
             <div class="mob-sculpt-head">
-              <span id="mob-sculpt-title">SCULPT CHORD · KEY</span>
+              <span id="mob-sculpt-title">SCULPT BAR 1 · C MAJ</span>
               <button id="mob-btn-sculpt-close" class="mob-sculpt-close" type="button">DONE</button>
             </div>
             <div class="cell sound-cell scope-global" id="cell-sound">
@@ -3419,7 +3446,7 @@ a { color: inherit; text-decoration: none; }
               </div>
             </div>
 
-            <div class="cell selectable active-red scope-bar" data-dial="d0" id="cell-d0">
+            <div class="cell selectable scope-bar" data-dial="d0" id="cell-d0">
               <div class="cell-head"><div class="cell-lbl" id="lbl-d0">ROOT</div></div>
               <div class="disc-wrap" id="disc-d0">
                 <select id="pick-root" class="disc-select" aria-label="Chord root"></select>
@@ -3533,7 +3560,7 @@ a { color: inherit; text-decoration: none; }
                       <button id="btn-type-append" class="sug-type-add" type="button" title="Append typed chord as a new bar (Shift+Enter)" aria-label="Append chord">+</button>
                     </div>
                   </div>
-                  <div id="sug-meta" class="sug-meta">BAR 1 · C3 E3 G3 B3</div>
+                  <div id="sug-meta" class="sug-meta">BAR 1 · C3 E3 B3 D4 · 36 CHORDS</div>
                 </div>
                 <div id="sug-grid" class="sug-grid" aria-label="Chord suggestions"></div>
               </div>
@@ -3612,7 +3639,7 @@ a { color: inherit; text-decoration: none; }
               </div>
             </div>
 
-            <div class="cell selectable scope-global" id="cell-b3">
+            <div class="cell selectable scope-bar" id="cell-b3">
               <div class="cell-head"><div class="cell-lbl" id="lbl-b3">LFO SHAPE</div></div>
               <div class="dest-wrap">
                 <svg id="svg-b3" class="shape-svg" viewBox="0 0 40 24" aria-hidden="true">
@@ -3625,7 +3652,7 @@ a { color: inherit; text-decoration: none; }
         </div>
 
         <!-- COMPACT RIGHT CHANNEL STRIP (MIX + EXPLICIT SEGMENTED CONTROLS + HATCHED STRUM PAD) -->
-        <aside id="rail-col" class="rail-col" aria-label="Mix, Timing, and Strum Pad">
+        <aside id="rail-col" class="rail-col hidden" aria-label="Mix, Timing, and Strum Pad">
           <div class="mob-sheet-head">
             <span>MIX &amp; XY STRUM PAD</span>
             <button id="mob-btn-mix-close" class="mob-sculpt-close" type="button">DONE</button>
@@ -3953,7 +3980,7 @@ a { color: inherit; text-decoration: none; }
     <div class="mob-setup-quick" aria-label="Quick Hardware Controls">
       <div class="mob-quick-lbl">FM-1 HARDWARE SYNC</div>
       <div class="mob-quick-grid cols-3">
-        <button id="mob-q-midi" class="mob-qbtn" type="button">CONNECT</button>
+        <button id="mob-q-midi" class="mob-qbtn" type="button">FM-1</button>
         <button id="mob-q-push" class="mob-qbtn" type="button">PUSH</button>
         <button id="mob-q-pull" class="mob-qbtn" type="button">PULL</button>
       </div>
@@ -4040,6 +4067,7 @@ a { color: inherit; text-decoration: none; }
       </div>
     </div>
     <p class="drawer-note">
+      <a href="./" style="text-decoration:underline;color:var(--ink);">← Home &amp; Firmware Installer</a> ·
       <a href="./guide.html" style="text-decoration:underline;color:var(--ink);">Open Canon SLOOP Handbook →</a><br>
       Connect the M-VAVE FM-1 over USB in Chrome/Edge. Uses SLOOP SysEx (<code>F0 7D 46 4C</code>) for live parameter sync and Track 1 64-step Spine push/pull, plus standard MIDI Note On/Off.
     </p>

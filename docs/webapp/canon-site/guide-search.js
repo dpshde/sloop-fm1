@@ -281,8 +281,10 @@
     let trailIdx = 0;
 
     function updateHistoryBtns() {
-      if (backBtn) backBtn.disabled = trailIdx <= 0;
-      if (fwdBtn) fwdBtn.disabled = trailIdx >= trail.length - 1;
+      const backDis = trailIdx <= 0;
+      const fwdDis = trailIdx >= trail.length - 1;
+      if (backBtn && backBtn.disabled !== backDis) backBtn.disabled = backDis;
+      if (fwdBtn && fwdBtn.disabled !== fwdDis) fwdBtn.disabled = fwdDis;
     }
 
     function jumpToEl(el, record = true) {
@@ -462,9 +464,12 @@
       if (!cur) return;
       const part = cur.getAttribute("data-part") || "Handbook";
       const label = cur.getAttribute("data-rail") || "Canon SLOOP";
-      if (chNum) chNum.textContent = part;
-      if (chTitle) chTitle.textContent = label;
-      railBtns.forEach((b) => b.classList.toggle("current", b.getAttribute("data-jump") === cur.id));
+      if (chNum && chNum.textContent !== part) chNum.textContent = part;
+      if (chTitle && chTitle.textContent !== label) chTitle.textContent = label;
+      railBtns.forEach((b) => {
+        const on = b.getAttribute("data-jump") === cur.id;
+        if (b.classList.contains("current") !== on) b.classList.toggle("current", on);
+      });
     }
     window.addEventListener("scroll", syncRail, { passive: true });
     syncRail();

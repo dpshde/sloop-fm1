@@ -67,46 +67,51 @@ def csp_hashes(html, tag):
     return out
 
 
-CANON_TITLE = "Canon SLOOP installer"
-CANON_HEAD = """  <h1>Canon SLOOP for the M-VAVE FM-1</h1>
-  <p class="lead">SLOOP, the live groovebox firmware, with a harmony co-pilot on Track 1. The CHORD track holds a
-    16-bar chord spine: play a chord and Canon's on-device model suggests what comes next — Safe, Color or Bold —
-    in under 1 KB of integer math, no phone, no cloud. Sculpt each chord's quality, extension and inversion from the
-    knobs, let the arpeggiator follow the progression in sync, and keep everything SLOOP already does: two more synth
-    tracks, a drum machine, every SLOOP engine and kit, punch-in effects, song mode.</p>
-  <div class="tiles">
-    <div class="tile" style="--c: var(--gold)"><b>T1</b><span>CHORD track: a 16-bar chord spine</span></div>
-    <div class="tile" style="--c: var(--safe)"><b>1 KB</b><span>chord model, on the device</span></div>
-    <div class="tile" style="--c: var(--color)"><b>3</b><span>suggestion decks: Safe, Color, Bold</span></div>
-    <div class="tile" style="--c: var(--bold)"><b>arp</b><span>follows the chords, in sync</span></div>
-  </div>
-  <p class="small"><a href="./guide.html">Read the SLOOP + Canon walkthrough →</a> · Canon SLOOP is an unofficial fork of SLOOP. Report problems at
-    <a href="https://github.com/dpshde/sloop-fm1/issues" target="_blank" rel="noopener">github.com/dpshde/sloop-fm1</a>,
-    not to the SLOOP or Felucca authors.</p>
-"""
+def render_landing_page(installer_html, commit, ref):
+    """Build build/site/index.html from docs/webapp/canon-site/index.html + the verified installer <script>."""
+    tpl_path = THEME / "index.html"
+    if not tpl_path.is_file():
+        die(f"missing {tpl_path.relative_to(ROOT)}")
+    m = re.search(r"<script type=\"module\">.*?</script>", installer_html, flags=re.S)
+    if not m:
+        die("installer <script type=\"module\"> not found in build/installer/index.html")
+    script = m.group(0)
+    sw_line = '  navigator.serviceWorker.register("../sw.js").catch(() => {});\n'
+    if sw_line not in script:
+        die(f"installer script changed, update build_site.py: {sw_line.strip()!r}")
+    script = script.replace(sw_line, "  {}\n", 1)
 
+    # Make applyLang() idempotent so pre-rendered English DOM has zero intermediary mutations on load
+    old_apply = (
+        'function applyLang() {\n'
+        '  document.documentElement.lang = lang;\n'
+        '  document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = t(e.dataset.t); });\n'
+        '  $("lang").textContent = t("other");\n'
+        '  if (lastKey) $("status").textContent = t(lastKey) + lastArg;\n'
+        '}'
+    )
+    new_apply = (
+        'function applyLang() {\n'
+        '  if (document.documentElement.lang !== lang) document.documentElement.lang = lang;\n'
+        '  document.querySelectorAll("[data-t]").forEach((e) => { const v = t(e.dataset.t); if (e.textContent !== v) e.textContent = v; });\n'
+        '  const other = t("other"); if ($("lang").textContent !== other) $("lang").textContent = other;\n'
+        '  if (lastKey) { const s = t(lastKey) + lastArg; if ($("status").textContent !== s) $("status").textContent = s; }\n'
+        '}'
+    )
+    if old_apply not in script:
+        die("applyLang() changed in installer script, update build_site.py")
+    script = script.replace(old_apply, new_apply, 1)
 
-def canon_brand(html):
-    """the stock SLOOP header (title, h1, lead, tiles) -> Canon SLOOP's; fails if the stock page changed"""
-    html, n = re.subn(r"<title>[^<]*</title>", f"<title>{CANON_TITLE}</title>", html, count=1)
-    if n != 1:
-        die("no <title> in the installer page")
-    html = html.replace('<meta name="viewport"', '<meta name="description" content="Install Canon SLOOP — SLOOP '
-                        'with an on-device chord co-pilot — on the M-VAVE FM-1 from Chrome or Edge, over USB.">\n'
-                        '<meta name="viewport"', 1)
-    # Canon's theme: its stylesheet for SLOOP's, its wordmark for SLOOP's SVG logo
-    html, n = re.subn(r"<style>.*?</style>", '<link rel="stylesheet" href="./canon.css">', html, count=1, flags=re.S)
-    if n != 1:
-        die("no <style> block in the installer page")
-    html, n = re.subn(r'<div class="logo"><svg .*?</svg>\n</div>',
-                      '<div class="logo"><img src="./canon-wordmark.png" width="168" height="40" alt="Canon">'
-                      '<span>SLOOP</span></div>', html, count=1, flags=re.S)
-    if n != 1:
-        die("SLOOP logo SVG not found in the installer page")
-    html, n = re.subn(r'  <h1>Firmware for the M-VAVE FM-1</h1>\n  <p class="lead">.*?</p>\n  <div class="tiles">\n'
-                      r'(?:    <div class="tile".*?</div>\n){4}  </div>\n', lambda _: CANON_HEAD, html, count=1, flags=re.S)
-    if n != 1:
-        die("installer page header changed (h1 / lead / 4 tiles): update canon_brand in build_site.py")
+    html = tpl_path.read_text(encoding="utf-8")
+    if "<!--INSTALLER_SCRIPT-->" not in html:
+        die("docs/webapp/canon-site/index.html is missing <!--INSTALLER_SCRIPT-->")
+    if "<!--SOURCE_LINK-->" not in html:
+        die("docs/webapp/canon-site/index.html is missing <!--SOURCE_LINK-->")
+    upstream = '<a href="https://github.com/hugelton/Felucca" target="_blank" rel="noopener">github.com/hugelton/Felucca</a>'
+    source_link = (f'<a href="{REPO}/tree/{commit}" target="_blank" rel="noopener">'
+                   f'github.com/dpshde/sloop-fm1</a> ({ref[:12]}), based on {upstream}')
+    html = html.replace("<!--SOURCE_LINK-->", source_link, 1)
+    html = html.replace("<!--INSTALLER_SCRIPT-->", script, 1)
     return html
 
 
@@ -135,24 +140,7 @@ def stage(allow_dirty):
 
     commit, dirty = source_commit(allow_dirty)
     ref = commit + ("-dirty" if dirty else "")
-    html = canon_brand(html)
-    # the PWA block points at the full site's manifest (../); this site is the installer alone
-    html, n = re.subn(r"<!--PWA-->.*?<!--/PWA-->", '<link rel="icon" href="./icon-192.png">', html, flags=re.S)
-    if n != 1:
-        die("PWA block not found in the installer page")
-    # the editor and the offline service worker belong to the full site too (../editor/, ../sw.js)
-    for old in ('  <a class="ed" href="../editor/" data-t="editor"></a>\n',
-                '  <p class="small"><a href="../editor/sloop-editor.html" download="sloop-editor-2.8.5.html" '
-                'data-t="edOffline"></a></p>\n',
-                '  navigator.serviceWorker.register("../sw.js").catch(() => {});\n'):
-        if old not in html:
-            die(f"installer page changed, update build_site.py: {old.strip()[:60]!r}")
-        html = html.replace(old, "  {}\n" if "serviceWorker" in old else "")
-    old = '<a href="https://github.com/hugelton/Felucca" target="_blank" rel="noopener">github.com/hugelton/Felucca</a>'
-    if old not in html:
-        die("GPL source link not found in the installer page")
-    html = html.replace(old, f'<a href="{REPO}/tree/{commit}" target="_blank" rel="noopener">'
-                             f'github.com/dpshde/sloop-fm1</a> ({ref[:12]}), based on {old}')
+    html = render_landing_page(html, commit, ref)
     for attr in re.findall(r'(?:src|href)="([^"#]*)"', html):
         if attr.startswith("../") or (attr.startswith("//")):
             die(f"page references {attr!r} outside the site")
