@@ -1,5 +1,17 @@
 [
   {
+    "date": "2026-12-11",
+    "commit": "02c78ba",
+    "title": "Standalone Browser Music Studio, 996B Model Parity, Play Pads & Virtual FM-1",
+    "summary": "Upgraded Canon SLOOP Studio (/live.html) into a full standalone 4-track browser groovebox and harmony instrument for anyone — no hardware required — while keeping every FM-1 sync, engraving, and export capability intact.",
+    "highlights": [
+      "Ported the exact 996-byte Canon ChordMixer model (canon-model.js, 256/256 bit-exact deck parity) to power browser Safe/Color/Bold suggestions plus live CANON and CANON TOP melody harmonization.",
+      "Added a 4-track Web Audio studio engine (studio-audio.js) with sample-accurate lookahead clock, Swing, REC count-in, all 13 SLOOP synth engine timbres, LFO, tempo-synced Stereo Ping-Pong Delay, Convolver Reverb, Bass/Arp spine followers, and 6 synthesized Drum Kits.",
+      "Added collapsible Play Keys / Chord Pads (PADS A-K, CANON, and CANON TOP modes) wired directly into REC capture for touch, mouse, QWERTY, and any USB/Bluetooth MIDI keyboard.",
+      "Added 10 curated Vibe Starters, 1-click compressed Share Links (#song=...), 1-click offline 16-bit stereo .WAV export, conditional FM-1 PUSH/PULL chrome, and staged the /try/ Virtual FM-1 emulator on the main site."
+    ]
+  },
+  {
     "date": "2026-12-08",
     "commit": "1b18baf",
     "title": "FM-1 Canon Companion Webapp & Live Bidirectional Chords Sync",
