@@ -264,7 +264,11 @@ drained:
 		return nil, nil
 	}
 	wantCmd := body[3]
-	deadline := time.After(600 * time.Millisecond)
+	timeout := 600 * time.Millisecond
+	if wantCmd == edSmpBegin || wantCmd == edSmpWrite || wantCmd == edSmpEnd || wantCmd == edSmpErase {
+		timeout = 4 * time.Second // flash erase/program on FM-1 NOR
+	}
+	deadline := time.After(timeout)
 	for {
 		select {
 		case rep := <-p.ch:

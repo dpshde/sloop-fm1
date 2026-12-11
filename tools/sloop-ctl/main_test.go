@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -259,5 +260,103 @@ func TestMultiSectionArrangementRender(t *testing.T) {
 	}
 	if res.Peak < 2000 || res.Clipped != 0 {
 		t.Fatalf("bad audio metrics: peak=%d clipped=%d", res.Peak, res.Clipped)
+	}
+}
+
+func TestBakeUserSlotAndPlayThroughSampleEngine(t *testing.T) {
+	// Synthesize two simple sine zones (C3=48, C4=60) and upload via SMP_BEGIN/WRITE/END.
+	makeSine := func(hz float64, n int) []int16 {
+		out := make([]int16, n)
+		for i := 0; i < n; i++ {
+			env := math.Exp(-float64(i) / (0.35 * float64(slotRate)))
+			out[i] = int16(26000.0 * env * math.Sin(2.0*math.Pi*hz*float64(i)/float64(slotRate)))
+		}
+		return out
+	}
+	zones := []bakedZone{
+		{Root: 48, Samples: makeSine(130.81, slotRate)},
+		{Root: 60, Samples: makeSine(261.63, slotRate)},
+	}
+	hdr, data, err := buildUserSlot("TESTTONE", zones)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hdr) != slotHdrLen || len(data) == 0 {
+		t.Fatalf("unexpected hdr=%d data=%d", len(hdr), len(data))
+	}
+
+	repo, err := findRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := StartHost(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	meta, err := h.Meta()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := uploadUserSlot(h, 0, hdr, data); err != nil {
+		t.Fatalf("uploadUserSlot failed: %v", err)
+	}
+	smpEng, err := resolveEngine(meta, "SAMPLE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usr1 := meta.Engines[smpEng].Edit[0].Max - 3
+	song := &Song{
+		BPM: 120,
+		Tracks: map[string]*TrackSpec{
+			"1": {
+				Engine: "SAMPLE",
+				Preset: 0,
+				Params: map[string]any{"E0": usr1, "VCE": "POLY"},
+				Steps: []StepSpec{
+					{Step: 0, Notes: []any{"C4", "E4", "G4"}, Vel: 110},
+					{Step: 8, Notes: []any{"A3", "C4", "E4"}, Vel: 110},
+				},
+			},
+		},
+	}
+	if _, err := applySongToHost(h, meta, song); err != nil {
+		t.Fatal(err)
+	}
+	wav := filepath.Join(t.TempDir(), "usr1.wav")
+	res, err := h.Render(wav, 2, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Peak < 2000 || res.Clipped != 0 || len(res.ActiveTracks) != 1 || res.ActiveTracks[0] != 1 {
+		t.Fatalf("expected clean playback on Track 1 from baked USR1 slot, got %+v", res)
+	}
+}
+
+func TestBakeCanonPatchIfPresent(t *testing.T) {
+	canonBin, err := findCanonBinary()
+	if err != nil {
+		t.Skip("canon CLI not present")
+	}
+	zones, err := bakePatchZones(canonBin, "felt-piano", []int{48, 55, 60, 67}, 1.0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, data, err := buildUserSlot("FELT", zones)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := findRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := StartHost(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := uploadUserSlot(h, 0, hdr, data); err != nil {
+		t.Fatalf("felt-piano upload to firmware NOR failed: %v", err)
 	}
 }

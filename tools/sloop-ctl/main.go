@@ -17,6 +17,7 @@ Usage:
   sloop-ctl suggest [--json] <chord...>
   sloop-ctl render  <song.json> [-o out.wav] [--mid out.mid] [--bars N] [--tail-ms N] [--json]
   sloop-ctl push    <song.json> [--port NAME] [--section A..D] [--play] [--dry-run]
+  sloop-ctl bake    <canon-patch> [--slot 1..4] [--name NAME] [--notes C3,G3,C4,G4] [--preview out.wav] [--push]
   sloop-ctl devices
 
 Examples:
@@ -25,6 +26,7 @@ Examples:
   sloop-ctl suggest C G Am F
   sloop-ctl render sketch.json -o sketch.wav --mid sketch.mid
   sloop-ctl push sketch.json --play
+  sloop-ctl bake felt-piano --slot 1 --name FELT --preview felt-fm1.wav --push
 `
 
 func main() {
@@ -44,6 +46,8 @@ func main() {
 		err = cmdRender(args)
 	case "push":
 		err = cmdPush(args)
+	case "bake":
+		err = cmdBake(args)
 	case "devices":
 		err = cmdDevices(args)
 	default:
