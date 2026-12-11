@@ -694,44 +694,46 @@
             }
           }
 
-          // Track 2: Bass follows chord root/bass note
-          if (info && info.notes.length && !tracks[1].mute) {
-            const bVel = grooveId === "custom" ? (tracks[1].steps[st] ? 0.9 : 0) : (grv.bass[st] * (tracks[1].steps[st] ? 1 : 0));
-            if (bVel > 0.01) {
-              let bassMidi = info.notes[0];
-              while (bassMidi > 48) bassMidi -= 12;
-              while (bassMidi < 34) bassMidi += 12;
-              scheduleNotesOnGraph(graph, [bassMidi], tracks[1], {
-                time: t0,
-                durationSec: stepSec * 1.85,
-                voiceMode: "synth",
-                velocity: bVel * 0.85,
-                allowStrum: false,
-              });
-            }
+          // Track 2: Bass follows chord root/bass note (uses tracks[1].steps directly)
+          if (info && info.notes.length && !tracks[1].mute && tracks[1].steps[st]) {
+            const bVel = grv.bass[st] > 0 ? grv.bass[st] : 0.85;
+            let bassMidi = info.notes[0];
+            while (bassMidi > 48) bassMidi -= 12;
+            while (bassMidi < 34) bassMidi += 12;
+            scheduleNotesOnGraph(graph, [bassMidi], tracks[1], {
+              time: t0,
+              durationSec: stepSec * 1.85,
+              voiceMode: "synth",
+              velocity: bVel * 0.85,
+              allowStrum: false,
+            });
           }
 
-          // Track 3: Arp / Lead follows chord tones
-          if (info && info.notes.length && !tracks[2].mute) {
-            const aVel = grooveId === "custom" ? (tracks[2].steps[st] ? 0.75 : 0) : (grv.arp[st] * (tracks[2].steps[st] ? 1 : 0));
-            if (aVel > 0.01) {
-              const idx = (st + b) % info.notes.length;
-              let leadMidi = info.notes[idx] + 12;
-              if (leadMidi > 84) leadMidi -= 12;
-              scheduleNotesOnGraph(graph, [leadMidi], tracks[2], {
-                time: t0,
-                durationSec: stepSec * 1.45,
-                voiceMode: "synth",
-                velocity: aVel * 0.58,
-                allowStrum: false,
-              });
-            }
+          // Track 3: Arp / Lead follows chord tones (uses tracks[2].steps directly)
+          if (info && info.notes.length && !tracks[2].mute && tracks[2].steps[st]) {
+            const aVel = grv.arp[st] > 0 ? grv.arp[st] : 0.65;
+            const idx = (st + b) % info.notes.length;
+            let leadMidi = info.notes[idx] + 12;
+            if (leadMidi > 84) leadMidi -= 12;
+            scheduleNotesOnGraph(graph, [leadMidi], tracks[2], {
+              time: t0,
+              durationSec: stepSec * 1.45,
+              voiceMode: "synth",
+              velocity: aVel * 0.58,
+              allowStrum: false,
+            });
           }
 
-          // Track 4: Drums
+          // Track 4: Drums (uses editable tracks[3].lanes when present, else groove preset)
           if (!tracks[3].mute) {
-            const allow = tracks[3].steps[st];
-            if (grooveId !== "off" && allow) {
+            const lanes = tracks[3].lanes;
+            if (lanes) {
+              if (lanes.k?.[st]) scheduleDrumHit(graph, "k", lanes.k[st], tracks[3], t0, grv.kit);
+              if (lanes.s?.[st]) scheduleDrumHit(graph, "s", lanes.s[st], tracks[3], t0, grv.kit);
+              if (lanes.h?.[st]) scheduleDrumHit(graph, "h", lanes.h[st], tracks[3], t0, grv.kit);
+              if (lanes.o?.[st]) scheduleDrumHit(graph, "o", lanes.o[st], tracks[3], t0, grv.kit);
+              if (lanes.p?.[st]) scheduleDrumHit(graph, "p", lanes.p[st], tracks[3], t0, grv.kit);
+            } else if (grooveId !== "off" && tracks[3].steps[st]) {
               if (grv.k[st]) scheduleDrumHit(graph, "k", grv.k[st], tracks[3], t0, grv.kit);
               if (grv.s[st]) scheduleDrumHit(graph, "s", grv.s[st], tracks[3], t0, grv.kit);
               if (grv.h[st]) scheduleDrumHit(graph, "h", grv.h[st], tracks[3], t0, grv.kit);

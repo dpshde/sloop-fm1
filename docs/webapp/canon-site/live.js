@@ -966,6 +966,24 @@
   }
 
   /* ---- Application State ---- */
+  const DRUM_LANES = [
+    { id: "k", name: "KICK",   short: "K", gm: 36, xmlStep: "F", xmlOct: 4 },
+    { id: "s", name: "SNARE",  short: "S", gm: 38, xmlStep: "C", xmlOct: 5 },
+    { id: "h", name: "CL HAT", short: "H", gm: 42, xmlStep: "G", xmlOct: 5 },
+    { id: "o", name: "OP HAT", short: "O", gm: 46, xmlStep: "A", xmlOct: 5 },
+    { id: "p", name: "PERC",   short: "P", gm: 39, xmlStep: "E", xmlOct: 5 },
+  ];
+
+  function makeEmptyDrumLanes() {
+    return {
+      k: Array(16).fill(0),
+      s: Array(16).fill(0),
+      h: Array(16).fill(0),
+      o: Array(16).fill(0),
+      p: Array(16).fill(0),
+    };
+  }
+
   function makeTrackState(i) {
     return {
       engine: i === 0 ? 6 : i === 1 ? 12 : i === 2 ? 2 : 0, // T1: LOFI/Felt, T2: TRIO bass, T3: FM6 arp, T4: Drums
@@ -980,8 +998,29 @@
       voice: 0, quant: 1, glide: 0, swing: 0,
       chordMode: i === 0 ? 6 : 0, // Track 1 defaults to CANON
       strum: 18, vlead: 1,
-      steps: Array.from({ length: 16 }, () => 1),
+      steps: Array.from({ length: 16 }, () => 0),
+      ...(i === 3 ? { lanes: makeEmptyDrumLanes() } : {}),
     };
+  }
+
+  function syncDrumStepsUnion(t3) {
+    if (!t3 || !t3.lanes) return;
+    for (let st = 0; st < 16; st++) {
+      t3.steps[st] = (t3.lanes.k[st] || t3.lanes.s[st] || t3.lanes.h[st] || t3.lanes.o[st] || t3.lanes.p[st]) ? 1 : 0;
+    }
+  }
+
+  function applyGrooveToTracks(grooveId) {
+    const grv = (typeof StudioAudio !== "undefined" && StudioAudio.GROOVES[grooveId]) || null;
+    if (!grv) return;
+    if (state.tracks[1]) state.tracks[1].steps = grv.bass.map((v) => (v > 0 ? 1 : 0));
+    if (state.tracks[2]) state.tracks[2].steps = grv.arp.map((v) => (v > 0 ? 1 : 0));
+    if (state.tracks[3]) {
+      state.tracks[3].lanes = {
+        k: [...grv.k], s: [...grv.s], h: [...grv.h], o: [...grv.o], p: [...grv.p],
+      };
+      syncDrumStepsUnion(state.tracks[3]);
+    }
   }
 
   const state = {
@@ -1013,6 +1052,7 @@
     playing: false,
     playBar: -1,
     playBeat: 0,
+    playStep16: -1,
     recArmed: false,
     tracks: [0, 1, 2, 3].map(makeTrackState),
     bars: Array.from({ length: 16 }, () => ({ root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, oct: 0, pat: 0 })),
@@ -1062,7 +1102,10 @@
       if (bpmEl) bpmEl.value = String(state.bpm);
       try { if (typeof synth !== "undefined") synth.setTempo(state.bpm); } catch {}
     }
-    if (typeof p.groove === "string") state.groove = p.groove;
+    if (typeof p.groove === "string") {
+      state.groove = p.groove;
+      applyGrooveToTracks(p.groove);
+    }
     if (typeof p.swing === "number") state.swing = p.swing;
     state.bars = Array.from({ length: 16 }, (_, i) => {
       const src = p.bars[i];
@@ -1761,9 +1804,9 @@
           parts.push(`<rect x="${x.toFixed(2)}" y="${yTop.toFixed(2)}" width="${w.toFixed(2)}" height="0.3" fill="${multiInk}" pointer-events="none"></rect>`);
         }
 
-        // Roman numeral harmonic analysis aligned cleanly with the chord symbol, below bass stems
+        // Roman numeral harmonic analysis aligned cleanly with the chord symbol (Track 1 only)
         const eff = effectiveBar(bi);
-        if (eff && state.bars[bi].root < 12) {
+        if (state.track === 0 && eff && state.bars[bi].root < 12) {
           const rn = formatRoman(eff, state.keyRoot);
           const fam = CT_QUAL[eff.quality]?.fam || "perfect";
           if (rn) {
@@ -1784,16 +1827,44 @@
     });
   }
 
+  const TRACK_TITLES = ["Track 1 · Chords", "Track 2 · Bass", "Track 3 · Arp / Lead", "Track 4 · Drums"];
+
+  function computeTrackStepNote(trkIdx, barIdx, step16) {
+    const eff = effectiveBar(barIdx);
+    if (!eff) return null;
+    const { notes } = voiceSpineBar(barIdx);
+    if (!notes.length) return null;
+    if (trkIdx === 1) {
+      let bassMidi = notes[0];
+      while (bassMidi > 48) bassMidi -= 12;
+      while (bassMidi < 34) bassMidi += 12;
+      return bassMidi;
+    }
+    if (trkIdx === 2) {
+      let leadMidi = notes[(step16 + barIdx) % notes.length] + 12;
+      if (leadMidi > 84) leadMidi -= 12;
+      return leadMidi;
+    }
+    return null;
+  }
+
   function renderScore() {
     const pagesEl = $("score-pages");
     if (!pagesEl) return;
-    if ($("score-sheet-title")) $("score-sheet-title").textContent = `FM-1 Canon Spine — ${pcName(state.keyRoot)} ${SCALES[state.scale].name}`;
-    if ($("score-sheet-meta")) $("score-sheet-meta").textContent = `${loopLen()} BARS · 4/4 · ♩ = ${state.bpm} · ${state.tracks[0].vlead ? "VOICE-LED" : "ROOT VOICING"}`;
+    const trkIdx = state.playmode ? 0 : state.track;
+    const trkLabel = TRACK_TITLES[trkIdx] || TRACK_TITLES[0];
+    if ($("score-sheet-title")) $("score-sheet-title").textContent = `${trkLabel} — ${pcName(state.keyRoot)} ${SCALES[state.scale].name}`;
+    if ($("score-sheet-meta")) {
+      const extra = trkIdx === 0
+        ? (state.tracks[0].vlead ? "VOICE-LED" : "ROOT VOICING")
+        : (StudioAudio?.GROOVES?.[state.groove]?.name || "CUSTOM");
+      $("score-sheet-meta").textContent = `${loopLen()} BARS · 4/4 · ♩ = ${state.bpm} · ${extra}`;
+    }
 
-    const xml = buildMusicXml();
+    const xml = buildMusicXml(trkIdx);
     const scrollEl = $("score-scroll");
     const targetW = Math.max(640, Math.min(1020, Math.round((scrollEl?.clientWidth || 920) - 84)));
-    const cacheKey = `${targetW}|${state.scorePerSys}|${xml}`;
+    const cacheKey = `${trkIdx}|${targetW}|${state.scorePerSys}|${xml}`;
 
     if (cacheKey === lastEngraveKey && lastEngravedSvgs.length && pagesEl.querySelector("svg")) {
       updateScoreOverlay();
@@ -1850,14 +1921,48 @@
     state.bars[barIdx] = { ...state.bars[barIdx], ...det, oct, customNotes: clean };
   }
 
+  function renderDrumGrid() {
+    const grid = $("drum-grid");
+    if (!grid) return;
+    const t3 = state.tracks[3];
+    if (!t3.lanes) applyGrooveToTracks(state.groove);
+    const lanes = t3.lanes;
+    const grvName = StudioAudio?.GROOVES?.[state.groove]?.name || "CUSTOM";
+    if ($("drum-title")) {
+      $("drum-title").innerHTML = `<strong>TRACK 4 · DRUMS (${grvName})</strong> — Click any cell to toggle hit · Click lane label to audition`;
+    }
+    let html = `<div class="drum-corner">LANE</div>`;
+    for (let st = 0; st < 16; st++) {
+      const beatStart = (st % 4 === 0) ? " beat-start" : "";
+      const ply = state.playing && state.playStep16 === st ? " playing" : "";
+      const lbl = (st % 4 === 0) ? `${(st >> 2) + 1}` : "·";
+      html += `<div class="drum-col-hdr${beatStart}${ply}" title="Step ${st + 1}">${lbl}</div>`;
+    }
+    for (const lane of DRUM_LANES) {
+      html += `<button class="drum-lane-lbl" type="button" data-drum-aud="${lane.id}">${lane.name}<span>${lane.short}</span></button>`;
+      for (let st = 0; st < 16; st++) {
+        const on = lanes[lane.id]?.[st] > 0 ? " on" : "";
+        const beatStart = (st % 4 === 0) ? " beat-start" : "";
+        const ply = state.playing && state.playStep16 === st ? " playing" : "";
+        html += `<button class="drum-cell${on}${beatStart}${ply}" type="button" data-lane="${lane.id}" data-drum-step="${st}" aria-label="${lane.name} step ${st + 1}"></button>`;
+      }
+    }
+    grid.innerHTML = html;
+  }
+
   function renderPianoRoll() {
+    const trkIdx = state.playmode ? 0 : state.track;
+    if (trkIdx === 3) {
+      renderDrumGrid();
+      return;
+    }
     const keysEl = $("roll-keys");
     const rulerEl = $("roll-ruler");
     const canvasEl = $("roll-canvas");
     if (!keysEl || !rulerEl || !canvasEl) return;
 
-    const hiMidi = ROLL_HI;
-    const loMidi = ROLL_LO;
+    const hiMidi = trkIdx === 1 ? 60 : ROLL_HI;
+    const loMidi = trkIdx === 1 ? 24 : (trkIdx === 2 ? 48 : ROLL_LO);
     const rowH = ROLL_ROW_H;
     const len = loopLen();
     const beatW = ROLL_BEAT_W;
@@ -1898,25 +2003,45 @@
       }
     }
 
-    const events = buildTimeline();
     let notesHtml = "";
-    for (const ev of events) {
-      if (ev.isRest || !ev.notes.length) continue;
-      const x = (ev.bar * 4 + ev.beat) * beatW + 1;
-      const w = Math.max(14, ev.durBeats * beatW - 2);
-      for (const m of ev.notes) {
-        if (m < loMidi || m > hiMidi) continue;
-        const y = (hiMidi - m) * rowH;
-        const isRoot = mod12(m) === ev.root ? " is-root" : "";
-        const isSel = !state.playmode && state.selectedRollNotes.has(`${ev.bar}:${m}`) ? " note-sel" : "";
-        const sp = spellMidi(m);
-        notesHtml += `<div class="roll-note f-${ev.fam}${isRoot}${isSel}" data-roll-bar="${ev.bar}" data-roll-midi="${m}" style="left:${x}px;top:${y}px;width:${w}px" title="Drag ↑↓ to move note · Shift/Cmd-click to multi-select · Dbl/Right-click to delete (${sp.name})">${w >= 26 ? sp.name : ""}</div>`;
+    if (trkIdx === 0) {
+      const events = buildTimeline();
+      for (const ev of events) {
+        if (ev.isRest || !ev.notes.length) continue;
+        const x = (ev.bar * 4 + ev.beat) * beatW + 1;
+        const w = Math.max(14, ev.durBeats * beatW - 2);
+        for (const m of ev.notes) {
+          if (m < loMidi || m > hiMidi) continue;
+          const y = (hiMidi - m) * rowH;
+          const isRoot = mod12(m) === ev.root ? " is-root" : "";
+          const isSel = !state.playmode && state.selectedRollNotes.has(`${ev.bar}:${m}`) ? " note-sel" : "";
+          const sp = spellMidi(m);
+          notesHtml += `<div class="roll-note f-${ev.fam}${isRoot}${isSel}" data-roll-bar="${ev.bar}" data-roll-midi="${m}" style="left:${x}px;top:${y}px;width:${w}px" title="Drag ↑↓ to move note · Shift/Cmd-click to multi-select · Dbl/Right-click to delete (${sp.name})">${w >= 26 ? sp.name : ""}</div>`;
+        }
+      }
+    } else {
+      // Track 2 (Bass) or Track 3 (Arp): render exact 16th-note events driven by tracks[trkIdx].steps
+      const steps = state.tracks[trkIdx].steps;
+      const stepW = beatW / 4;
+      const fam = trkIdx === 1 ? "major" : "minor";
+      for (let b = 0; b < len; b++) {
+        for (let st = 0; st < 16; st++) {
+          if (!steps[st]) continue;
+          const m = computeTrackStepNote(trkIdx, b, st);
+          if (m == null || m < loMidi || m > hiMidi) continue;
+          const x = b * barW + st * stepW + 1;
+          const w = Math.max(10, stepW * 1.65 - 2);
+          const y = (hiMidi - m) * rowH;
+          const sp = spellMidi(m);
+          notesHtml += `<div class="roll-note f-${fam} is-root" data-roll-trk-step="${st}" data-roll-bar="${b}" style="left:${x}px;top:${y}px;width:${w}px" title="${TRACK_TITLES[trkIdx]} Step ${st + 1}: ${sp.name} (Click to toggle step)"></div>`;
+        }
       }
     }
 
     let playheadHtml = "";
     if (state.playing && state.playBar >= 0) {
-      const px = (state.playBar * 4 + state.playBeat) * beatW;
+      const subBeat = trkIdx === 0 ? state.playBeat : ((state.playStep16 >= 0 ? state.playStep16 : 0) / 4);
+      const px = (state.playBar * 4 + subBeat) * beatW;
       playheadHtml = `<div class="roll-playhead" style="left:${px}px"></div>`;
     }
 
@@ -1944,31 +2069,50 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function buildMidiTrackChunk(rawEvents) {
+    rawEvents.sort((a, b) => a.tick - b.tick);
+    const bytes = [];
+    let lastTick = 0;
+    for (const item of rawEvents) {
+      const dt = Math.max(0, item.tick - lastTick);
+      lastTick = item.tick;
+      bytes.push(...vlq(dt), ...item.bytes);
+    }
+    bytes.push(0x00, 0xFF, 0x2F, 0x00);
+    return [
+      0x4D, 0x54, 0x72, 0x6B,
+      (bytes.length >>> 24) & 0xFF, (bytes.length >>> 16) & 0xFF,
+      (bytes.length >>> 8) & 0xFF, bytes.length & 0xFF,
+      ...bytes,
+    ];
+  }
+
   function exportMidiFile() {
     const events = buildTimeline();
+    const len = loopLen();
+    const scaleBeat = state.rate === 0 ? 0.5 : state.rate === 2 ? 2 : 1;
+    const stepTicks = Math.round((scaleBeat * PPQN) / 4);
     const strumMs = state.tracks[0].strum || 0;
     const strumTicks = Math.round((Math.abs(strumMs) / 1000) * (state.bpm / 60) * PPQN);
-    const raw = [];
     const usPerBeat = Math.round(60000000 / state.bpm);
-    raw.push({ tick: 0, bytes: [0xFF, 0x51, 0x03, (usPerBeat >> 16) & 0xFF, (usPerBeat >> 8) & 0xFF, usPerBeat & 0xFF] });
-    raw.push({ tick: 0, bytes: [0xFF, 0x58, 0x04, 4, 2, 24, 8] }); // 4/4
-    raw.push({ tick: 0, bytes: [0xFF, 0x59, 0x02, keyFifths() & 0xFF, isMinorKey(state.scale) ? 1 : 0] });
 
-    const trkName = new TextEncoder().encode(`FM-1 Canon (${PC_FLAT[state.keyRoot]} ${SCALES[state.scale].name})`);
-    raw.push({ tick: 0, bytes: [0xFF, 0x03, ...vlq(trkName.length), ...trkName] });
-
+    // Track 1 (Ch 1): Chords + Tempo/Key/Markers
+    const t1 = [
+      { tick: 0, bytes: [0xFF, 0x51, 0x03, (usPerBeat >> 16) & 0xFF, (usPerBeat >> 8) & 0xFF, usPerBeat & 0xFF] },
+      { tick: 0, bytes: [0xFF, 0x58, 0x04, 4, 2, 24, 8] },
+      { tick: 0, bytes: [0xFF, 0x59, 0x02, keyFifths() & 0xFF, isMinorKey(state.scale) ? 1 : 0] },
+      { tick: 0, bytes: [0xFF, 0x03, ...vlq(13), ...new TextEncoder().encode("Canon Chords ")] },
+    ];
     for (const ev of events) {
       if (ev.label && ev.label !== "—" && ev.label !== "==") {
         const mk = new TextEncoder().encode(ev.label);
-        raw.push({ tick: ev.startTick, bytes: [0xFF, 0x06, ...vlq(mk.length), ...mk] });
+        t1.push({ tick: ev.startTick, bytes: [0xFF, 0x06, ...vlq(mk.length), ...mk] });
       }
-      if (ev.isRest || !ev.notes.length) continue;
-      if (ev.tieStop) continue; // already sounding from previous tied bar
-      // Extend duration if chained into HOLD bar(s)
+      if (ev.isRest || !ev.notes.length || ev.tieStop) continue;
       let totalDur = ev.durTick;
       if (ev.tieStart) {
         let nb = ev.bar + 1;
-        while (nb < loopLen() && state.bars[nb].root === CT_HOLD) {
+        while (nb < len && state.bars[nb].root === CT_HOLD) {
           const nextEv = events.find((x) => x.bar === nb && x.beat === 0);
           if (nextEv) totalDur += nextEv.durTick;
           nb++;
@@ -1978,28 +2122,76 @@
       ordered.forEach((n, idx) => {
         const tOn = ev.startTick + idx * strumTicks;
         const tOff = Math.max(tOn + 24, ev.startTick + totalDur - 12);
-        raw.push({ tick: tOn,  bytes: [0x90, n & 0x7F, 96] });
-        raw.push({ tick: tOff, bytes: [0x80, n & 0x7F, 0] });
+        t1.push({ tick: tOn,  bytes: [0x90, n & 0x7F, 96] });
+        t1.push({ tick: tOff, bytes: [0x80, n & 0x7F, 0] });
       });
     }
+    const chunks = [buildMidiTrackChunk(t1)];
 
-    raw.sort((a, b) => a.tick - b.tick);
-    const trackBytes = [];
-    let lastTick = 0;
-    for (const item of raw) {
-      const dt = Math.max(0, item.tick - lastTick);
-      lastTick = item.tick;
-      trackBytes.push(...vlq(dt), ...item.bytes);
+    // Track 2 (Ch 2): Bass
+    if (!state.tracks[1].mute && state.tracks[1].steps.some(Boolean)) {
+      const nm = new TextEncoder().encode("SLOOP Bass");
+      const t2 = [{ tick: 0, bytes: [0xFF, 0x03, ...vlq(nm.length), ...nm] }];
+      for (let b = 0; b < len; b++) {
+        for (let st = 0; st < 16; st++) {
+          if (!state.tracks[1].steps[st]) continue;
+          const m = computeTrackStepNote(1, b, st);
+          if (m == null) continue;
+          const tOn = (b * 16 + st) * stepTicks;
+          t2.push({ tick: tOn, bytes: [0x91, m & 0x7F, 92] });
+          t2.push({ tick: tOn + Math.round(stepTicks * 1.6), bytes: [0x81, m & 0x7F, 0] });
+        }
+      }
+      chunks.push(buildMidiTrackChunk(t2));
     }
-    trackBytes.push(0x00, 0xFF, 0x2F, 0x00); // End of track
 
+    // Track 3 (Ch 3): Arp / Lead
+    if (!state.tracks[2].mute && state.tracks[2].steps.some(Boolean)) {
+      const nm = new TextEncoder().encode("SLOOP Arp");
+      const t3 = [{ tick: 0, bytes: [0xFF, 0x03, ...vlq(nm.length), ...nm] }];
+      for (let b = 0; b < len; b++) {
+        for (let st = 0; st < 16; st++) {
+          if (!state.tracks[2].steps[st]) continue;
+          const m = computeTrackStepNote(2, b, st);
+          if (m == null) continue;
+          const tOn = (b * 16 + st) * stepTicks;
+          t3.push({ tick: tOn, bytes: [0x92, m & 0x7F, 80] });
+          t3.push({ tick: tOn + Math.round(stepTicks * 1.3), bytes: [0x82, m & 0x7F, 0] });
+        }
+      }
+      chunks.push(buildMidiTrackChunk(t3));
+    }
+
+    // Track 4 (Ch 10 / 0x99): GM Drums
+    const lanes = state.tracks[3].lanes;
+    if (!state.tracks[3].mute && lanes && state.tracks[3].steps.some(Boolean)) {
+      const nm = new TextEncoder().encode("SLOOP Drums");
+      const t4 = [{ tick: 0, bytes: [0xFF, 0x03, ...vlq(nm.length), ...nm] }];
+      for (let b = 0; b < len; b++) {
+        for (let st = 0; st < 16; st++) {
+          const tOn = (b * 16 + st) * stepTicks;
+          for (const lane of DRUM_LANES) {
+            const v = lanes[lane.id]?.[st] || 0;
+            if (v > 0) {
+              const vel = Math.max(24, Math.min(127, Math.round(v * 115)));
+              t4.push({ tick: tOn, bytes: [0x99, lane.gm, vel] });
+              t4.push({ tick: tOn + Math.max(12, Math.round(stepTicks * 0.5)), bytes: [0x89, lane.gm, 0] });
+            }
+          }
+        }
+      }
+      chunks.push(buildMidiTrackChunk(t4));
+    }
+
+    const fmt = chunks.length > 1 ? 1 : 0;
     const header = [
-      0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, (PPQN >> 8) & 0xFF, PPQN & 0xFF,
-      0x4D, 0x54, 0x72, 0x6B,
-      (trackBytes.length >>> 24) & 0xFF, (trackBytes.length >>> 16) & 0xFF,
-      (trackBytes.length >>> 8) & 0xFF, trackBytes.length & 0xFF,
+      0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, fmt, 0, chunks.length, (PPQN >> 8) & 0xFF, PPQN & 0xFF,
     ];
-    downloadFile(`fm1-canon-${PC_FLAT[state.keyRoot].replace("♭", "b")}-${SCALES[state.scale].name.toLowerCase()}.mid`, new Uint8Array([...header, ...trackBytes]), "audio/midi");
+    const allBytes = new Uint8Array(header.length + chunks.reduce((s, c) => s + c.length, 0));
+    allBytes.set(header, 0);
+    let off = header.length;
+    for (const c of chunks) { allBytes.set(c, off); off += c.length; }
+    downloadFile(`canon-sloop-${PC_FLAT[state.keyRoot].replace("♭", "b")}-${SCALES[state.scale].name.toLowerCase()}.mid`, allBytes, "audio/midi");
   }
 
   /* ---- MusicXML 3.1 Lossless Generator (feeds Canon's Rust engraver & .musicxml export) ---- */
@@ -2010,11 +2202,116 @@
     "major-seventh", "dominant",
   ];
 
-  function buildMusicXml() {
+  function buildMusicXml(trackIdx = 0) {
     const len = loopLen();
-    const events = buildTimeline();
     const fifths = keyFifths();
     const mode = isMinorKey(state.scale) ? "minor" : "major";
+
+    // Track 2 (Bass), Track 3 (Arp), Track 4 (Drums): 16th-note single-staff engraving
+    if (trackIdx > 0) {
+      const clefSign = trackIdx === 1 ? "F" : "G";
+      const clefLine = trackIdx === 1 ? "4" : "2";
+      const partName = TRACK_TITLES[trackIdx] || "Track";
+      const t = state.tracks[trackIdx];
+      const measures = [];
+      const durType = (d) => {
+        if (d === 16) return `<type>whole</type>`;
+        if (d === 12) return `<type>half</type><dot/>`;
+        if (d === 8)  return `<type>half</type>`;
+        if (d === 6)  return `<type>quarter</type><dot/>`;
+        if (d === 4)  return `<type>quarter</type>`;
+        if (d === 3)  return `<type>eighth</type><dot/>`;
+        if (d === 2)  return `<type>eighth</type>`;
+        return `<type>16th</type>`;
+      };
+      const emitChunks = (isRest, pitches, startSt, totalDur) => {
+        let out = "";
+        let rem = totalDur;
+        let cur = startSt;
+        while (rem > 0) {
+          // Keep chunks cleanly split on beat boundaries when needed
+          const beatRem = 4 - (cur % 4);
+          let take = rem;
+          if (!isRest && cur % 4 === 0 && rem >= 8) take = rem >= 16 ? 16 : rem >= 12 ? 12 : 8;
+          else if (cur % 4 === 0 && rem >= 4) take = Math.min(rem, rem >= 8 && isRest ? 8 : 4);
+          else take = Math.min(rem, beatRem);
+          if (![1, 2, 3, 4, 6, 8, 12, 16].includes(take)) {
+            take = take > 8 ? 8 : take > 4 ? 4 : take > 2 ? 2 : 1;
+          }
+          if (isRest) {
+            out += `      <note><rest/><duration>${take}</duration><voice>1</voice>${durType(take)}</note>\n`;
+          } else {
+            pitches.forEach((p, idx) => {
+              const chordTag = idx > 0 ? "<chord/>" : "";
+              const alt = p.alter ? `<alter>${p.alter}</alter>` : "";
+              out += `      <note>${chordTag}<pitch><step>${p.step}</step>${alt}<octave>${p.oct}</octave></pitch><duration>${take}</duration><voice>1</voice>${durType(take)}</note>\n`;
+            });
+          }
+          cur += take;
+          rem -= take;
+        }
+        return out;
+      };
+
+      for (let b = 0; b < len; b++) {
+        const eff = effectiveBar(b);
+        let m = `    <measure number="${b + 1}">\n`;
+        if (b === 0) {
+          m += `      <attributes><divisions>4</divisions><key><fifths>${trackIdx === 3 ? 0 : fifths}</fifths><mode>${mode}</mode></key>` +
+               `<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>${clefSign}</sign><line>${clefLine}</line></clef></attributes>\n`;
+          m += `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${state.bpm}</per-minute></metronome></direction-type><sound tempo="${state.bpm}"/></direction>\n`;
+        }
+        if (eff && state.bars[b].root < 12) {
+          const spR = spellMidi(60 + eff.root);
+          const altXml = spR.alter ? `<root-alter>${spR.alter}</root-alter>` : "";
+          const kindStr = XML_KIND[eff.quality] || "major";
+          const q = CT_QUAL[eff.quality] || CT_QUAL[0];
+          const e = CT_EXT[eff.ext] || CT_EXT[0];
+          const suffix = `${q.sym}${e.a ? `(${e.name})` : ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+          m += `      <harmony><root><root-step>${spR.step}</root-step>${altXml}</root><kind text="${suffix}">${kindStr}</kind></harmony>\n`;
+        }
+        // Build 16-step pitch array for this bar
+        const stepPitches = Array.from({ length: 16 }, (_, st) => {
+          if (trackIdx === 3) {
+            const lanes = t.lanes;
+            if (!lanes) return [];
+            const hits = [];
+            for (const ln of DRUM_LANES) {
+              if (lanes[ln.id]?.[st] > 0) hits.push({ step: ln.xmlStep, alter: 0, oct: ln.xmlOct });
+            }
+            return hits;
+          }
+          if (!t.steps[st]) return [];
+          const midi = computeTrackStepNote(trackIdx, b, st);
+          return midi != null ? [spellMidi(midi)] : [];
+        });
+        let st = 0;
+        while (st < 16) {
+          if (!stepPitches[st].length) {
+            let end = st + 1;
+            while (end < 16 && !stepPitches[end].length) end++;
+            m += emitChunks(true, [], st, end - st);
+            st = end;
+          } else {
+            let end = st + 1;
+            const maxSpan = trackIdx === 3 ? 2 : 4;
+            while (end < 16 && !stepPitches[end].length && (end - st) < maxSpan && (end % 4 !== 0 || (end - st) <= 2)) end++;
+            m += emitChunks(false, stepPitches[st], st, end - st);
+            st = end;
+          }
+        }
+        m += `    </measure>`;
+        measures.push(m);
+      }
+      return `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n` +
+        `<score-partwise version="3.1">\n` +
+        `  <work><work-title>${partName} (${pcName(state.keyRoot)} ${SCALES[state.scale].name})</work-title></work>\n` +
+        `  <part-list><score-part id="P1"><part-name>${partName}</part-name></score-part></part-list>\n` +
+        `  <part id="P1">\n${measures.join("\n")}\n  </part>\n</score-partwise>\n`;
+    }
+
+    const events = buildTimeline();
     const typeFor = (d) => d >= 4 ? "whole" : d >= 2 ? "half" : "quarter";
 
     const measures = [];
@@ -2272,7 +2569,16 @@
         ...makeTrackState(i),
         ...tr,
         steps: Array.isArray(tr.steps) && tr.steps.length === 16 ? [...tr.steps] : makeTrackState(i).steps,
+        ...(i === 3 ? { lanes: tr.lanes ? {
+          k: [...(tr.lanes.k || Array(16).fill(0))],
+          s: [...(tr.lanes.s || Array(16).fill(0))],
+          h: [...(tr.lanes.h || Array(16).fill(0))],
+          o: [...(tr.lanes.o || Array(16).fill(0))],
+          p: [...(tr.lanes.p || Array(16).fill(0))],
+        } : makeEmptyDrumLanes() } : {}),
       }));
+      if (!data.tracks[3]?.lanes && state.groove) applyGrooveToTracks(state.groove);
+      else syncDrumStepsUnion(state.tracks[3]);
     } else {
       // Backwards-compatible v1 spine-only fields
       if (typeof data.chordMode === "number") state.tracks[0].chordMode = Math.max(0, Math.min(7, data.chordMode));
@@ -2562,17 +2868,20 @@
     const grid = $("seq-grid");
     if (!grid) return;
     const len = loopLen();
-    const showSpine = state.track === 0 || state.view !== "synth";
+    const showSpine = state.track === 0;
     const count = showSpine ? len : 16;
     grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
     const t = state.tracks[state.track];
     let html = "";
     const stepDiceSvg = `<svg class="dice-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>`;
+    const refBar = state.playing && state.playBar >= 0 ? (state.playBar % len) : (state.focus % len);
     for (let i = 0; i < count; i++) {
       const bar = state.bars[i];
-      const foc = i === state.focus ? " focus" : "";
+      const foc = showSpine && i === state.focus ? " focus" : (!showSpine && i === state.focus ? " focus" : "");
       const msel = showSpine && state.selectedBars.size > 1 && state.selectedBars.has(i) ? " multi-sel" : "";
-      const ply = i === state.playBar ? " playing" : "";
+      const ply = showSpine
+        ? (state.playing && i === state.playBar ? " playing" : "")
+        : (state.playing && i === state.playStep16 ? " playing" : "");
       if (showSpine) {
         const has = bar.root < 12 ? " has-note" : (bar.root === CT_HOLD ? " is-hold" : "");
         const ch = formatBarName(bar);
@@ -2591,10 +2900,27 @@
           `<div class="step-foot"><span class="step-dot"></span><span class="step-pips">${pips}</span></div>` +
           `</div>`;
       } else {
-        const has = t.steps[i] ? " has-note" : "";
-        html += `<div class="step-cell${foc}${ply}${has}" data-step="${i}">` +
+        let lbl = "—";
+        let active = false;
+        if (state.track === 3) {
+          const lanes = t.lanes;
+          const tags = [];
+          if (lanes) {
+            for (const ln of DRUM_LANES) if (lanes[ln.id]?.[i] > 0) tags.push(ln.short);
+          }
+          active = tags.length > 0;
+          lbl = active ? tags.slice(0, 3).join("·") : "—";
+        } else {
+          active = Boolean(t.steps[i]);
+          if (active) {
+            const m = computeTrackStepNote(state.track, refBar, i);
+            lbl = m != null ? spellMidi(m).name : "●";
+          }
+        }
+        const has = active ? " has-note" : "";
+        html += `<div class="step-cell${foc}${ply}${has}" data-step="${i}" title="${TRACK_TITLES[state.track]} Step ${i + 1} (click to toggle)">` +
           `<div class="step-num">${i + 1}</div>` +
-          `<div class="step-ch"></div>` +
+          `<div class="step-trk-lbl">${lbl}</div>` +
           `<div class="step-foot"><span class="step-dot"></span></div>` +
           `</div>`;
       }
@@ -2626,6 +2952,11 @@
       }
     }
 
+    // Guard: non-chord tracks (2 BASS, 3 ARP, 4 DRUM) hide the CHORD tab and never stay in CHORD view
+    if (state.track !== 0 && state.view === "chord") state.view = "midi";
+    $("tab-chord")?.classList.toggle("hidden", state.track !== 0);
+    document.querySelector('[data-mob-view="chord"]')?.classList.toggle("hidden", state.track !== 0);
+
     // Header & view tabs
     $("tab-chord").classList.toggle("active", state.view === "chord");
     $("tab-synth").classList.toggle("active", state.view === "synth");
@@ -2640,11 +2971,15 @@
     $("rail-col")?.classList.toggle("hidden", state.view !== "synth");
     $("conv-stage").classList.toggle("hidden", !isConv);
     if (isConv) {
+      const showDrumMatrix = activeLens === "midi" && !state.playmode && state.track === 3;
       $("score-scroll").classList.toggle("hidden", activeLens !== "score");
-      $("roll-wrap").classList.toggle("hidden", activeLens !== "midi");
+      $("roll-wrap").classList.toggle("hidden", activeLens !== "midi" || showDrumMatrix);
+      $("drum-wrap")?.classList.toggle("hidden", !showDrumMatrix);
       $("play-vis")?.classList.toggle("hidden", activeLens !== "quiet");
       document.querySelectorAll("[data-only]").forEach((el) => {
-        el.classList.toggle("hidden", el.dataset.only !== activeLens);
+        const only = el.dataset.only;
+        const hideNonChordSteppers = only === "midi" && state.track !== 0 && el.classList.contains("scope-bar");
+        el.classList.toggle("hidden", only !== activeLens || hideNonChordSteppers);
       });
       if ($("btn-score-sys")) $("btn-score-sys").textContent = `${state.scorePerSys} / SYS`;
       // Update inline chord control strip in Score / MIDI views
@@ -2764,12 +3099,12 @@
       el.classList.toggle("active-red", !isDiscChordCell && el.dataset.dial === state.selectedDial);
     });
 
-    // Middle row & shared 10-pattern Rhythm Strip (shown on CHORD, SCORE & MIDI; hidden on SYNTH)
-    const showRhythm = state.view !== "synth";
+    // Middle row & shared 10-pattern Rhythm Strip (shown only on Track 1 CHORD/SCORE/MIDI; hidden on SYNTH or Tracks 2-4)
+    const showRhythm = state.track === 0 && state.view !== "synth";
     $("panel-chord").classList.toggle("hidden", !isChord);
     $("panel-env").classList.toggle("hidden", isChord);
     $("rhythm-strip")?.classList.toggle("hidden", !showRhythm);
-    $("seq-section")?.classList.toggle("hidden", state.view === "score");
+    $("seq-section")?.classList.toggle("hidden", state.view === "score" || (state.view === "midi" && state.track === 3));
     $("row-lfo")?.classList.toggle("hidden", state.view !== "synth");
     if (showRhythm) renderRhythmStrip();
     if (isChord) {
@@ -3634,7 +3969,10 @@
       state.bpm = Math.max(40, Math.min(240, Number(d.b) || 116));
       state.rate = Math.max(0, Math.min(2, Number(d.r) || 1));
       state.loopBars = Math.max(1, Math.min(16, Number(d.l) || d.bars.length));
-      if (typeof d.g === "string" && StudioAudio?.GROOVES?.[d.g]) state.groove = d.g;
+      if (typeof d.g === "string" && StudioAudio?.GROOVES?.[d.g]) {
+        state.groove = d.g;
+        applyGrooveToTracks(d.g);
+      }
       if (typeof d.sw === "number") state.swing = Math.max(0, Math.min(60, d.sw));
       if (typeof d.vc === "string" && VOICE_MODES_PREVIEW.some((v) => v.id === d.vc)) synth.voice = d.vc;
       state.bars = Array.from({ length: 16 }, (_, i) => {
@@ -3713,6 +4051,7 @@
     state.playing = true;
     state.playBar = 0;
     state.playBeat = 0;
+    state.playStep16 = 0;
 
     let countInBeats = state.recArmed ? 4 : 0;
     let curBar = 0;
@@ -3720,20 +4059,24 @@
     let nextStepTime = ctx.currentTime + 0.04;
     const LOOKAHEAD_SEC = 0.11;
 
-    const scheduleVisual = (audioTime, b, bt) => {
+    const scheduleVisual = (audioTime, b, bt, st16) => {
       const delayMs = Math.max(0, (audioTime - ctx.currentTime) * 1000);
       const tid = setTimeout(() => {
         if (!state.playing) return;
+        const barChanged = state.playBar !== b || state.playBeat !== bt;
         state.playBar = b;
         state.playBeat = bt;
-        renderSequencer();
+        state.playStep16 = st16;
+        if (state.track > 0 || barChanged) renderSequencer();
         const liveLens = state.playmode ? state.playLens : state.view;
-        if (liveLens === "score") updateScoreOverlay();
-        else if (liveLens === "midi") renderPianoRoll();
-        else if (state.playmode && liveLens === "quiet") renderPlayVis();
+        if (liveLens === "score" && barChanged) updateScoreOverlay();
+        else if (liveLens === "midi") {
+          if (state.track === 3 && !state.playmode) renderDrumGrid();
+          else if (state.track > 0 || barChanged) renderPianoRoll();
+        } else if (state.playmode && liveLens === "quiet" && barChanged) renderPlayVis();
       }, delayMs);
       visualTimers.push(tid);
-      if (visualTimers.length > 64) visualTimers.shift();
+      if (visualTimers.length > 96) visualTimers.shift();
     };
 
     const scheduleStep = () => {
@@ -3760,10 +4103,11 @@
         const notes = eff ? voiceSpineBar(b).notes : [];
         const grv = StudioAudio?.GROOVES?.[state.groove] || StudioAudio?.GROOVES?.off;
 
+        scheduleVisual(t0, b, st >> 2, st);
+
         // Track 1: Chords on quarter-beat boundaries (st % 4 === 0)
         if ((st & 3) === 0) {
           const bt = st >> 2;
-          scheduleVisual(t0, b, bt);
           const isHold = state.bars[b].root === CT_HOLD;
           const pt = CT_PAT[state.bars[b].pat] || CT_PAT[0];
           if (eff && notes.length && !(isHold && bt === 0) && ((pt.hit >> bt) & 1)) {
@@ -3784,38 +4128,36 @@
           }
         }
 
-        // Track 2: Bass follows chord root/bass note
-        if (eff && notes.length && !state.tracks[1].mute && grv) {
-          const bVel = grv.bass[st] * (state.tracks[1].steps[st] ? 1 : 0);
-          if (bVel > 0.01) {
-            let bassMidi = notes[0];
-            while (bassMidi > 48) bassMidi -= 12;
-            while (bassMidi < 34) bassMidi += 12;
-            synth.playChord([bassMidi], state.tracks[1], stepSec * 1.85, {
-              time: t0, voiceMode: "synth", velocity: bVel * 0.85, allowStrum: false,
-            });
-          }
+        // Track 2: Bass follows chord root/bass note (honors tracks[1].steps directly)
+        if (eff && notes.length && !state.tracks[1].mute && state.tracks[1].steps[st]) {
+          const bVel = (grv && grv.bass[st] > 0) ? grv.bass[st] : 0.85;
+          let bassMidi = notes[0];
+          while (bassMidi > 48) bassMidi -= 12;
+          while (bassMidi < 34) bassMidi += 12;
+          synth.playChord([bassMidi], state.tracks[1], stepSec * 1.85, {
+            time: t0, voiceMode: "synth", velocity: bVel * 0.85, allowStrum: false,
+          });
         }
 
-        // Track 3: Arp / Lead follows chord tones
-        if (eff && notes.length && !state.tracks[2].mute && grv) {
-          const aVel = grv.arp[st] * (state.tracks[2].steps[st] ? 1 : 0);
-          if (aVel > 0.01) {
-            let leadMidi = notes[(st + b) % notes.length] + 12;
-            if (leadMidi > 84) leadMidi -= 12;
-            synth.playChord([leadMidi], state.tracks[2], stepSec * 1.45, {
-              time: t0, voiceMode: "synth", velocity: aVel * 0.58, allowStrum: false,
-            });
-          }
+        // Track 3: Arp / Lead follows chord tones (honors tracks[2].steps directly)
+        if (eff && notes.length && !state.tracks[2].mute && state.tracks[2].steps[st]) {
+          const aVel = (grv && grv.arp[st] > 0) ? grv.arp[st] : 0.65;
+          let leadMidi = notes[(st + b) % notes.length] + 12;
+          if (leadMidi > 84) leadMidi -= 12;
+          synth.playChord([leadMidi], state.tracks[2], stepSec * 1.45, {
+            time: t0, voiceMode: "synth", velocity: aVel * 0.58, allowStrum: false,
+          });
         }
 
-        // Track 4: Multi-lane Synthesized Drums
-        if (!state.tracks[3].mute && state.groove !== "off" && grv && state.tracks[3].steps[st]) {
-          if (grv.k[st]) synth.playDrum("k", grv.k[st], state.tracks[3], t0, grv.kit);
-          if (grv.s[st]) synth.playDrum("s", grv.s[st], state.tracks[3], t0, grv.kit);
-          if (grv.h[st]) synth.playDrum("h", grv.h[st], state.tracks[3], t0, grv.kit);
-          if (grv.o[st]) synth.playDrum("o", grv.o[st], state.tracks[3], t0, grv.kit);
-          if (grv.p[st]) synth.playDrum("p", grv.p[st], state.tracks[3], t0, grv.kit);
+        // Track 4: Multi-lane Synthesized Drums (honors editable tracks[3].lanes directly)
+        if (!state.tracks[3].mute && state.tracks[3].lanes) {
+          const lanes = state.tracks[3].lanes;
+          const kit = grv?.kit || "lofi";
+          if (lanes.k[st]) synth.playDrum("k", lanes.k[st], state.tracks[3], t0, kit);
+          if (lanes.s[st]) synth.playDrum("s", lanes.s[st], state.tracks[3], t0, kit);
+          if (lanes.h[st]) synth.playDrum("h", lanes.h[st], state.tracks[3], t0, kit);
+          if (lanes.o[st]) synth.playDrum("o", lanes.o[st], state.tracks[3], t0, kit);
+          if (lanes.p[st]) synth.playDrum("p", lanes.p[st], state.tracks[3], t0, kit);
         }
 
         nextStepTime += stepSec;
@@ -3832,6 +4174,7 @@
   function stopTransport() {
     state.playing = false;
     state.playBar = -1;
+    state.playStep16 = -1;
     if (playTimer) { clearInterval(playTimer); playTimer = null; }
     clearVisualTimers();
     render();
@@ -4231,14 +4574,45 @@
     $("btn-groove")?.addEventListener("click", () => {
       const idx = GROOVE_ORDER.indexOf(state.groove);
       state.groove = GROOVE_ORDER[(idx + 1) % GROOVE_ORDER.length];
+      applyGrooveToTracks(state.groove);
       const g = StudioAudio?.GROOVES?.[state.groove];
       if (g) state.swing = g.swing;
       render();
     });
     $("sel-groove")?.addEventListener("change", (e) => {
       state.groove = e.target.value;
+      applyGrooveToTracks(state.groove);
       const g = StudioAudio?.GROOVES?.[state.groove];
       if (g) state.swing = g.swing;
+      render();
+    });
+    $("drum-grid")?.addEventListener("click", (e) => {
+      const aud = e.target.closest("[data-drum-aud]");
+      if (aud) {
+        const kit = StudioAudio?.GROOVES?.[state.groove]?.kit || "lofi";
+        synth.playDrum(aud.dataset.drumAud, 0.9, state.tracks[3], null, kit);
+        return;
+      }
+      const cell = e.target.closest("[data-drum-step]");
+      if (!cell) return;
+      const lane = cell.dataset.lane;
+      const st = Number(cell.dataset.drumStep);
+      const t3 = state.tracks[3];
+      if (!t3.lanes) applyGrooveToTracks(state.groove);
+      pushUndo("Before Drum Step Edit");
+      const next = t3.lanes[lane][st] > 0 ? 0 : 0.9;
+      t3.lanes[lane][st] = next;
+      syncDrumStepsUnion(t3);
+      if (next > 0) {
+        const kit = StudioAudio?.GROOVES?.[state.groove]?.kit || "lofi";
+        synth.playDrum(lane, next, t3, null, kit);
+      }
+      render();
+    });
+    $("btn-drum-clear")?.addEventListener("click", () => {
+      pushUndo("Before Clear Drums");
+      state.tracks[3].lanes = makeEmptyDrumLanes();
+      syncDrumStepsUnion(state.tracks[3]);
       render();
     });
     $("inp-swing")?.addEventListener("input", (e) => {
@@ -4397,6 +4771,19 @@
     let rollDrag = null;
     const rollCanvas = $("roll-canvas");
     rollCanvas.addEventListener("pointerdown", (e) => {
+      // On Track 2 (Bass) or Track 3 (Arp), clicking a note or empty step toggles that 16th-note step directly!
+      if (state.track === 1 || state.track === 2) {
+        const rect = rollCanvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const stepW = ROLL_BEAT_W / 4;
+        const st = Math.max(0, Math.min(15, Math.floor((x % (ROLL_BEAT_W * 4)) / stepW)));
+        pushUndo("Before Track Step Edit");
+        const t = state.tracks[state.track];
+        t.steps[st] = t.steps[st] ? 0 : 1;
+        if (t.steps[st]) auditionTrackStep(state.track, st);
+        render();
+        return;
+      }
       const noteEl = e.target.closest("[data-roll-midi]");
       if (noteEl) {
         const barIdx = Number(noteEl.dataset.rollBar);
@@ -4868,10 +5255,24 @@
       seqGrid.classList.remove("mob-selecting");
       if (cancelled) return;
       if (st.mode === "pending") {
-        if (state.track === 0 || state.view !== "synth") {
+        if (state.track === 0) {
           state.selectedBars = new Set([st.start]);
           state.focus = st.start;
           auditionFocus();
+          render();
+        } else if (state.track === 3) {
+          const t3 = state.tracks[3];
+          if (!t3.lanes) applyGrooveToTracks(state.groove);
+          const hadAny = t3.steps[st.start];
+          if (hadAny) {
+            for (const ln of DRUM_LANES) t3.lanes[ln.id][st.start] = 0;
+          } else {
+            const lane = (st.start % 4 === 0) ? "k" : (st.start % 4 === 2) ? "s" : "h";
+            t3.lanes[lane][st.start] = 0.9;
+          }
+          syncDrumStepsUnion(t3);
+          state.focus = st.start;
+          if (!hadAny) auditionTrackStep(3, st.start);
           render();
         } else {
           const t = state.tracks[state.track];
@@ -4900,7 +5301,7 @@
       const cell = e.target.closest("[data-step]");
       if (!cell) return;
       const idx = Number(cell.dataset.step);
-      if (state.track === 0 || state.view !== "synth") {
+      if (state.track === 0) {
         if (e.shiftKey || e.metaKey || e.ctrlKey || state.multiMode) {
           selectBar(idx, e);
           auditionFocus();
@@ -4912,8 +5313,24 @@
         state.focus = idx;
         seqGrid.setPointerCapture(e.pointerId);
         render();
+      } else if (state.track === 3) {
+        const t3 = state.tracks[3];
+        if (!t3.lanes) applyGrooveToTracks(state.groove);
+        pushUndo("Before Drum Step Toggle");
+        const hadAny = t3.steps[idx];
+        if (hadAny) {
+          for (const ln of DRUM_LANES) t3.lanes[ln.id][idx] = 0;
+        } else {
+          const lane = (idx % 4 === 0) ? "k" : (idx % 4 === 2) ? "s" : "h";
+          t3.lanes[lane][idx] = 0.9;
+        }
+        syncDrumStepsUnion(t3);
+        state.focus = idx;
+        if (!hadAny) auditionTrackStep(3, idx);
+        render();
       } else {
         const t = state.tracks[state.track];
+        pushUndo("Before Track Step Toggle");
         t.steps[idx] = t.steps[idx] ? 0 : 1;
         state.focus = idx;
         if (t.steps[idx]) auditionTrackStep(state.track, idx);
@@ -5116,9 +5533,18 @@
           render();
           return;
         }
+        const prevTrk = state.track;
         state.track = idx;
+        if (idx !== 0 && state.view === "chord") state.view = "midi";
+        if (idx === 0 && prevTrk !== 0 && state.view === "midi") state.view = "chord";
         midi.sendSysEx(27, [state.track]);
         render();
+        if (state.view === "midi" && idx !== 3) {
+          const rw = $("roll-wrap");
+          const hi = idx === 1 ? 60 : ROLL_HI;
+          const mid = idx === 1 ? 42 : (idx === 2 ? 66 : 64);
+          if (rw) rw.scrollTop = Math.max(0, (hi - mid) * ROLL_ROW_H - rw.clientHeight / 3);
+        }
       });
       btn.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -5286,7 +5712,7 @@
           }
           return;
         }
-        const views = ["chord", "synth", "score", "midi"];
+        const views = state.track === 0 ? ["chord", "synth", "score", "midi"] : ["synth", "synth", "score", "midi"];
         state.view = views[Number(e.key) - 1];
         render();
         if (state.view === "midi") {
