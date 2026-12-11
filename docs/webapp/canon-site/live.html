@@ -1896,27 +1896,42 @@ a { color: inherit; text-decoration: none; }
 .trk-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  background: none;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  background: transparent;
   border: 1px solid transparent;
-  padding: 3px 8px;
+  padding: 0 9px;
   color: var(--bar-dim);
-  font-family: var(--cond);
-  font-size: 17px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
   letter-spacing: 0.06em;
   cursor: pointer;
+  white-space: nowrap;
 }
-.trk-btn:hover { color: var(--bar-ink); }
+.trk-btn:hover { color: var(--bar-ink); background: #221e19; }
 .trk-btn.active {
-  color: var(--yellow);
-  border-color: #2e2e2b;
-  background: #1b1b19;
+  color: #f5f1e8;
+  border-color: #e8be5a;
+  background: #26211a;
 }
 .trk-sq {
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid currentColor;
+  width: 7px;
+  height: 7px;
+  background: var(--green);
+  border: 1.5px solid var(--green);
   display: inline-block;
+  flex-shrink: 0;
+}
+.trk-btn.active .trk-sq {
+  background: #e8be5a;
+  border-color: #e8be5a;
+}
+.trk-btn.muted .trk-sq {
+  background: transparent;
+  border-color: var(--bar-dim);
 }
 
 .sb-right {
@@ -2268,7 +2283,7 @@ a { color: inherit; text-decoration: none; }
   flex-shrink: 0;
 }
 .roll-key {
-  height: 14px;
+  height: var(--roll-row-h, 14px);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2328,7 +2343,7 @@ a { color: inherit; text-decoration: none; }
   cursor: crosshair;
 }
 .roll-row {
-  height: 14px;
+  height: var(--roll-row-h, 14px);
   border-bottom: 1px solid rgba(156, 156, 150, 0.25);
   background: #dfdfdb;
 }
@@ -2352,13 +2367,15 @@ a { color: inherit; text-decoration: none; }
 }
 .roll-note {
   position: absolute;
-  height: 13px;
+  height: calc(var(--roll-row-h, 14px) - 1px);
+  display: flex;
+  align-items: center;
   border: 1px solid rgba(23, 23, 22, 0.55);
   background: var(--blue);
   color: #fff;
   font-family: var(--mono);
   font-size: 11px;
-  line-height: 11px;
+  line-height: 1;
   padding: 0 4px;
   overflow: hidden;
   white-space: nowrap;
@@ -3423,16 +3440,7 @@ a { color: inherit; text-decoration: none; }
   color: #fff;
 }
 .groove-btn:hover:not(.on) { background: var(--cell-alt); color: var(--ink); }
-.trk-btn.muted { opacity: 0.42; text-decoration: line-through; }
-.trk-btn .trk-mute-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--green);
-  margin-left: 3px;
-}
-.trk-btn.muted .trk-mute-dot { background: var(--line-strong); }
+.trk-btn.muted { opacity: 0.45; text-decoration: line-through; }
 
 .play-keys-dock {
   display: flex;
@@ -4124,6 +4132,14 @@ a { color: inherit; text-decoration: none; }
             <div class="conv-step-row"><button class="conv-step-btn" type="button" data-conv-step="d4:-1">−</button><strong id="cv-oct">0</strong><button class="conv-step-btn" type="button" data-conv-step="d4:1">+</button></div>
           </div>
 
+          <div class="conv-cell grow hidden" id="conv-trk-cell">
+            <div class="cell-lbl" id="conv-trk-lbl">TRACK PATTERN</div>
+            <div class="conv-cell-row">
+              <button id="btn-conv-groove" class="conv-btn on" type="button" title="Cycle 4-track band groove preset">GROOVE: NEO-SOUL</button>
+              <button id="btn-conv-clear-trk" class="conv-btn" type="button" title="Clear active track steps">CLEAR TRACK</button>
+            </div>
+          </div>
+
           <div class="conv-cell">
             <div class="cell-lbl">EXPORT</div>
             <div class="conv-cell-row">
@@ -4244,11 +4260,11 @@ a { color: inherit; text-decoration: none; }
     </div>
 
     <div class="sb-center">
-      <nav style="display:inline-flex;gap:2px;" aria-label="4 Tracks (click to select, right-click or Alt+click to mute)">
-        <button class="trk-btn active" type="button" data-trk="0" title="Track 1: Chords (Alt/Right-click to mute)"><span class="trk-sq"></span>1 CHORD<span class="trk-mute-dot"></span></button>
-        <button class="trk-btn" type="button" data-trk="1" title="Track 2: Bass (Alt/Right-click to mute)"><span class="trk-sq"></span>2 BASS<span class="trk-mute-dot"></span></button>
-        <button class="trk-btn" type="button" data-trk="2" title="Track 3: Arp/Lead (Alt/Right-click to mute)"><span class="trk-sq"></span>3 ARP<span class="trk-mute-dot"></span></button>
-        <button class="trk-btn" type="button" data-trk="3" title="Track 4: Drums (Alt/Right-click to mute)"><span class="trk-sq"></span>4 DRUM<span class="trk-mute-dot"></span></button>
+      <nav style="display:inline-flex;gap:3px;align-items:center;" aria-label="4 Tracks (click to select, right-click or Alt+click to mute)">
+        <button class="trk-btn active" type="button" data-trk="0" title="Track 1: Chords (Alt/Right-click to mute)"><span class="trk-sq"></span><span>1 CHORD</span></button>
+        <button class="trk-btn" type="button" data-trk="1" title="Track 2: Bass (Alt/Right-click to mute)"><span class="trk-sq"></span><span>2 BASS</span></button>
+        <button class="trk-btn" type="button" data-trk="2" title="Track 3: Arp/Lead (Alt/Right-click to mute)"><span class="trk-sq"></span><span>3 ARP</span></button>
+        <button class="trk-btn" type="button" data-trk="3" title="Track 4: Drums (Alt/Right-click to mute)"><span class="trk-sq"></span><span>4 DRUM</span></button>
       </nav>
       <span class="sb-sep" aria-hidden="true"></span>
       <div class="sb-bars" title="Click number to type or scroll exact Spine bars (1–16)">

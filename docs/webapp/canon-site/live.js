@@ -1916,8 +1916,8 @@
 
   const ROLL_HI = 84; // C6
   const ROLL_LO = 36; // C2
-  const ROLL_ROW_H = 14;
-  const ROLL_BEAT_W = 42;
+  let rollRowH = 14;
+  let rollBeatW = 42;
 
   function applyNotesToBar(barIdx, notes) {
     const clean = Array.from(new Set(notes.map((n) => Math.max(24, Math.min(108, Math.round(n)))))).sort((a, b) => a - b);
@@ -1973,9 +1973,17 @@
 
     const hiMidi = trkIdx === 1 ? 60 : ROLL_HI;
     const loMidi = trkIdx === 1 ? 24 : (trkIdx === 2 ? 48 : ROLL_LO);
-    const rowH = ROLL_ROW_H;
     const len = loopLen();
-    const beatW = ROLL_BEAT_W;
+    const wrapEl = $("roll-wrap");
+    const gridAreaEl = $("roll-grid-area");
+    const availW = Math.max(320, (gridAreaEl?.clientWidth || (wrapEl?.clientWidth ? wrapEl.clientWidth - 46 : 800)));
+    const availH = Math.max(240, (wrapEl?.clientHeight || 480) - 24);
+    const numRows = hiMidi - loMidi + 1;
+    const rowH = Math.max(14, Math.floor(availH / numRows));
+    const beatW = Math.max(42, Math.floor(availW / (len * 4)));
+    rollRowH = rowH;
+    rollBeatW = beatW;
+    if (wrapEl) wrapEl.style.setProperty("--roll-row-h", `${rowH}px`);
     const barW = beatW * 4;
     const totalW = len * barW;
     const blackSet = new Set([1, 3, 6, 8, 10]);
@@ -2992,6 +3000,11 @@
         const hideNonChordSteppers = only === "midi" && state.track !== 0 && el.classList.contains("scope-bar");
         el.classList.toggle("hidden", only !== activeLens || hideNonChordSteppers);
       });
+      const showTrkCell = activeLens === "midi" && !state.playmode && state.track !== 0;
+      $("conv-trk-cell")?.classList.toggle("hidden", !showTrkCell);
+      if (showTrkCell && $("conv-trk-lbl")) {
+        $("conv-trk-lbl").textContent = TRACK_TITLES[state.track]?.toUpperCase() || "TRACK PATTERN";
+      }
       if ($("btn-score-sys")) $("btn-score-sys").textContent = `${state.scorePerSys} / SYS`;
       // Update inline chord control strip in Score / MIDI views
       const octVal = Math.max(-2, Math.min(2, Number(bar.oct) || 0));
@@ -3178,6 +3191,10 @@
     if ($("btn-groove")) {
       $("btn-groove").textContent = grvLbl;
       $("btn-groove").classList.toggle("on", state.groove !== "off");
+    }
+    if ($("btn-conv-groove")) {
+      $("btn-conv-groove").textContent = grvLbl;
+      $("btn-conv-groove").classList.toggle("on", state.groove !== "off");
     }
     if ($("sel-vibe")) $("sel-vibe").value = state.vibe;
     if ($("sel-prog")) $("sel-prog").value = state.vibe;
@@ -4529,7 +4546,7 @@
       render();
       // Auto-center piano roll vertically around Middle C (C4 = MIDI 60)
       const rw = $("roll-wrap");
-      if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * ROLL_ROW_H - rw.clientHeight / 3);
+      if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * rollRowH - rw.clientHeight / 3);
     });
 
     // Score-specific controls (bars per system, print/PDF, clickable engraved measures)
@@ -4630,6 +4647,26 @@
       state.tracks[3].lanes = makeEmptyDrumLanes();
       syncDrumStepsUnion(state.tracks[3]);
       render();
+    });
+    $("btn-conv-groove")?.addEventListener("click", () => $("btn-groove")?.click());
+    $("btn-conv-clear-trk")?.addEventListener("click", () => {
+      if (state.track === 3) {
+        $("btn-drum-clear")?.click();
+      } else if (state.track === 1 || state.track === 2) {
+        pushUndo("Before Clear Track");
+        state.tracks[state.track].steps = Array(16).fill(0);
+        render();
+      }
+    });
+    let rollResizeRaf = 0;
+    window.addEventListener("resize", () => {
+      const liveLens = state.playmode ? state.playLens : state.view;
+      if (liveLens !== "midi" || (state.track === 3 && !state.playmode)) return;
+      if (rollResizeRaf) cancelAnimationFrame(rollResizeRaf);
+      rollResizeRaf = requestAnimationFrame(() => {
+        rollResizeRaf = 0;
+        renderPianoRoll();
+      });
     });
     $("inp-swing")?.addEventListener("input", (e) => {
       state.swing = Math.max(0, Math.min(60, Number(e.target.value) || 0));
@@ -4791,8 +4828,8 @@
       if (state.track === 1 || state.track === 2) {
         const rect = rollCanvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
-        const stepW = ROLL_BEAT_W / 4;
-        const st = Math.max(0, Math.min(15, Math.floor((x % (ROLL_BEAT_W * 4)) / stepW)));
+        const stepW = rollBeatW / 4;
+        const st = Math.max(0, Math.min(15, Math.floor((x % (rollBeatW * 4)) / stepW)));
         pushUndo("Before Track Step Edit");
         const t = state.tracks[state.track];
         t.steps[st] = t.steps[st] ? 0 : 1;
@@ -4845,8 +4882,8 @@
       const rect = rollCanvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      const barIdx = Math.max(0, Math.min(loopLen() - 1, Math.floor(x / (ROLL_BEAT_W * 4))));
-      const pitch = Math.max(ROLL_LO, Math.min(ROLL_HI, ROLL_HI - Math.floor(y / ROLL_ROW_H)));
+      const barIdx = Math.max(0, Math.min(loopLen() - 1, Math.floor(x / (rollBeatW * 4))));
+      const pitch = Math.max(ROLL_LO, Math.min(ROLL_HI, ROLL_HI - Math.floor(y / rollRowH)));
       selectBar(barIdx);
       const cur = voiceSpineBar(barIdx).notes;
       if (!cur.includes(pitch)) {
@@ -4858,7 +4895,7 @@
     });
     rollCanvas.addEventListener("pointermove", (e) => {
       if (!rollDrag || !rollCanvas.hasPointerCapture(e.pointerId)) return;
-      const dSemi = Math.round((rollDrag.startY - e.clientY) / ROLL_ROW_H);
+      const dSemi = Math.round((rollDrag.startY - e.clientY) / rollRowH);
       if (dSemi === rollDrag.lastDelta) return;
       rollDrag.lastDelta = dSemi;
       rollDrag.moved = true;
@@ -5038,7 +5075,7 @@
         if (state.playLens === "quiet") startVisWave();
         else if (state.playLens === "midi") {
           const rw = $("roll-wrap");
-          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * ROLL_ROW_H - rw.clientHeight / 3);
+          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * rollRowH - rw.clientHeight / 3);
         }
         wakePlayHud();
       });
@@ -5559,7 +5596,7 @@
           const rw = $("roll-wrap");
           const hi = idx === 1 ? 60 : ROLL_HI;
           const mid = idx === 1 ? 42 : (idx === 2 ? 66 : 64);
-          if (rw) rw.scrollTop = Math.max(0, (hi - mid) * ROLL_ROW_H - rw.clientHeight / 3);
+          if (rw) rw.scrollTop = Math.max(0, (hi - mid) * rollRowH - rw.clientHeight / 3);
         }
       });
       btn.addEventListener("contextmenu", (e) => {
@@ -5733,7 +5770,7 @@
         render();
         if (state.view === "midi") {
           const rw = $("roll-wrap");
-          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * ROLL_ROW_H - rw.clientHeight / 3);
+          if (rw) rw.scrollTop = Math.max(0, (ROLL_HI - 64) * rollRowH - rw.clientHeight / 3);
         }
       } else if (e.code === "Space") { e.preventDefault(); state.playing ? stopTransport() : startTransport(); }
       else if (e.key === "ArrowRight") { selectBar((state.focus + 1) % 16, e); render(); }
