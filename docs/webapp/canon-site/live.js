@@ -257,43 +257,88 @@
     return best || { root: bassPc, quality: 0, ext: 0, inv: 0, pat: 0 };
   }
 
-  /* ---- Canon Harmonic Suggestions (Safe / Color / Bold — 36 rich ranked chords), Browse, Variations ---- */
+  /* ---- Canon Harmonic Suggestions (Real 996B ChordMixer Model: Safe / Color / Bold), Browse, Variations ---- */
   function buildSuggestions(bars, focus, keyRoot, scaleIdx) {
-    let prev = null;
-    for (let i = focus - 1; i >= 0; i--) {
-      if (bars[i].root < 12) { prev = bars[i]; break; }
+    // Collect up to 8 preceding chords on the Spine for the real 996-byte Canon ChordMixer model
+    const hist = [];
+    for (let i = 0; i < focus; i++) {
+      if (bars[i] && bars[i].root < 12) hist.push(bars[i]);
     }
+    const prev = hist.length ? hist[hist.length - 1] : null;
     const prevRoot = prev ? prev.root : keyRoot;
     const prevPcs = prev ? rot12(CT_QUAL[prev.quality].rel, prev.root) : scaleMaskOf(keyRoot, scaleIdx);
-    const strongMoves = new Set([5, 7, 2, 9, 10, 3, 4]); // P4, P5, M2, M6, m7, m3, M3
+    const keyMask = scaleIdx === 0 ? 0 : scaleMaskOf(keyRoot, scaleIdx);
     const cands = [];
-    const qualPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 15]; // maj, min, 7, m7, maj7, sus4, dim, sus2, 6, m6, m7b5, 7sus4
+    const seen = new Set();
+
+    const CM = typeof CanonModel !== "undefined" ? CanonModel : null;
+    if (CM && hist.length > 0) {
+      const enc = CM.encodeHistory(hist);
+      const d = CM.deck(enc.q, enc.step, enc.len);
+      // 1. Seed directly from the 996B model's calibrated Safe / Color / Bold deck
+      const tierNames = ["safe", "color", "bold"];
+      for (let i = 0; i < d.n; i++) {
+        const rr = mod12(enc.prevRoot + d.iv[i]);
+        const qi = d.q[i];
+        const inKey = chordFits(rr, qi, keyRoot, scaleIdx);
+        const tier = tierNames[d.band[i]] || "color";
+        const score = 200 - i * 4 + (inKey ? 18 : 0);
+        cands.push({ root: rr, quality: qi, ext: 0, tier, score, model: true });
+        if (inKey && (qi === 2 || qi === 3 || qi === 4) && extFits(rr, 1, keyRoot, scaleIdx)) {
+          cands.push({ root: rr, quality: qi, ext: 1, tier: "color", score: score - 3, model: true });
+        }
+      }
+      // 2. Rank all 72 model outputs by calibrated Q4 logits + key-scale fit (matching canon_harm.c)
+      for (let i = 0; i < CM.CM_K; i++) {
+        const c = d.order[i];
+        const iv = (c / CM.CM_NQ) | 0;
+        const qi = c % CM.CM_NQ;
+        const rr = mod12(enc.prevRoot + iv);
+        if (prev && rr === prev.root && qi === prev.quality) continue;
+        const pcs = rot12(CT_QUAL[qi].rel, rr);
+        const out = keyMask ? popcount(pcs & (~keyMask & 0xFFF)) : 0;
+        const inKey = out === 0;
+        const gap = d.lmax - d.logits[c];
+        const score = 140 - gap - out * 24;
+        let tier = "bold";
+        if (inKey && gap <= 26) tier = "safe";
+        else if (inKey || gap <= 46) tier = "color";
+        cands.push({ root: rr, quality: qi, ext: 0, tier, score, model: true });
+        if (inKey && (qi === 2 || qi === 3 || qi === 4) && extFits(rr, 1, keyRoot, scaleIdx)) {
+          cands.push({ root: rr, quality: qi, ext: 1, tier: "color", score: score - 2, model: true });
+        }
+      }
+    }
+
+    // 3. Fill remaining rich diatonic qualities (dim, sus2, 6, m6, m7b5, 7sus4) & bar-0 opener
+    const strongMoves = new Set([5, 7, 2, 9, 10, 3, 4]);
+    const qualPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 15];
     for (let r = 0; r < 12; r++) {
       const rr = mod12(keyRoot + r);
       const motion = mod12(rr - prevRoot);
       for (const qi of qualPool) {
         const inKey = chordFits(rr, qi, keyRoot, scaleIdx);
-        if (!inKey && qi > 5) continue; // borrowed chords stick to core 6 qualities
+        if (!inKey && qi > 5) continue;
         if (prev && rr === prev.root && qi === prev.quality) continue;
         const pcs = rot12(CT_QUAL[qi].rel, rr);
         const commonTones = popcount(pcs & prevPcs);
         let score = (inKey ? 24 : 9) + commonTones * 3 + (strongMoves.has(motion) ? 7 : 0);
         if (motion === 5 || motion === 7) score += 5;
         if (qi === 3 || qi === 4 || qi === 2) score += 3;
+        if (!prev && rr === keyRoot && inKey) score += 16;
         let tier = "bold";
         if (inKey && score >= 32) tier = "safe";
         else if (inKey || score >= 21) tier = "color";
         cands.push({ root: rr, quality: qi, ext: 0, tier, score });
-        // Also offer tastefully extended Color/Bold 9th/13th variants for 7th chords in key
         if (inKey && (qi === 2 || qi === 3 || qi === 4) && extFits(rr, 1, keyRoot, scaleIdx)) {
           cands.push({ root: rr, quality: qi, ext: 1, tier: "color", score: score - 1 });
         }
       }
     }
+
     cands.sort((a, b) => b.score - a.score);
     const out = [];
     const counts = { safe: 0, color: 0, bold: 0 };
-    const seen = new Set();
     for (const tier of ["safe", "color", "bold"]) {
       for (const c of cands) {
         if (c.tier !== tier || counts[tier] >= 12) continue;
@@ -342,10 +387,11 @@
     return out;
   }
 
-  /* ---- Preset Progressions ---- */
+  /* ---- Curated Musical Vibe Starters (chords + tempo + 4-track groove + swing) ---- */
   const PROG_PRESETS = {
     jazz: {
-      key: 0, scale: 1,
+      label: "Neo-Soul",
+      key: 0, scale: 1, bpm: 92, groove: "neosoul", swing: 30,
       bars: [
         { root: 0, quality: 4, ext: 1, inv: 0, pat: 0 }, // CΔ7(9)
         { root: 9, quality: 3, ext: 0, inv: 1, pat: 0 }, // Am7
@@ -357,8 +403,93 @@
         { root: 7, quality: 15, ext: 0, inv: 0, pat: 6 }, // G7sus4
       ],
     },
+    lofi: {
+      label: "Lo-Fi Chill",
+      key: 5, scale: 1, bpm: 78, groove: "lofi", swing: 24,
+      bars: [
+        { root: 7, quality: 3, ext: 1, inv: 0, pat: 0 }, // Gm7(9)
+        { root: 0, quality: 2, ext: 6, inv: 1, pat: 4 }, // C7(13)
+        { root: 5, quality: 4, ext: 1, inv: 0, pat: 0 }, // FΔ7(9)
+        { root: 2, quality: 3, ext: 0, inv: 1, pat: 1 }, // Dm7
+      ],
+    },
+    city: {
+      label: "City Pop",
+      key: 5, scale: 1, bpm: 112, groove: "boombap", swing: 14,
+      bars: [
+        { root: 10, quality: 4, ext: 1, inv: 0, pat: 5 },
+        { root: 0,  quality: 2, ext: 6, inv: 1, pat: 4 },
+        { root: 9,  quality: 3, ext: 0, inv: 0, pat: 1 },
+        { root: 2,  quality: 3, ext: 1, inv: 1, pat: 6 },
+      ],
+    },
+    gospel: {
+      label: "Gospel Passing",
+      key: 3, scale: 1, bpm: 84, groove: "neosoul", swing: 28,
+      bars: [
+        { root: 3,  quality: 4, ext: 1, inv: 0, pat: 0 }, // E♭Δ7(9)
+        { root: 7,  quality: 2, ext: 2, inv: 1, pat: 1 }, // G7(♭9)
+        { root: 0,  quality: 3, ext: 1, inv: 0, pat: 4 }, // Cm7(9)
+        { root: 10, quality: 3, ext: 0, inv: 0, pat: 1 }, // B♭m7
+        { root: 8,  quality: 4, ext: 1, inv: 0, pat: 0 }, // A♭Δ7(9)
+        { root: 7,  quality: 3, ext: 0, inv: 1, pat: 0 }, // Gm7
+        { root: 5,  quality: 3, ext: 1, inv: 0, pat: 4 }, // Fm7(9)
+        { root: 10, quality: 15, ext: 0, inv: 0, pat: 5 }, // B♭7sus4
+      ],
+    },
+    house: {
+      label: "Deep House",
+      key: 9, scale: 2, bpm: 122, groove: "house", swing: 12,
+      bars: [
+        { root: 9, quality: 3, ext: 1, inv: 0, pat: 6 }, // Am7(9)
+        { root: 5, quality: 4, ext: 1, inv: 1, pat: 4 }, // FΔ7(9)
+        { root: 2, quality: 3, ext: 1, inv: 0, pat: 5 }, // Dm7(9)
+        { root: 4, quality: 3, ext: 0, inv: 1, pat: 6 }, // Em7
+      ],
+    },
+    bossa: {
+      label: "Bossa Sunset",
+      key: 5, scale: 1, bpm: 126, groove: "bossa", swing: 4,
+      bars: [
+        { root: 5, quality: 4, ext: 1, inv: 0, pat: 4 }, // FΔ7(9)
+        { root: 7, quality: 2, ext: 6, inv: 1, pat: 5 }, // G7(13)
+        { root: 7, quality: 3, ext: 0, inv: 0, pat: 4 }, // Gm7
+        { root: 0, quality: 2, ext: 2, inv: 1, pat: 5 }, // C7(♭9)
+      ],
+    },
+    modal: {
+      label: "Dorian Funk",
+      key: 2, scale: 3, bpm: 104, groove: "boombap", swing: 22,
+      bars: [
+        { root: 2, quality: 3, ext: 1, inv: 0, pat: 4 },
+        { root: 7, quality: 2, ext: 6, inv: 1, pat: 1 },
+        { root: 2, quality: 3, ext: 4, inv: 0, pat: 0 },
+        { root: 0, quality: 4, ext: 1, inv: 1, pat: 5 },
+      ],
+    },
+    indie: {
+      label: "Indie Dream",
+      key: 4, scale: 1, bpm: 108, groove: "lofi", swing: 10,
+      bars: [
+        { root: 4, quality: 4, ext: 0, inv: 0, pat: 0 }, // EΔ7
+        { root: 1, quality: 3, ext: 0, inv: 1, pat: 0 }, // C♯m7
+        { root: 9, quality: 4, ext: 1, inv: 0, pat: 1 }, // AΔ7(9)
+        { root: 11, quality: 5, ext: 0, inv: 0, pat: 4 }, // Bsus4
+      ],
+    },
+    film: {
+      label: "Film Score",
+      key: 2, scale: 2, bpm: 76, groove: "off", swing: 0,
+      bars: [
+        { root: 2, quality: 1, ext: 1, inv: 0, pat: 0 }, // Dm(9)
+        { root: 10, quality: 4, ext: 0, inv: 1, pat: 0 }, // B♭Δ7
+        { root: 5, quality: 0, ext: 0, inv: 2, pat: 0 }, // F/C
+        { root: 0, quality: 5, ext: 0, inv: 0, pat: 0 }, // Csus4
+      ],
+    },
     canon: {
-      key: 0, scale: 1,
+      label: "Canon Classic",
+      key: 0, scale: 1, bpm: 96, groove: "off", swing: 0,
       bars: [
         { root: 0, quality: 0, ext: 0, inv: 0, pat: 0 },
         { root: 7, quality: 0, ext: 0, inv: 1, pat: 0 },
@@ -370,39 +501,26 @@
         { root: 7, quality: 2, ext: 0, inv: 0, pat: 4 },
       ],
     },
-    modal: {
-      key: 2, scale: 3, // D DOR
-      bars: [
-        { root: 2, quality: 3, ext: 1, inv: 0, pat: 4 },
-        { root: 7, quality: 2, ext: 6, inv: 1, pat: 1 },
-        { root: 2, quality: 3, ext: 4, inv: 0, pat: 0 },
-        { root: 0, quality: 4, ext: 1, inv: 1, pat: 5 },
-      ],
-    },
-    city: {
-      key: 5, scale: 1, // F MAJ
-      bars: [
-        { root: 10, quality: 4, ext: 1, inv: 0, pat: 5 },
-        { root: 0,  quality: 2, ext: 6, inv: 1, pat: 4 },
-        { root: 9,  quality: 3, ext: 0, inv: 0, pat: 1 },
-        { root: 2,  quality: 3, ext: 1, inv: 1, pat: 6 },
-      ],
-    },
   };
 
-  /* ---- Built-in Web Audio Polyphonic Preview Synth (Canon Felt Piano · Pure Sine · Analog Saw · FM-1 HW) ---- */
+  /* ---- Built-in 4-Track Web Audio Studio Synth (Felt · 13-Engine Synth · Sine · Saw · FM-1 HW) ---- */
   const VOICE_MODES_PREVIEW = [
-    { id: "felt", label: "FELT" },
-    { id: "sine", label: "SINE" },
-    { id: "saw",  label: "SAW" },
-    { id: "fm1",  label: "FM-1" },
+    { id: "felt",  label: "FELT"  },
+    { id: "synth", label: "SYNTH" },
+    { id: "sine",  label: "SINE"  },
+    { id: "saw",   label: "SAW"   },
+    { id: "fm1",   label: "FM-1"  },
   ];
+
+  const GROOVE_ORDER = ["neosoul", "lofi", "house", "boombap", "bossa", "trap", "off"];
 
   class PreviewSynth {
     constructor() {
       this.ctx = null;
+      this.graph = null;
       this.analyser = null;
       this.outBus = null;
+      this.liveFilter = null;
       this.enabled = true;
       this.voice = localStorage.getItem("sloop-voice-mode") || "felt";
       this.wasmMod = null;
@@ -414,22 +532,30 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         this.ctx = new AC();
-        this.analyser = this.ctx.createAnalyser();
-        this.analyser.fftSize = 256;
-        this.analyser.smoothingTimeConstant = 0.72;
-        this.outBus = this.ctx.createGain();
-        this.outBus.gain.value = 1.0;
-        this.liveFilter = this.ctx.createBiquadFilter();
-        this.liveFilter.type = "lowpass";
-        this.liveFilter.frequency.value = 18000;
-        this.liveFilter.Q.value = 0.7;
-        this.outBus.connect(this.liveFilter);
-        this.liveFilter.connect(this.analyser);
-        this.analyser.connect(this.ctx.destination);
+        if (typeof StudioAudio !== "undefined") {
+          this.graph = StudioAudio.createAudioGraph(this.ctx, state?.bpm || 116);
+          this.analyser = this.graph.analyser;
+          this.outBus = this.graph.dryBus;
+          this.liveFilter = this.graph.liveFilter;
+        } else {
+          this.analyser = this.ctx.createAnalyser();
+          this.analyser.fftSize = 256;
+          this.analyser.smoothingTimeConstant = 0.72;
+          this.outBus = this.ctx.createGain();
+          this.liveFilter = this.ctx.createBiquadFilter();
+          this.liveFilter.type = "lowpass";
+          this.liveFilter.frequency.value = 18000;
+          this.outBus.connect(this.liveFilter);
+          this.liveFilter.connect(this.analyser);
+          this.analyser.connect(this.ctx.destination);
+        }
       }
       if (this.ctx.state === "suspended") this.ctx.resume();
       if (!this.scopeStarted) this.startScope();
       return this.ctx;
+    }
+    setTempo(bpm) {
+      this.graph?.setTempo?.(bpm);
     }
     setLiveFilter(flt, res) {
       if (!this.liveFilter || !this.ctx) return;
@@ -446,7 +572,9 @@
       }
     }
     getFeltBuffer(ctx, midi) {
-      if (this.feltBufs.has(midi)) return this.feltBufs.get(midi);
+      // Cache per AudioContext (offline contexts need their own buffer allocation)
+      const isLive = ctx === this.ctx;
+      if (isLive && this.feltBufs.has(midi)) return this.feltBufs.get(midi);
       const mod = this.wasmMod;
       if (!mod || typeof mod.renderFeltStereo !== "function") return null;
       const sr = 24000;
@@ -463,7 +591,7 @@
       const buf = ctx.createBuffer(2, half, sr);
       buf.getChannelData(0).set(pcm.subarray(0, half));
       buf.getChannelData(1).set(pcm.subarray(half, half * 2));
-      this.feltBufs.set(midi, buf);
+      if (isLive) this.feltBufs.set(midi, buf);
       return buf;
     }
     startScope() {
@@ -494,7 +622,6 @@
             if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
           }
         } else {
-          // Calm miniature sine glyph at rest
           for (let i = 0; i <= 32; i++) {
             const u = i / 32;
             const x = u * w;
@@ -507,120 +634,32 @@
       };
       requestAnimationFrame(draw);
     }
-    playChord(notes, params, durationSec = 0.75) {
-      if (!this.enabled || !notes.length || this.voice === "fm1") return;
+    playChord(notes, params, durationSec = 0.75, opts = {}) {
+      if (!this.enabled || !notes.length) return;
+      const mode = opts.voiceMode || this.voice;
+      if (mode === "fm1") return;
       const ctx = this.ensure();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const atk = 0.008 + (params.atk / 127) * 0.28;
-      const rel = 0.12 + (params.rel / 127) * 0.9;
-      const cutoff = 260 + Math.pow(params.flt / 127, 2) * 5800;
-      const res = 0.5 + (params.res / 127) * 8;
-      const gainLvl = (params.level / 127) * 0.24 / Math.max(1, Math.sqrt(notes.length));
-      const panVal = (params.pan / 64);
-      const strumSec = (params.strum || 0) / 1000;
-      const ordered = strumSec < 0 ? [...notes].reverse() : notes;
-      const absStrum = Math.abs(strumSec);
-
-      // Canon WASM Stereo Felt Piano mode
-      if (this.voice === "felt" && this.wasmMod) {
-        const master = ctx.createGain();
-        const feltGain = (params.level / 127) * 0.65 / Math.max(1, Math.sqrt(notes.length) * 0.75);
-        master.gain.setValueAtTime(feltGain, now);
-        master.gain.setValueAtTime(feltGain, now + durationSec);
-        master.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + Math.max(0.28, rel));
-        if (ctx.createStereoPanner) {
-          const panner = ctx.createStereoPanner();
-          panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panVal)), now);
-          master.connect(panner);
-          panner.connect(this.outBus);
-        } else {
-          master.connect(this.outBus);
-        }
-        let playedAny = false;
-        ordered.forEach((midi, idx) => {
-          const buf = this.getFeltBuffer(ctx, midi);
-          if (!buf) return;
-          playedAny = true;
-          const src = ctx.createBufferSource();
-          src.buffer = buf;
-          src.connect(master);
-          const t0 = now + idx * absStrum;
-          src.start(t0);
-          src.stop(now + durationSec + Math.max(0.32, rel) + 0.08);
-        });
-        if (playedAny) return;
-      }
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(this.voice === "sine" ? 4800 : cutoff, now);
-      filter.Q.setValueAtTime(this.voice === "sine" ? 0.5 : res, now);
-
-      const master = ctx.createGain();
-      const dec = 0.04 + (params.dec / 127) * 0.45;
-      const susLvl = Math.max(0.0001, gainLvl * (0.08 + (params.sus / 127) * 0.92));
-      const shapeCurve = (v0, v1, t0, dur, curve) => {
-        const d = Math.max(0.004, dur);
-        const c = Math.max(-1, Math.min(1, Number(curve) || 0));
-        if (Math.abs(c) < 0.02) {
-          master.gain.linearRampToValueAtTime(v1, t0 + d);
-          return;
-        }
-        const n = 24;
-        const arr = new Float32Array(n);
-        const mid = (v0 + v1) * 0.5;
-        const ctrl = Math.max(0.0001, mid + c * Math.abs(v1 - v0) * 0.5);
-        for (let i = 0; i < n; i++) {
-          const u = i / (n - 1);
-          const inv = 1 - u;
-          arr[i] = Math.max(0.0001, inv * inv * v0 + 2 * inv * u * ctrl + u * u * v1);
-        }
-        master.gain.setValueCurveAtTime(arr, t0, d);
-      };
-      const tAtkEnd = now + atk;
-      const tDecEnd = Math.min(now + durationSec, tAtkEnd + dec);
-      const tRelStart = Math.max(tDecEnd, now + durationSec);
-      master.gain.setValueAtTime(0.0001, now);
-      shapeCurve(0.0001, gainLvl, now, atk, params.atkCurve);
-      shapeCurve(gainLvl, susLvl, tAtkEnd, Math.max(0.01, tDecEnd - tAtkEnd), params.decCurve);
-      if (tRelStart > tDecEnd) master.gain.setValueAtTime(susLvl, tRelStart);
-      shapeCurve(susLvl, 0.0001, tRelStart, rel, params.relCurve);
-
-      if (ctx.createStereoPanner) {
-        const panner = ctx.createStereoPanner();
-        panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panVal)), now);
-        filter.connect(master);
-        master.connect(panner);
-        panner.connect(this.outBus);
-      } else {
-        filter.connect(master);
-        master.connect(this.outBus);
-      }
-
-      const isSine = this.voice !== "saw";
-      ordered.forEach((midi, idx) => {
-        const t0 = now + idx * absStrum;
-        const freq = 440 * Math.pow(2, (midi - 69) / 12);
-        const osc = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        osc.type = isSine ? "sine" : "sawtooth";
-        osc2.type = isSine ? "sine" : "triangle";
-        osc.frequency.setValueAtTime(freq, t0);
-        osc2.frequency.setValueAtTime(isSine ? freq * 2 : freq * 1.003, t0);
-        const g1 = ctx.createGain();
-        const g2 = ctx.createGain();
-        g1.gain.setValueAtTime(isSine ? 0.85 : 0.55, t0);
-        g2.gain.setValueAtTime(isSine ? 0.08 : 0.55, t0);
-        osc.connect(g1);
-        osc2.connect(g2);
-        g1.connect(filter);
-        g2.connect(filter);
-        osc.start(t0);
-        osc2.start(t0);
-        osc.stop(now + durationSec + rel + 0.05);
-        osc2.stop(now + durationSec + rel + 0.05);
+      if (!ctx || !this.graph) return;
+      StudioAudio.scheduleNotesOnGraph(this.graph, notes, params, {
+        time: opts.time ?? ctx.currentTime,
+        durationSec,
+        voiceMode: mode,
+        velocity: opts.velocity ?? 1.0,
+        allowStrum: opts.allowStrum !== false,
+        getFeltBuffer: (c, m) => this.getFeltBuffer(c, m),
       });
+    }
+    playDrum(lane, velocity, params, time, kit) {
+      if (!this.enabled || this.voice === "fm1") return;
+      const ctx = this.ensure();
+      if (!ctx || !this.graph) return;
+      StudioAudio.scheduleDrumHit(this.graph, lane, velocity, params, time ?? ctx.currentTime, kit);
+    }
+    playClick(accent, time) {
+      if (!this.enabled) return;
+      const ctx = this.ensure();
+      if (!ctx || !this.graph) return;
+      StudioAudio.scheduleClick(this.graph, accent, time ?? ctx.currentTime);
     }
   }
 
@@ -825,8 +864,8 @@
     updateStatus() {
       this.connected = Boolean(this.input || this.output);
       if (!this.connected) $("fw-compat-pill")?.classList.add("hidden");
-      const name = (this.output?.name || this.input?.name || "OFFLINE").slice(0, 12).toUpperCase();
-      this.onStatus(this.connected, this.connected ? name : "CONNECT FM-1");
+      const name = (this.output?.name || this.input?.name || "MIDI").slice(0, 12).toUpperCase();
+      this.onStatus(this.connected, this.connected ? name : "MIDI");
     }
 
     static encV14(v) {
@@ -929,16 +968,19 @@
   /* ---- Application State ---- */
   function makeTrackState(i) {
     return {
-      engine: i === 0 ? 0 : i === 1 ? 2 : i === 2 ? 12 : 0,
-      p1: 59, p2: 12, flt: 88, res: 26,
-      atk: 4, dec: 52, sus: 88, rel: 64,
+      engine: i === 0 ? 6 : i === 1 ? 12 : i === 2 ? 2 : 0, // T1: LOFI/Felt, T2: TRIO bass, T3: FM6 arp, T4: Drums
+      p1: i === 1 ? 42 : 59, p2: i === 1 ? 28 : 12,
+      flt: i === 1 ? 56 : i === 2 ? 96 : 88, res: i === 1 ? 18 : 26,
+      atk: i === 1 ? 2 : 4, dec: i === 1 ? 44 : 52, sus: i === 1 ? 74 : 88, rel: i === 1 ? 28 : 64,
       atkCurve: 0, decCurve: -0.4, relCurve: -0.5,
       lfoDepth: 0, lfoRate: 29, lfoDest: 0, lfoWave: 1,
-      fx1: 26, fx2: 45, pan: 0, level: 96,
+      fx1: i === 2 ? 42 : i === 0 ? 22 : 6, fx2: i === 0 ? 38 : i === 2 ? 44 : i === 3 ? 16 : 8,
+      pan: i === 2 ? 14 : 0, level: i === 1 ? 86 : i === 2 ? 70 : i === 3 ? 88 : 96,
+      mute: 0,
       voice: 0, quant: 1, glide: 0, swing: 0,
       chordMode: i === 0 ? 6 : 0, // Track 1 defaults to CANON
       strum: 18, vlead: 1,
-      steps: Array.from({ length: 16 }, (_, idx) => (idx % 2 === 0 ? 1 : 0)),
+      steps: Array.from({ length: 16 }, () => 1),
     };
   }
 
@@ -961,7 +1003,13 @@
     playLens: "quiet", // "quiet" | "score" | "midi"
     sugMode: "suggest", // "suggest" | "browse" | "vary"
     selectedDial: "d0",
-    bpm: 116,
+    bpm: 92,
+    groove: "neosoul",
+    swing: 24,
+    vibe: "jazz",
+    keysOpen: false,
+    keysMode: "pads", // "pads" | "canon" | "top"
+    playHistory: [],
     playing: false,
     playBar: -1,
     playBeat: 0,
@@ -1005,8 +1053,17 @@
 
   function loadProgressionPreset(key) {
     const p = PROG_PRESETS[key] || PROG_PRESETS.jazz;
+    state.vibe = PROG_PRESETS[key] ? key : "jazz";
     state.keyRoot = p.key;
     state.scale = p.scale;
+    if (typeof p.bpm === "number") {
+      state.bpm = p.bpm;
+      const bpmEl = document.getElementById("inp-bpm");
+      if (bpmEl) bpmEl.value = String(state.bpm);
+      try { if (typeof synth !== "undefined") synth.setTempo(state.bpm); } catch {}
+    }
+    if (typeof p.groove === "string") state.groove = p.groove;
+    if (typeof p.swing === "number") state.swing = p.swing;
     state.bars = Array.from({ length: 16 }, (_, i) => {
       const src = p.bars[i];
       return src ? { oct: 0, customNotes: null, ...src } : { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, oct: 0, customNotes: null, pat: 0 };
@@ -1071,22 +1128,33 @@
       const txt = $("midi-status");
       if (txt) txt.textContent = label;
       btn?.classList.toggle("on", connected);
-      if (connected && synth.voice !== "fm1") {
+      $("hw-sync-group")?.classList.toggle("hw-hidden", !connected);
+      const isFm1 = connected && /felucca|fm-1|sloop/i.test(label);
+      if (isFm1 && synth.voice !== "fm1") {
         synth.voice = "fm1";
         if ($("voice-mode-lbl")) $("voice-mode-lbl").textContent = "FM-1";
+      } else if (!connected && synth.voice === "fm1") {
+        synth.voice = "felt";
+        if ($("voice-mode-lbl")) $("voice-mode-lbl").textContent = "FELT";
       }
     },
     (note, isOn) => {
       if (isOn) {
         activeMidiNotes.add(note);
+        // If user is in CANON or CANON TOP mode and presses a single note on any MIDI keyboard, harmonize live!
+        if (activeMidiNotes.size === 1 && (state.keysMode === "canon" || state.keysMode === "top")) {
+          triggerPlaySurfaceNote(note, state.keysMode === "top");
+          return;
+        }
         const det = detectChordFromNotes(Array.from(activeMidiNotes));
-        if (det && state.recArmed) {
-          state.bars[state.focus] = { ...state.bars[state.focus], ...det };
-          state.focus = (state.focus + 1) % loopLen();
-          render();
-        } else if (det) {
-          renderHeaderChord(det);
-          renderPitchStrip(det);
+        if (det) {
+          synth.playChord(Array.from(activeMidiNotes), state.tracks[0], 0.75);
+          if (state.recArmed) {
+            recordPlayedChord(det, Array.from(activeMidiNotes));
+          } else {
+            renderHeaderChord(det);
+            renderPitchStrip(det);
+          }
         }
       } else {
         activeMidiNotes.delete(note);
@@ -2167,6 +2235,9 @@
       bpm: state.bpm,
       rate: state.rate,
       loopBars: state.loopBars,
+      groove: state.groove,
+      swing: state.swing,
+      vibe: state.vibe,
       track: state.track,
       previewVoice: synth.voice,
       bars: state.bars.map((b) => ({
@@ -2186,6 +2257,10 @@
     state.bpm = Math.max(40, Math.min(240, Number(data.bpm) || 116));
     state.rate = Math.max(0, Math.min(2, Number(data.rate) || 1));
     state.loopBars = Math.max(0, Math.min(16, Number(data.loopBars) || 8));
+    if (typeof data.groove === "string" && StudioAudio?.GROOVES?.[data.groove]) state.groove = data.groove;
+    if (typeof data.swing === "number") state.swing = Math.max(0, Math.min(60, data.swing));
+    if (typeof data.vibe === "string" && PROG_PRESETS[data.vibe]) state.vibe = data.vibe;
+    if (typeof synth !== "undefined") synth.setTempo(state.bpm);
     if (typeof data.track === "number") state.track = Math.max(0, Math.min(3, data.track));
     if (typeof data.previewVoice === "string" && VOICE_MODES_PREVIEW.some((v) => v.id === data.previewVoice)) {
       synth.voice = data.previewVoice;
@@ -2744,8 +2819,24 @@
     $("btn-play").classList.toggle("play-on", state.playing);
     $("btn-play").textContent = state.playing ? "STOP" : "PLAY";
     $("btn-rec").classList.toggle("rec-on", state.recArmed);
+    $("btn-keys-toggle")?.classList.toggle("live", state.keysOpen);
+    $("play-keys-dock")?.classList.toggle("hidden", !state.keysOpen || state.playmode);
+    $("pk-rec-badge")?.classList.toggle("hidden", !state.recArmed);
+    if (state.keysOpen && !state.playmode) renderPlayKeys();
+    const grvObj = StudioAudio?.GROOVES?.[state.groove];
+    const grvLbl = grvObj ? `GROOVE: ${grvObj.name}` : "GROOVE: OFF";
+    if ($("btn-groove")) {
+      $("btn-groove").textContent = grvLbl;
+      $("btn-groove").classList.toggle("on", state.groove !== "off");
+    }
+    if ($("sel-vibe")) $("sel-vibe").value = state.vibe;
+    if ($("sel-prog")) $("sel-prog").value = state.vibe;
+    if ($("sel-groove")) $("sel-groove").value = state.groove;
+    if ($("inp-swing")) $("inp-swing").value = String(state.swing);
     document.querySelectorAll(".trk-btn").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.trk) === state.track);
+      const idx = Number(b.dataset.trk);
+      b.classList.toggle("active", idx === state.track);
+      b.classList.toggle("muted", Boolean(state.tracks[idx]?.mute));
     });
     syncMobileUI();
     scheduleCanonSync();
@@ -2787,6 +2878,14 @@
     if (mobRhyLbl) mobRhyLbl.textContent = (CT_PAT[state.bars[state.focus]?.pat] || CT_PAT[0]).name;
     const mobRhyBtn = $("mob-btn-rhythm");
     if (mobRhyBtn) mobRhyBtn.classList.toggle("active", Boolean(state.rhythmOpen));
+    const mobGrvBtn = $("mob-btn-groove");
+    if (mobGrvBtn) {
+      const g = StudioAudio?.GROOVES?.[state.groove];
+      mobGrvBtn.textContent = g ? `GROOVE: ${g.name}` : "GROOVE: OFF";
+      mobGrvBtn.classList.toggle("active", state.groove !== "off");
+    }
+    const mobKeysBtn = $("mob-btn-keys");
+    if (mobKeysBtn) mobKeysBtn.classList.toggle("active", state.keysOpen);
     const mobShufLbl = $("mob-shuffle-lbl");
     if (mobShufLbl) mobShufLbl.textContent = state.selectedBars.size > 1 ? `SHUFFLE (${state.selectedBars.size})` : "SHUFFLE";
     const mobPad = $("mob-btn-pad");
@@ -3268,7 +3367,7 @@
     return true;
   }
 
-  /* ---- Audition & Transport ---- */
+  /* ---- Audition, Playable Keys/Pads (PADS · CANON · CANON TOP), Share Link, WAV Export & 4-Track Lookahead Clock ---- */
   function auditionFocus() {
     const { notes } = voiceSpineBar(state.focus);
     if (!notes.length) return;
@@ -3277,48 +3376,464 @@
     setTimeout(() => midi.sendNotes(notes, false, 0, 0), 420);
   }
 
+  function auditionTrackStep(trkIdx, stepIdx) {
+    const bar = effectiveBar(state.focus);
+    const { notes } = bar ? voiceSpineBar(state.focus) : { notes: [48, 52, 55, 59] };
+    if (trkIdx === 1) {
+      let bassMidi = notes[0] || 48;
+      while (bassMidi > 48) bassMidi -= 12;
+      while (bassMidi < 34) bassMidi += 12;
+      synth.playChord([bassMidi], state.tracks[1], 0.35, { voiceMode: "synth", velocity: 0.9, allowStrum: false });
+    } else if (trkIdx === 2) {
+      const leadMidi = (notes[stepIdx % notes.length] || 60) + 12;
+      synth.playChord([leadMidi], state.tracks[2], 0.3, { voiceMode: "synth", velocity: 0.72, allowStrum: false });
+    } else if (trkIdx === 3) {
+      const grv = StudioAudio?.GROOVES?.[state.groove] || StudioAudio?.GROOVES?.lofi;
+      const lane = (stepIdx % 4 === 0) ? "k" : (stepIdx % 4 === 2) ? "s" : "h";
+      synth.playDrum(lane, 0.9, state.tracks[3], null, grv?.kit || "lofi");
+    }
+  }
+
+  function recordPlayedChord(chord, customNotes = null) {
+    pushUndo("Before Play Capture");
+    const len = loopLen();
+    const targetBar = state.playing && state.playBar >= 0 ? (state.playBar % len) : state.focus;
+    state.bars[targetBar] = {
+      ...state.bars[targetBar],
+      root: chord.root,
+      quality: chord.quality,
+      ext: chord.ext || 0,
+      inv: chord.inv || 0,
+      oct: 0,
+      customNotes: customNotes && customNotes.length ? [...customNotes] : null,
+    };
+    if (!state.playing) {
+      state.focus = (targetBar + 1) % len;
+      state.selectedBars = new Set([state.focus]);
+    }
+    render();
+  }
+
+  function pushPlayHistory(root, quality) {
+    state.playHistory.push({ root: mod12(root), quality });
+    if (state.playHistory.length > 8) state.playHistory.shift();
+  }
+
+  function getPlayPads() {
+    // 8 tactile pads: 4 highest-ranked Safe/Color/Bold suggestions from 996B model + key diatonic degrees
+    const histBars = state.playHistory.length ? state.playHistory : state.bars.slice(0, state.focus + 1);
+    const sug = buildSuggestions(histBars, histBars.length, state.keyRoot, state.scale);
+    const pads = [];
+    const seen = new Set();
+    const add = (item, band) => {
+      const k = `${item.root}:${item.quality}`;
+      if (seen.has(k) || pads.length >= 8) return;
+      seen.add(k);
+      pads.push({ root: item.root, quality: item.quality, ext: item.ext || 0, band });
+    };
+    // Ensure tonic chord is always pad 1 (A) for instant musical grounding
+    const tonicQ = isMinorKey(state.scale) ? 3 : 4;
+    add({ root: state.keyRoot, quality: chordFits(state.keyRoot, tonicQ, state.keyRoot, state.scale) ? tonicQ : (isMinorKey(state.scale) ? 1 : 0), ext: 0 }, 0);
+    for (const c of sug) {
+      const band = c.tier === "safe" ? 0 : c.tier === "color" ? 1 : 2;
+      add(c, band);
+    }
+    const browse = buildBrowse(state.keyRoot, state.scale);
+    for (const c of browse) add(c, 3);
+    return pads.slice(0, 8);
+  }
+
+  const PAD_KEYS = ["A", "S", "D", "F", "G", "H", "J", "K"];
+  const PIANO_KEYS = [
+    { semi: 0,  kbd: "A", blk: false },
+    { semi: 1,  kbd: "W", blk: true  },
+    { semi: 2,  kbd: "S", blk: false },
+    { semi: 3,  kbd: "E", blk: true  },
+    { semi: 4,  kbd: "D", blk: false },
+    { semi: 5,  kbd: "F", blk: false },
+    { semi: 6,  kbd: "T", blk: true  },
+    { semi: 7,  kbd: "G", blk: false },
+    { semi: 8,  kbd: "Y", blk: true  },
+    { semi: 9,  kbd: "H", blk: false },
+    { semi: 10, kbd: "U", blk: true  },
+    { semi: 11, kbd: "J", blk: false },
+    { semi: 12, kbd: "K", blk: false },
+  ];
+
+  function triggerPlayPad(padIdx) {
+    const pads = $("pk-surface")?._pads || getPlayPads();
+    const p = pads[padIdx];
+    if (!p) return;
+    const barObj = { root: p.root, quality: p.quality, ext: p.ext || 0, inv: 0, oct: 0, pat: 0 };
+    const prevNotes = state.playHistory.length ? ctVoice(state.playHistory[state.playHistory.length - 1]).notes : null;
+    const notes = state.tracks[0].vlead ? voiceLedNotes(barObj, prevNotes) : ctVoice(barObj).notes;
+    synth.playChord(notes, state.tracks[0], 0.85);
+    midi.sendNotes(notes, true, 96, 0);
+    setTimeout(() => midi.sendNotes(notes, false, 0, 0), 480);
+    pushPlayHistory(p.root, p.quality);
+    const name = formatBarName(barObj);
+    const rn = formatRoman(barObj, state.keyRoot);
+    if ($("pk-live-info")) $("pk-live-info").innerHTML = `PLAYING <strong>${name}</strong> ${rn}`;
+    if (state.recArmed) {
+      recordPlayedChord(barObj);
+    } else {
+      renderHeaderChord(barObj);
+      renderPlayKeys();
+    }
+  }
+
+  function triggerPlaySurfaceNote(midiNote, topMode) {
+    const pc = mod12(midiNote);
+    const CM = typeof CanonModel !== "undefined" ? CanonModel : null;
+    const km = CM ? CM.buildKeyMap(state.playHistory, state.keyRoot, scaleMaskOf(state.keyRoot, state.scale), topMode) : null;
+    const pick = km ? km.map[pc] : { root: pc, quality: isMinorKey(state.scale) ? 1 : 0, band: 3 };
+    const barObj = { root: pick.root, quality: pick.quality, ext: 0, inv: 0, oct: 0, pat: 0 };
+    const prevNotes = state.playHistory.length ? ctVoice(state.playHistory[state.playHistory.length - 1]).notes : null;
+    const notes = (topMode && CM)
+      ? CM.voiceUnderTop(pick.root, pick.quality, midiNote)
+      : (state.tracks[0].vlead ? voiceLedNotes(barObj, prevNotes) : ctVoice(barObj).notes);
+    synth.playChord(notes, state.tracks[0], 0.85);
+    midi.sendNotes(notes, true, 96, 0);
+    setTimeout(() => midi.sendNotes(notes, false, 0, 0), 480);
+    pushPlayHistory(pick.root, pick.quality);
+    const name = formatBarName(barObj);
+    const rn = formatRoman(barObj, state.keyRoot);
+    const tag = topMode ? `TOP ${pcName(pc)} → ` : "";
+    if ($("pk-live-info")) $("pk-live-info").innerHTML = `${tag}<strong>${name}</strong> ${rn}`;
+    if (state.recArmed) {
+      recordPlayedChord(barObj, topMode ? notes : null);
+    } else {
+      renderHeaderChord(barObj);
+      renderPlayKeys();
+    }
+  }
+
+  function renderPlayKeys() {
+    const surf = $("pk-surface");
+    if (!surf) return;
+    document.querySelectorAll("[data-pk-mode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.pkMode === state.keysMode);
+    });
+    if (state.keysMode === "pads") {
+      const pads = getPlayPads();
+      surf._pads = pads;
+      surf.className = "pk-pads";
+      surf.innerHTML = pads.map((p, i) => {
+        const barObj = { root: p.root, quality: p.quality, ext: p.ext || 0, inv: 0, oct: 0 };
+        return `<button class="pk-pad" type="button" data-pk-pad="${i}" data-band="${p.band}">` +
+          `<span class="pk-pad-strip"></span>` +
+          `<span class="pk-kbd">${PAD_KEYS[i] || ""}</span>` +
+          `<span class="pk-ch">${formatBarName(barObj)}</span>` +
+          `<span class="pk-rn">${formatRoman(barObj, state.keyRoot)}</span>` +
+        `</button>`;
+      }).join("");
+      return;
+    }
+
+    const topMode = state.keysMode === "top";
+    const CM = typeof CanonModel !== "undefined" ? CanonModel : null;
+    const km = CM ? CM.buildKeyMap(state.playHistory, state.keyRoot, scaleMaskOf(state.keyRoot, state.scale), topMode) : null;
+    const baseMidi = topMode ? 60 : 48; // CANON TOP plays C4..C5 melody; CANON plays C3..C4 roots
+    surf.className = "pk-piano";
+    surf.innerHTML = PIANO_KEYS.map((k) => {
+      const midiNote = baseMidi + k.semi;
+      const pc = mod12(midiNote);
+      const pick = km ? km.map[pc] : { root: pc, quality: 0, band: 3 };
+      const chName = formatBarName({ root: pick.root, quality: pick.quality, ext: 0, inv: 0, oct: 0 });
+      return `<button class="pk-key${k.blk ? " blk" : ""}" type="button" data-pk-midi="${midiNote}" data-band="${pick.band}">` +
+        `<span class="pk-pad-strip"></span>` +
+        `<span class="pk-kbd">${k.kbd}</span>` +
+        `<span class="pk-note-lbl">${pcName(pc)}</span>` +
+        `<span class="pk-chord-lbl">${chName}</span>` +
+      `</button>`;
+    }).join("");
+  }
+
+  /* ---- 1-Click Shareable Song Link (#song=...) ---- */
+  async function encodeSongHashPayload() {
+    const compact = {
+      v: 2,
+      k: state.keyRoot,
+      s: state.scale,
+      sh: state.useSharps ? 1 : 0,
+      b: state.bpm,
+      r: state.rate,
+      l: loopLen(),
+      g: state.groove,
+      sw: state.swing,
+      vc: synth.voice,
+      bars: state.bars.slice(0, loopLen()).map((x) => [x.root, x.quality, x.ext, x.inv, x.oct || 0, x.pat || 0]),
+    };
+    const raw = new TextEncoder().encode(JSON.stringify(compact));
+    const toB64Url = (bytes) => {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    if (typeof CompressionStream !== "undefined") {
+      const cs = new CompressionStream("gzip");
+      const outPromise = new Response(cs.readable).arrayBuffer();
+      const w = cs.writable.getWriter();
+      await w.write(raw);
+      await w.close();
+      return toB64Url(new Uint8Array(await outPromise));
+    }
+    return `u:${toB64Url(raw)}`;
+  }
+
+  async function decodeSongHashPayload(payload) {
+    const fromB64Url = (str) => {
+      const pad = "=".repeat((4 - (str.length % 4)) % 4);
+      const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    let bytes;
+    if (payload.startsWith("u:")) {
+      bytes = fromB64Url(payload.slice(2));
+    } else if (typeof DecompressionStream !== "undefined") {
+      const raw = fromB64Url(payload);
+      const ds = new DecompressionStream("gzip");
+      const outPromise = new Response(ds.readable).arrayBuffer();
+      const w = ds.writable.getWriter();
+      await w.write(raw);
+      await w.close();
+      bytes = new Uint8Array(await outPromise);
+    } else {
+      return null;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  async function shareSongLink(triggerBtn) {
+    try {
+      const payload = await encodeSongHashPayload();
+      const url = `${window.location.origin}${window.location.pathname}#song=${payload}`;
+      try { history.replaceState(null, "", `#song=${payload}`); } catch {}
+      try { await navigator.clipboard.writeText(url); } catch {}
+      if (triggerBtn) {
+        const orig = triggerBtn.textContent;
+        triggerBtn.textContent = "COPIED ✓";
+        triggerBtn.classList.add("live");
+        setTimeout(() => { triggerBtn.textContent = orig; triggerBtn.classList.remove("live"); }, 1600);
+      }
+    } catch {}
+  }
+
+  async function restoreFromUrlHash() {
+    const hash = window.location.hash || "";
+    const m = hash.match(/song=([^&]+)/);
+    if (!m) return false;
+    try {
+      const d = await decodeSongHashPayload(m[1]);
+      if (!d || !Array.isArray(d.bars) || !d.bars.length) return false;
+      state.keyRoot = mod12(Number(d.k) || 0);
+      state.scale = Math.max(0, Math.min(SCALES.length - 1, Number(d.s) || 0));
+      state.useSharps = Boolean(d.sh);
+      state.bpm = Math.max(40, Math.min(240, Number(d.b) || 116));
+      state.rate = Math.max(0, Math.min(2, Number(d.r) || 1));
+      state.loopBars = Math.max(1, Math.min(16, Number(d.l) || d.bars.length));
+      if (typeof d.g === "string" && StudioAudio?.GROOVES?.[d.g]) state.groove = d.g;
+      if (typeof d.sw === "number") state.swing = Math.max(0, Math.min(60, d.sw));
+      if (typeof d.vc === "string" && VOICE_MODES_PREVIEW.some((v) => v.id === d.vc)) synth.voice = d.vc;
+      state.bars = Array.from({ length: 16 }, (_, i) => {
+        const row = d.bars[i];
+        return row
+          ? { root: row[0], quality: row[1] || 0, ext: row[2] || 0, inv: row[3] || 0, oct: row[4] || 0, pat: row[5] || 0, customNotes: null }
+          : { root: CT_NO_CHORD, quality: 0, ext: 0, inv: 0, oct: 0, pat: 0, customNotes: null };
+      });
+      state.focus = 0;
+      state.selectedBars = new Set([0]);
+      if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+      return true;
+    } catch { return false; }
+  }
+
+  /* ---- 1-Click Offline 16-bit Stereo .WAV Export ---- */
+  async function exportWavFile(triggerBtn) {
+    if (typeof StudioAudio === "undefined") return;
+    const orig = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) { triggerBtn.textContent = "RENDER…"; triggerBtn.disabled = true; }
+    try {
+      synth.prewarmFelt();
+      if (synth.voice === "felt" && !synth.wasmMod && typeof getCanonWasm === "function") {
+        try { synth.wasmMod = await getCanonWasm(); } catch {}
+      }
+      const len = loopLen();
+      const blob = await StudioAudio.renderArrangementToWav({
+        bpm: state.bpm,
+        rate: state.rate,
+        loopLen: len,
+        grooveId: state.groove,
+        swing: state.swing,
+        voiceMode: synth.voice,
+        tracks: state.tracks,
+        loops: 2,
+        getBarData: (b) => {
+          const eff = effectiveBar(b);
+          if (!eff) return null;
+          return {
+            notes: voiceSpineBar(b).notes,
+            isHold: state.bars[b].root === CT_HOLD,
+            pat: CT_PAT[state.bars[b].pat] || CT_PAT[0],
+          };
+        },
+        getFeltBuffer: (c, m) => synth.getFeltBuffer(c, m),
+      });
+      const slug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `canon-sloop-${slug}-${state.bpm}bpm.wav`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err) {
+      alert(`WAV export failed: ${err?.message || err}`);
+    } finally {
+      if (triggerBtn) { triggerBtn.textContent = orig || ".WAV"; triggerBtn.disabled = false; }
+    }
+  }
+
+  /* ---- Sample-Accurate Web Audio Lookahead Clock (4 Tracks: Chords + Bass + Arp + Drums + Swing + Count-in) ---- */
+  let visualTimers = [];
+
+  function clearVisualTimers() {
+    for (const id of visualTimers) clearTimeout(id);
+    visualTimers = [];
+  }
+
   function startTransport() {
     stopTransport();
+    const ctx = synth.ensure();
+    if (!ctx) return;
+    synth.setTempo(state.bpm);
     state.playing = true;
     state.playBar = 0;
     state.playBeat = 0;
-    const tick = () => {
-      if (!state.playing) return;
-      const len = loopLen();
-      const b = state.playBar % len;
-      const bt = state.playBeat;
-      const eff = effectiveBar(b);
-      const isHold = state.bars[b].root === CT_HOLD;
-      const pt = CT_PAT[state.bars[b].pat] || CT_PAT[0];
-      const beatMs = (60000 / state.bpm) * (state.rate === 0 ? 0.5 : state.rate === 2 ? 2 : 1);
-      if (eff && !(isHold && bt === 0) && ((pt.hit >> bt) & 1)) {
-        let durBeats = 1;
-        for (let k = bt + 1; k < 4; k++) {
-          if ((pt.tie >> k) & 1) durBeats++;
-          else break;
-        }
-        const { notes } = voiceSpineBar(b);
-        synth.playChord(notes, state.tracks[0], (beatMs * durBeats) / 1000 * 0.92);
-        midi.sendNotes(notes, true, 96, 0);
-        setTimeout(() => midi.sendNotes(notes, false, 0, 0), beatMs * durBeats * 0.85);
-      }
-      renderSequencer();
-      const liveLens = state.playmode ? state.playLens : state.view;
-      if (liveLens === "score") updateScoreOverlay();
-      else if (liveLens === "midi") renderPianoRoll();
-      else if (state.playmode && liveLens === "quiet") renderPlayVis();
-      state.playBeat = (bt + 1) % 4;
-      if (state.playBeat === 0) state.playBar = (b + 1) % len;
-      playTimer = setTimeout(tick, beatMs);
+
+    let countInBeats = state.recArmed ? 4 : 0;
+    let curBar = 0;
+    let curStep16 = 0;
+    let nextStepTime = ctx.currentTime + 0.04;
+    const LOOKAHEAD_SEC = 0.11;
+
+    const scheduleVisual = (audioTime, b, bt) => {
+      const delayMs = Math.max(0, (audioTime - ctx.currentTime) * 1000);
+      const tid = setTimeout(() => {
+        if (!state.playing) return;
+        state.playBar = b;
+        state.playBeat = bt;
+        renderSequencer();
+        const liveLens = state.playmode ? state.playLens : state.view;
+        if (liveLens === "score") updateScoreOverlay();
+        else if (liveLens === "midi") renderPianoRoll();
+        else if (state.playmode && liveLens === "quiet") renderPlayVis();
+      }, delayMs);
+      visualTimers.push(tid);
+      if (visualTimers.length > 64) visualTimers.shift();
     };
-    tick();
+
+    const scheduleStep = () => {
+      if (!state.playing) return;
+      while (nextStepTime < ctx.currentTime + LOOKAHEAD_SEC) {
+        const beatSec = (60 / state.bpm) * (state.rate === 0 ? 0.5 : state.rate === 2 ? 2 : 1);
+        const stepSec = beatSec / 4;
+
+        // 4-beat woodblock count-in when REC is armed
+        if (countInBeats > 0) {
+          synth.playClick(countInBeats === 4, nextStepTime);
+          countInBeats--;
+          nextStepTime += beatSec;
+          continue;
+        }
+
+        const len = loopLen();
+        const b = curBar % len;
+        const st = curStep16;
+        const swingFrac = Math.max(0, Math.min(0.6, (state.swing || 0) / 100)) * 0.5;
+        const t0 = nextStepTime + ((st & 1) ? stepSec * swingFrac : 0);
+
+        const eff = effectiveBar(b);
+        const notes = eff ? voiceSpineBar(b).notes : [];
+        const grv = StudioAudio?.GROOVES?.[state.groove] || StudioAudio?.GROOVES?.off;
+
+        // Track 1: Chords on quarter-beat boundaries (st % 4 === 0)
+        if ((st & 3) === 0) {
+          const bt = st >> 2;
+          scheduleVisual(t0, b, bt);
+          const isHold = state.bars[b].root === CT_HOLD;
+          const pt = CT_PAT[state.bars[b].pat] || CT_PAT[0];
+          if (eff && notes.length && !(isHold && bt === 0) && ((pt.hit >> bt) & 1)) {
+            let durBeats = 1;
+            for (let k = bt + 1; k < 4; k++) {
+              if ((pt.tie >> k) & 1) durBeats++; else break;
+            }
+            const durSec = beatSec * durBeats * 0.92;
+            synth.playChord(notes, state.tracks[0], durSec, { time: t0 });
+            if (midi.output) {
+              const delayMs = Math.max(0, (t0 - ctx.currentTime) * 1000);
+              setTimeout(() => {
+                if (!state.playing) return;
+                midi.sendNotes(notes, true, 96, 0);
+                setTimeout(() => midi.sendNotes(notes, false, 0, 0), durSec * 900);
+              }, delayMs);
+            }
+          }
+        }
+
+        // Track 2: Bass follows chord root/bass note
+        if (eff && notes.length && !state.tracks[1].mute && grv) {
+          const bVel = grv.bass[st] * (state.tracks[1].steps[st] ? 1 : 0);
+          if (bVel > 0.01) {
+            let bassMidi = notes[0];
+            while (bassMidi > 48) bassMidi -= 12;
+            while (bassMidi < 34) bassMidi += 12;
+            synth.playChord([bassMidi], state.tracks[1], stepSec * 1.85, {
+              time: t0, voiceMode: "synth", velocity: bVel * 0.85, allowStrum: false,
+            });
+          }
+        }
+
+        // Track 3: Arp / Lead follows chord tones
+        if (eff && notes.length && !state.tracks[2].mute && grv) {
+          const aVel = grv.arp[st] * (state.tracks[2].steps[st] ? 1 : 0);
+          if (aVel > 0.01) {
+            let leadMidi = notes[(st + b) % notes.length] + 12;
+            if (leadMidi > 84) leadMidi -= 12;
+            synth.playChord([leadMidi], state.tracks[2], stepSec * 1.45, {
+              time: t0, voiceMode: "synth", velocity: aVel * 0.58, allowStrum: false,
+            });
+          }
+        }
+
+        // Track 4: Multi-lane Synthesized Drums
+        if (!state.tracks[3].mute && state.groove !== "off" && grv && state.tracks[3].steps[st]) {
+          if (grv.k[st]) synth.playDrum("k", grv.k[st], state.tracks[3], t0, grv.kit);
+          if (grv.s[st]) synth.playDrum("s", grv.s[st], state.tracks[3], t0, grv.kit);
+          if (grv.h[st]) synth.playDrum("h", grv.h[st], state.tracks[3], t0, grv.kit);
+          if (grv.o[st]) synth.playDrum("o", grv.o[st], state.tracks[3], t0, grv.kit);
+          if (grv.p[st]) synth.playDrum("p", grv.p[st], state.tracks[3], t0, grv.kit);
+        }
+
+        nextStepTime += stepSec;
+        curStep16 = (curStep16 + 1) & 15;
+        if (curStep16 === 0) curBar = (b + 1) % len;
+      }
+    };
+
+    scheduleStep();
+    playTimer = setInterval(scheduleStep, 25);
     render();
   }
 
   function stopTransport() {
     state.playing = false;
     state.playBar = -1;
-    if (playTimer) { clearTimeout(playTimer); playTimer = null; }
+    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    clearVisualTimers();
     render();
   }
 
@@ -3429,6 +3944,7 @@
     if (key === "bpm") {
       state.bpm = clamp(state.bpm + delta, 40, 240);
       if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
+      synth.setTempo(state.bpm);
       midi.sendGlobalParam(G_BPM, state.bpm);
     } else if (key === "key") {
       if (delta !== 0) {
@@ -3530,6 +4046,9 @@
     const engOpts = ENGINES.map((e, i) => `<option value="${i}">${e}</option>`).join("");
     $("sel-engine").innerHTML = engOpts;
     if ($("hdr-engine")) $("hdr-engine").innerHTML = engOpts;
+    const vibeOpts = Object.entries(PROG_PRESETS).map(([k, p]) => `<option value="${k}">${p.label || k}</option>`).join("");
+    if ($("sel-vibe")) $("sel-vibe").innerHTML = vibeOpts;
+    if ($("sel-prog")) $("sel-prog").innerHTML = vibeOpts;
     $("midi-ch").innerHTML = `<option value="0">ALL</option>` + Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">CH ${i + 1}</option>`).join("");
     if ($("pick-qual")) $("pick-qual").innerHTML = CT_QUAL.map((q, i) => `<option value="${i}">${q.short}</option>`).join("");
     if ($("pick-ext"))  $("pick-ext").innerHTML  = CT_EXT.map((e, i) => `<option value="${i}">${e.name}</option>`).join("");
@@ -3687,10 +4206,66 @@
 
     // Lossless conversion exports & imports
     $("exp-mid").addEventListener("click", exportMidiFile);
+    $("exp-wav")?.addEventListener("click", (e) => exportWavFile(e.currentTarget));
     $("exp-svg").addEventListener("click", exportSvgFile);
     $("exp-xml").addEventListener("click", exportMusicXml);
     $("exp-abc").addEventListener("click", exportAbc);
     $("exp-json").addEventListener("click", exportCanonJson);
+
+    // Header Play Keys toggle & 1-click Share Link + Vibe Starter & Band Groove cycler
+    $("btn-keys-toggle")?.addEventListener("click", () => {
+      state.keysOpen = !state.keysOpen;
+      render();
+    });
+    $("btn-pk-close")?.addEventListener("click", () => {
+      state.keysOpen = false;
+      render();
+    });
+    $("btn-share-link")?.addEventListener("click", (e) => shareSongLink(e.currentTarget));
+    $("sel-vibe")?.addEventListener("change", (e) => {
+      pushUndo("Before Vibe Change");
+      loadProgressionPreset(e.target.value);
+      auditionFocus();
+      render();
+    });
+    $("btn-groove")?.addEventListener("click", () => {
+      const idx = GROOVE_ORDER.indexOf(state.groove);
+      state.groove = GROOVE_ORDER[(idx + 1) % GROOVE_ORDER.length];
+      const g = StudioAudio?.GROOVES?.[state.groove];
+      if (g) state.swing = g.swing;
+      render();
+    });
+    $("sel-groove")?.addEventListener("change", (e) => {
+      state.groove = e.target.value;
+      const g = StudioAudio?.GROOVES?.[state.groove];
+      if (g) state.swing = g.swing;
+      render();
+    });
+    $("inp-swing")?.addEventListener("input", (e) => {
+      state.swing = Math.max(0, Math.min(60, Number(e.target.value) || 0));
+      schedulePersistPatch();
+    });
+    document.querySelectorAll("[data-pk-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.keysMode = btn.dataset.pkMode;
+        renderPlayKeys();
+      });
+    });
+    $("pk-surface")?.addEventListener("pointerdown", (e) => {
+      const pad = e.target.closest("[data-pk-pad]");
+      if (pad) {
+        pad.classList.add("pressed");
+        setTimeout(() => pad.classList.remove("pressed"), 180);
+        triggerPlayPad(Number(pad.dataset.pkPad));
+        return;
+      }
+      const key = e.target.closest("[data-pk-midi]");
+      if (key) {
+        key.classList.add("pressed");
+        setTimeout(() => key.classList.remove("pressed"), 180);
+        triggerPlaySurfaceNote(Number(key.dataset.pkMidi), state.keysMode === "top");
+      }
+    });
 
     // Chord Chart export menu (Copy Text, .txt, ChordPro .cho, iReal Pro .html)
     const setChartMenuOpen = (open) => {
@@ -4302,6 +4877,7 @@
           const t = state.tracks[state.track];
           t.steps[st.start] = t.steps[st.start] ? 0 : 1;
           state.focus = st.start;
+          if (t.steps[st.start]) auditionTrackStep(state.track, st.start);
           render();
         }
       } else if (st.mode === "select" && st.start === st.cur) {
@@ -4340,6 +4916,7 @@
         const t = state.tracks[state.track];
         t.steps[idx] = t.steps[idx] ? 0 : 1;
         state.focus = idx;
+        if (t.steps[idx]) auditionTrackStep(state.track, idx);
         render();
       }
     });
@@ -4531,9 +5108,23 @@
       auditionFocus();
     });
     document.querySelectorAll(".trk-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.track = Number(btn.dataset.trk);
+      btn.addEventListener("click", (e) => {
+        const idx = Number(btn.dataset.trk);
+        if (e.altKey) {
+          state.tracks[idx].mute = state.tracks[idx].mute ? 0 : 1;
+          midi.sendTrackParam(idx, P.MUTE, state.tracks[idx].mute);
+          render();
+          return;
+        }
+        state.track = idx;
         midi.sendSysEx(27, [state.track]);
+        render();
+      });
+      btn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const idx = Number(btn.dataset.trk);
+        state.tracks[idx].mute = state.tracks[idx].mute ? 0 : 1;
+        midi.sendTrackParam(idx, P.MUTE, state.tracks[idx].mute);
         render();
       });
     });
@@ -4607,7 +5198,39 @@
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
-      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+      if (e.repeat) return;
+      // When Play Keys strip is open, QWERTY keys play Pads (A–K) or Chromatic CANON/CANON TOP keys (A W S E D F T G Y H U J K)
+      if (state.keysOpen && !state.playmode && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const ch = e.key.toUpperCase();
+        if (state.keysMode === "pads") {
+          const pi = PAD_KEYS.indexOf(ch);
+          if (pi >= 0) {
+            e.preventDefault();
+            const el = document.querySelector(`[data-pk-pad="${pi}"]`);
+            if (el) { el.classList.add("pressed"); setTimeout(() => el.classList.remove("pressed"), 180); }
+            triggerPlayPad(pi);
+            return;
+          }
+        } else {
+          const pk = PIANO_KEYS.find((k) => k.kbd === ch);
+          if (pk) {
+            e.preventDefault();
+            const baseMidi = state.keysMode === "top" ? 60 : 48;
+            const midiNote = baseMidi + pk.semi;
+            const el = document.querySelector(`[data-pk-midi="${midiNote}"]`);
+            if (el) { el.classList.add("pressed"); setTimeout(() => el.classList.remove("pressed"), 180); }
+            triggerPlaySurfaceNote(midiNote, state.keysMode === "top");
+            return;
+          }
+        }
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        state.keysOpen = !state.keysOpen;
+        render();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo(); else undo();
@@ -4777,6 +5400,17 @@
       renderRhythmStrip();
       syncMobileUI();
     });
+    $("mob-btn-groove")?.addEventListener("click", () => {
+      $("btn-groove")?.click();
+      syncMobileUI();
+    });
+    $("mob-btn-keys")?.addEventListener("click", () => {
+      closeAllSheets();
+      state.keysOpen = !state.keysOpen;
+      render();
+    });
+    $("mob-btn-share")?.addEventListener("click", (e) => shareSongLink(e.currentTarget));
+    $("mob-btn-wav")?.addEventListener("click", (e) => exportWavFile(e.currentTarget));
     $("mob-bpm-dec")?.addEventListener("click", () => {
       state.bpm = Math.max(40, state.bpm - 2);
       if ($("inp-bpm")) $("inp-bpm").value = String(state.bpm);
@@ -4833,8 +5467,9 @@
     $("mob-q-playmode")?.addEventListener("click", () => { closeAllSheets(); $("btn-playmode")?.click(); });
   }
 
-  function init() {
-    restorePersistedPatch();
+  async function init() {
+    const fromHash = await restoreFromUrlHash();
+    if (!fromHash) restorePersistedPatch();
     bindEvents();
     render();
     synth.startScope();

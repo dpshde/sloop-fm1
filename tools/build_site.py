@@ -34,7 +34,8 @@ THEME = ROOT / "docs/webapp/canon-site"           # canon.css, wordmark, icon, f
 ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
-FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "live.html", "live.js", "changelog",
+FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "live.html", "live.js",
+         "canon-model.js", "studio-audio.js", "changelog", "try",
          "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css", "canon-wordmark.png",
          "fonts", "wasm", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
 
@@ -170,6 +171,8 @@ def stage(allow_dirty):
     shutil.copy2(THEME / "guide-install.js", SITE / "guide-install.js")
     shutil.copy2(THEME / "live.html", SITE / "live.html")
     shutil.copy2(THEME / "live.js", SITE / "live.js")
+    shutil.copy2(THEME / "canon-model.js", SITE / "canon-model.js")
+    shutil.copy2(THEME / "studio-audio.js", SITE / "studio-audio.js")
     shutil.copy2(THEME / "canon.css", SITE / "canon.css")
     shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
     shutil.copytree(THEME / "fonts", SITE / "fonts")
@@ -177,6 +180,17 @@ def stage(allow_dirty):
         shutil.copytree(THEME / "wasm", SITE / "wasm")
     if (THEME / "changelog").is_dir():
         shutil.copytree(THEME / "changelog", SITE / "changelog")
+    try_src = ROOT / "build/emu" if (ROOT / "build/emu/sloop-emu.wasm").is_file() else ROOT / "docs/webapp/try"
+    if not (try_src / "index.html").is_file():
+        die("missing browser FM-1 emulator in build/emu or docs/webapp/try")
+    shutil.copytree(try_src, SITE / "try")
+    try_html_path = SITE / "try" / "index.html"
+    try_html = try_html_path.read_text(encoding="utf-8")
+    try_html = try_html.replace(
+        '<a href="../installer/">Install</a><a href="../editor/">Editor</a>',
+        '<a href="../">Home &amp; Installer</a><a href="../live.html">Studio</a><a href="../guide.html">Handbook</a>',
+    )
+    try_html_path.write_text(try_html, encoding="utf-8")
     (SITE / "404.html").write_text('<!DOCTYPE html><meta charset="utf-8"><title>Not found</title>'
                                    '<p>Not found. <a href="/">SLOOP installer</a></p>\n')
     version = {"version": meta["version"], "product": product, "sha256": sha, "bytes": len(raw), "commit": ref,
@@ -194,6 +208,16 @@ def stage(allow_dirty):
         "connect-src 'self'",
         "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
     ])
+    try_csp = "; ".join([
+        "default-src 'none'",
+        "script-src 'self' 'wasm-unsafe-eval' " + " ".join(csp_hashes(try_html, "script")),
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "worker-src 'self'",
+        "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+    ])
     (SITE / "_headers").write_text(f"""/*
   Content-Security-Policy: {csp}
   X-Content-Type-Options: nosniff
@@ -202,6 +226,9 @@ def stage(allow_dirty):
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: midi=(self), camera=(), microphone=(), geolocation=(), usb=()
   Strict-Transport-Security: max-age=31536000
+/try/*
+  Content-Security-Policy: {try_csp}
+  Cache-Control: no-cache
 /
   Cache-Control: no-cache
 /index.html
@@ -215,6 +242,10 @@ def stage(allow_dirty):
 /live.html
   Cache-Control: no-cache
 /live.js
+  Cache-Control: no-cache
+/canon-model.js
+  Cache-Control: no-cache
+/studio-audio.js
   Cache-Control: no-cache
 /fonts/*
   Cache-Control: public, max-age=604800

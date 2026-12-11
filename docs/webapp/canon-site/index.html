@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Canon SLOOP for the M-VAVE FM-1: WebMIDI firmware installer, tactile OP-Z style Live Companion, and printed Field Handbook.">
-<title>Canon SLOOP — M-VAVE FM-1 Firmware, Live Companion &amp; Handbook</title>
+<meta name="description" content="Canon SLOOP: play chords, 4-track grooves, Felt Piano, 13 synth engines, and sheet music right in your browser — or flash it to the M-VAVE FM-1.">
+<title>Canon SLOOP — Browser Music Studio, Virtual FM-1 &amp; Hardware Firmware</title>
 <link rel="icon" href="./icon-192.png">
 <link rel="preload" as="font" type="font/woff2" href="./fonts/libre-baskerville.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="./fonts/libre-baskerville-italic.woff2" crossorigin>
@@ -24,12 +24,13 @@
         <span class="brand-tag">SLOOP · FM-1</span>
       </a>
       <nav class="site-nav" aria-label="Canon SLOOP pages">
-        <a class="nav-link current" href="#install">Installer</a>
         <a class="nav-link live-link" href="./live.html">
           <span class="led-dot" aria-hidden="true"></span>
-          Live Companion
+          Studio
         </a>
+        <a class="nav-link" href="./try/">Virtual FM-1</a>
         <a class="nav-link" href="./guide.html">Handbook</a>
+        <a class="nav-link current" href="#install">Installer</a>
         <button class="lang" id="lang" type="button">日本語</button>
       </nav>
     </header>
@@ -40,18 +41,22 @@
       <!-- HERO: EDITORIAL INTRO + REAL 240x240 FM-1 LCD SPECIMEN -->
       <section class="hero" aria-label="Overview">
         <div>
-          <p class="eyebrow">M-VAVE FM-1 · Track 1 Harmonic Spine · SLOOP 2.8.5</p>
-          <h1>Canon SLOOP for the M-VAVE FM-1</h1>
-          <p class="lede">SLOOP, the 4-track live groovebox firmware, with an on-device harmony co-pilot on Track 1. Play a chord and Canon's 996-byte model suggests what comes next — Safe, Color, or Bold — with no phone and no cloud, while keeping every SLOOP synth engine, drum kit, punch-in effect, and song mode intact.</p>
+          <p class="eyebrow">Play in Any Browser · Optional M-VAVE FM-1 Hardware · SLOOP 2.8.5</p>
+          <h1>Make Music with Canon SLOOP</h1>
+          <p class="lede">Play chords, 4-track grooves, Felt Piano, 13 synth engines, and drums right in your browser — no hardware, no account, and no cloud required. Canon's 996-byte chord model suggests what comes next (Safe, Color, or Bold) and harmonizes melodies underneath your fingers, and optionally syncs or flashes directly to the M-VAVE FM-1.</p>
           <div class="hero-actions">
-            <a class="cta-primary" href="#install">
-              Install Firmware
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
-            </a>
-            <a class="cta-secondary" href="./live.html">
+            <a class="cta-primary" href="./live.html">
               <span class="led-dot" aria-hidden="true"></span>
-              Live Companion
+              Open Music Studio
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </a>
+            <a class="cta-secondary" href="./try/">
+              Virtual FM-1
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </a>
+            <a class="cta-secondary" href="#install">
+              Install FM-1 Firmware
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
             </a>
             <a class="cta-secondary" href="./guide.html">
               Field Handbook
@@ -72,27 +77,27 @@
         </figure>
       </section>
 
-      <!-- TWO OBVIOUS DESTINATION PORTALS: LIVE COMPANION + FIELD HANDBOOK -->
-      <section aria-label="Companion and Handbook">
+      <!-- TWO OBVIOUS DESTINATION PORTALS: MUSIC STUDIO + FIELD HANDBOOK -->
+      <section aria-label="Studio and Handbook">
         <div class="portals-head">
-          <p class="section-kicker">Companion &amp; Reference</p>
+          <p class="section-kicker">Play Now &amp; Reference</p>
         </div>
         <div class="portals">
           <a class="portal portal-live" href="./live.html">
             <div class="portal-bar">
-              <span class="portal-bar-left"><span class="led-dot" aria-hidden="true"></span>FM-1 Live Companion</span>
-              <span>/live.html · WebMIDI</span>
+              <span class="portal-bar-left"><span class="led-dot" aria-hidden="true"></span>Canon SLOOP Studio</span>
+              <span>/live.html · No Hardware Needed</span>
             </div>
             <div class="portal-media">
               <div class="portal-frame">
-                <img src="./changelog/2026-12-06-live-stage.png" width="840" height="520" alt="FM-1 Live Companion quiet visualizer displaying Fmaj7 chord and pitch-class dots">
+                <img src="./changelog/2026-12-06-live-stage.png" width="840" height="520" alt="Canon SLOOP Studio quiet visualizer displaying Fmaj7 chord and pitch-class dots">
               </div>
             </div>
             <div class="portal-body">
-              <h2 class="portal-title">Live Companion</h2>
-              <p class="portal-desc">Tactile hardware grid display over USB-MIDI. Bidirectional live sync with the FM-1 CHORDS screen, real-time grand-staff engraving, DAW piano roll, Felt Piano preview, and lossless exports (.mid, .musicxml, .svg, .cho).</p>
+              <h2 class="portal-title">Music Studio &amp; Companion</h2>
+              <p class="portal-desc">Playable Chord Pads, CANON TOP melody harmonization, 4-track grooves (Bass, Arp, Drums), Felt Piano &amp; 13 synth engines, engraved sheet music, DAW piano roll, shareable song links, and .WAV/.MID/.XML export — plus optional FM-1 USB-MIDI sync.</p>
               <span class="portal-cta">
-                Launch Live Companion
+                Open Music Studio
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
               </span>
             </div>
@@ -111,7 +116,7 @@
             </div>
             <div class="portal-body">
               <h2 class="portal-title">Canon SLOOP Handbook</h2>
-              <p class="portal-desc">Every screen, held-button layer, knob turn, and SLOOP 2.8.5 page set like a printed book with instant command-bar search, real FM-1 LCD figures, and the illustrated firmware changelog.</p>
+              <p class="portal-desc">Every screen, held-button layer, knob turn, and SLOOP 2.8.5 page set like a printed book with instant command-bar search, real FM-1 LCD figures, the illustrated firmware changelog, and the <span style="text-decoration:underline;">Virtual FM-1</span> browser emulator.</p>
               <span class="portal-cta">
                 Open Field Handbook
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>

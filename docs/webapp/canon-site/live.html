@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="FM-1 Companion Webapp: tactile hardware grid UI for M-VAVE FM-1 SLOOP with full Canon Chord Track customizations over WebMIDI.">
-<title>FM-1 — Canon SLOOP Companion</title>
+<meta name="description" content="Canon SLOOP Studio: playable 4-track chord & groovebox instrument, Felt Piano, sheet music engraving, DAW piano roll, and optional M-VAVE FM-1 WebMIDI sync.">
+<title>Canon SLOOP Studio — Chords, Groovebox &amp; FM-1 Companion</title>
 <link rel="icon" href="./icon-192.png">
 <link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-bold.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="./fonts/amaron-regular.woff2" crossorigin>
@@ -3353,6 +3353,214 @@ a { color: inherit; text-decoration: none; }
     }
   }
 }
+
+/* ---- Standalone Play Keys / Chord Pads Strip, Vibe & Groove Controls, Conditional HW Chrome ---- */
+.sync-group.hw-hidden { display: none; }
+.vibe-select {
+  height: 26px;
+  padding: 0 7px;
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+  cursor: pointer;
+}
+.vibe-select:hover { border-color: var(--ink); }
+.groove-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  background: var(--cell);
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  cursor: pointer;
+}
+.groove-btn.on {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.groove-btn:hover:not(.on) { background: var(--cell-alt); color: var(--ink); }
+.trk-btn.muted { opacity: 0.42; text-decoration: line-through; }
+.trk-btn .trk-mute-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-left: 3px;
+}
+.trk-btn.muted .trk-mute-dot { background: var(--line-strong); }
+
+.play-keys-dock {
+  display: flex;
+  flex-direction: column;
+  background: var(--cell);
+  border-top: 2px solid var(--ink);
+  flex-shrink: 0;
+}
+.play-keys-dock.hidden { display: none; }
+.pk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--cell-alt);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.pk-modes {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  background: var(--cell);
+}
+.pk-mode-btn {
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  background: transparent;
+  padding: 4px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  cursor: pointer;
+}
+.pk-mode-btn:last-child { border-right: 0; }
+.pk-mode-btn.active { background: var(--ink); color: var(--ink-inv); }
+.pk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--label);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-status strong { color: var(--ink); font-size: 13px; }
+.pk-rec-badge {
+  padding: 1px 6px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.pk-rec-badge.hidden { display: none; }
+.pk-close {
+  border: 1px solid var(--line-strong);
+  background: var(--cell);
+  padding: 3px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--label);
+  cursor: pointer;
+}
+.pk-close:hover { background: var(--ink); color: var(--ink-inv); }
+
+.pk-pads {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+.pk-pad {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 70px;
+  padding: 8px 4px 6px;
+  background: var(--cell);
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  color: var(--ink);
+  transition: background 0.06s;
+}
+.pk-pad:hover { background: var(--cell-alt); }
+.pk-pad.pressed { background: var(--ink); color: var(--ink-inv); }
+.pk-pad.pressed .pk-rn, .pk-pad.pressed .pk-kbd { color: var(--gold-hi); }
+.pk-pad-strip {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: transparent;
+}
+.pk-pad[data-band="0"] .pk-pad-strip { background: #8f8a80; }
+.pk-pad[data-band="1"] .pk-pad-strip { background: var(--yellow); }
+.pk-pad[data-band="2"] .pk-pad-strip { background: var(--ink); }
+.pk-ch { font-size: 16px; font-weight: 700; line-height: 1.1; }
+.pk-rn { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--label); }
+.pk-kbd {
+  position: absolute;
+  top: 5px; right: 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--dial);
+}
+
+.pk-piano {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+.pk-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76px;
+  padding: 7px 2px 5px;
+  background: var(--cell);
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  color: var(--ink);
+}
+.pk-key.blk {
+  background: var(--strip);
+}
+[data-theme="dark"] .pk-key.blk { background: #14110e; }
+.pk-key:hover { background: var(--cell-alt); }
+.pk-key.pressed { background: var(--green); color: #fff; }
+.pk-key.pressed .pk-rn, .pk-key.pressed .pk-kbd { color: #fff; }
+.pk-key[data-band="0"] .pk-pad-strip { background: #8f8a80; }
+.pk-key[data-band="1"] .pk-pad-strip { background: var(--yellow); }
+.pk-key[data-band="2"] .pk-pad-strip { background: var(--red); }
+.pk-note-lbl { font-family: var(--mono); font-size: 11px; font-weight: 700; opacity: 0.72; }
+.pk-chord-lbl { font-size: 12px; font-weight: 700; line-height: 1.05; text-align: center; }
+
+@media (max-width: 820px) {
+  .pk-bar { padding: 6px 10px; flex-wrap: wrap; }
+  .pk-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pk-pad { min-height: 60px; }
+  .pk-piano {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pk-key { flex: 0 0 54px; min-height: 74px; }
+  .pk-kbd { display: none; }
+}
 </style>
 </head>
 <body data-view="chord">
@@ -3387,10 +3595,12 @@ a { color: inherit; text-decoration: none; }
           <div id="undo-pop-list" class="undo-pop-list"></div>
         </div>
       </div>
-      <div class="sync-group" aria-label="FM-1 Hardware Sync">
+      <div class="sync-group hw-hidden" id="hw-sync-group" aria-label="FM-1 Hardware Sync">
         <button id="btn-sync-push" class="hdr-btn" type="button" title="Push 16-bar Spine to FM-1 Track 1">PUSH</button>
         <button id="btn-sync-pull" class="hdr-btn" type="button" title="Pull Track 1 steps from FM-1">PULL</button>
       </div>
+      <button id="btn-keys-toggle" class="hdr-btn" type="button" title="Open playable Chord Pads, QWERTY keys & CANON / CANON TOP mode (K)">KEYS</button>
+      <button id="btn-share-link" class="hdr-btn" type="button" title="Copy a direct playable link to this song (no account needed)">SHARE</button>
       <button id="btn-playmode" class="hdr-pm" type="button" title="Enter Playmode (F · Visualizer: V)" aria-label="Enter Playmode">
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -3555,6 +3765,8 @@ a { color: inherit; text-decoration: none; }
                       <svg class="dice-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.45"></rect><circle cx="5.2" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="5.2" r="1.15" fill="currentColor"></circle><circle cx="8" cy="8" r="1.15" fill="currentColor"></circle><circle cx="5.2" cy="10.8" r="1.15" fill="currentColor"></circle><circle cx="10.8" cy="10.8" r="1.15" fill="currentColor"></circle></svg>
                       <span class="shuffle-all-lbl">SHUFFLE ALL</span>
                     </button>
+                    <select id="sel-vibe" class="vibe-select" aria-label="Load musical starter vibe" title="Load a musical starter (chords + groove + tempo)"></select>
+                    <button id="btn-groove" class="groove-btn on" type="button" title="Cycle 4-track band accompaniment (Bass + Arp + Drums) — click to switch groove or turn off">GROOVE: NEO-SOUL</button>
                     <div class="sug-type-wrap" title="Type chord(s) or Roman numerals (e.g. F#m7b5, vi7, Dm7 G7 Cmaj9). Enter: replace · Shift+Enter: append · / to focus">
                       <input id="inp-type-chord" class="sug-type-inp" type="text" autocomplete="off" spellcheck="false" placeholder="Type chord… ( / )" aria-label="Type chord to replace or append">
                       <button id="btn-type-append" class="sug-type-add" type="button" title="Append typed chord as a new bar (Shift+Enter)" aria-label="Append chord">+</button>
@@ -3778,6 +3990,7 @@ a { color: inherit; text-decoration: none; }
               <button id="exp-xml" class="conv-btn" type="button" data-only="score" title="Download lossless MusicXML sheet music (.musicxml)">.XML</button>
               <button id="exp-abc" class="conv-btn" type="button" data-only="score" title="Download lossless ABC notation (.abc)">.ABC</button>
               <button id="exp-mid" class="conv-btn primary" type="button" data-only="midi" title="Download lossless Standard MIDI File (.mid)">.MID</button>
+              <button id="exp-wav" class="conv-btn" type="button" title="Render 2 loops of your 4-track mix to 16-bit stereo audio (.wav)">.WAV</button>
               <button id="exp-json" class="conv-btn" type="button" data-only="midi" title="Download lossless Canon Spine JSON">.JSON</button>
               <button id="btn-chart-menu" class="conv-btn" type="button" title="Export or copy Chord Chart (.txt, ChordPro .cho, iReal Pro)" aria-expanded="false">CHART ▾</button>
               <button id="btn-open-canon" class="conv-btn" type="button" title="Open and preview this score instantly in Canon Convert (canonchords.com/convert)">CANON ↗</button>
@@ -3831,6 +4044,23 @@ a { color: inherit; text-decoration: none; }
         <div id="imported-sections-bar" class="hidden" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 6px 0;font-family:var(--mono);font-size:11px;"></div>
         <div id="seq-grid" class="seq-grid" aria-label="Active Spine bars"></div>
       </section>
+
+      <!-- COLLAPSIBLE PLAYABLE KEYS / CHORD PADS STRIP (PADS · CANON · CANON TOP) -->
+      <section id="play-keys-dock" class="play-keys-dock hidden" aria-label="Playable Chord Pads and Canon Keyboard">
+        <div class="pk-bar">
+          <div class="pk-modes" role="tablist" aria-label="Play surface mode">
+            <button class="pk-mode-btn active" type="button" data-pk-mode="pads" title="8 tactile in-key & Canon suggestion pads (A–K)">PADS</button>
+            <button class="pk-mode-btn" type="button" data-pk-mode="canon" title="Play any root note; Canon 996B model picks the chord quality">CANON</button>
+            <button class="pk-mode-btn" type="button" data-pk-mode="top" title="Play any melody note on top; Canon 996B model harmonizes underneath">CANON TOP</button>
+          </div>
+          <div class="pk-status">
+            <span id="pk-rec-badge" class="pk-rec-badge hidden">REC ARMED</span>
+            <span id="pk-live-info">Tap pads or press <strong>A–K</strong> · Arm REC to capture into bars</span>
+          </div>
+          <button id="btn-pk-close" class="pk-close" type="button" title="Hide Play Keys (K)">HIDE</button>
+        </div>
+        <div id="pk-surface"></div>
+      </section>
     </main>
   </div>
 
@@ -3838,11 +4068,11 @@ a { color: inherit; text-decoration: none; }
   <footer class="statusbar">
     <div class="sb-left">
       <button id="btn-play" class="sb-btn" type="button">PLAY</button>
-      <button id="btn-rec" class="sb-pill" type="button" title="Arm MIDI chord capture"><span class="sb-led"></span>REC</button>
+      <button id="btn-rec" class="sb-pill" type="button" title="Arm chord capture from Play Keys, QWERTY, or any MIDI keyboard"><span class="sb-led"></span>REC</button>
       <span class="sb-sep" aria-hidden="true"></span>
-      <button id="btn-midi" class="sb-pill" type="button" title="Connect FM-1 over WebMIDI">
+      <button id="btn-midi" class="sb-pill" type="button" title="Connect any USB/Bluetooth MIDI keyboard or M-VAVE FM-1 over WebMIDI">
         <span class="sb-led"></span>
-        <span id="midi-status">FM-1</span>
+        <span id="midi-status">MIDI</span>
       </button>
       <a id="fw-compat-pill" class="sb-pill hidden" href="./guide.html#install" title="FM-1 firmware compatibility status" style="text-decoration:none;"></a>
       <div id="cell-bpm" class="sb-bpm-wrap" data-dial-drag="bpm" title="Drag up/down or scroll to change song tempo (40–240 BPM)">
@@ -3854,18 +4084,18 @@ a { color: inherit; text-decoration: none; }
         </svg>
         <span id="bpm-status">116 BPM</span>
       </div>
-      <button id="btn-voice-mode" class="sb-audio-chip" type="button" title="Switch preview voice: Canon Felt Piano · Pure Sine · Analog Saw · FM-1">
+      <button id="btn-voice-mode" class="sb-audio-chip" type="button" title="Switch Track 1 voice: Canon Felt Piano · 13-Engine Synth · Pure Sine · Analog Saw · FM-1 HW">
         <canvas id="scope-canvas" class="sb-scope" width="88" height="36" aria-hidden="true"></canvas>
         <span id="voice-mode-lbl">FELT</span>
       </button>
     </div>
 
     <div class="sb-center">
-      <nav style="display:inline-flex;gap:2px;" aria-label="FM-1 Tracks">
-        <button class="trk-btn active" type="button" data-trk="0"><span class="trk-sq"></span>1</button>
-        <button class="trk-btn" type="button" data-trk="1"><span class="trk-sq"></span>2</button>
-        <button class="trk-btn" type="button" data-trk="2"><span class="trk-sq"></span>3</button>
-        <button class="trk-btn" type="button" data-trk="3"><span class="trk-sq"></span>4</button>
+      <nav style="display:inline-flex;gap:2px;" aria-label="4 Tracks (click to select, right-click or Alt+click to mute)">
+        <button class="trk-btn active" type="button" data-trk="0" title="Track 1: Chords (Alt/Right-click to mute)"><span class="trk-sq"></span>1 CHORD<span class="trk-mute-dot"></span></button>
+        <button class="trk-btn" type="button" data-trk="1" title="Track 2: Bass (Alt/Right-click to mute)"><span class="trk-sq"></span>2 BASS<span class="trk-mute-dot"></span></button>
+        <button class="trk-btn" type="button" data-trk="2" title="Track 3: Arp/Lead (Alt/Right-click to mute)"><span class="trk-sq"></span>3 ARP<span class="trk-mute-dot"></span></button>
+        <button class="trk-btn" type="button" data-trk="3" title="Track 4: Drums (Alt/Right-click to mute)"><span class="trk-sq"></span>4 DRUM<span class="trk-mute-dot"></span></button>
       </nav>
       <span class="sb-sep" aria-hidden="true"></span>
       <div class="sb-bars" title="Click number to type or scroll exact Spine bars (1–16)">
@@ -3944,6 +4174,14 @@ a { color: inherit; text-decoration: none; }
       <button id="mob-btn-rhythm" class="mob-qbtn" type="button" style="width:100%;" aria-label="Pick rhythm pattern for active bar">
         RHYTHM: <span id="mob-rhy-lbl">WHOLE</span>
       </button>
+      <div class="mob-quick-grid cols-2">
+        <button id="mob-btn-groove" class="mob-qbtn active" type="button">GROOVE: NEO-SOUL</button>
+        <button id="mob-btn-keys" class="mob-qbtn" type="button">PLAY PADS / KEYS</button>
+      </div>
+      <div class="mob-quick-grid cols-2">
+        <button id="mob-btn-share" class="mob-qbtn" type="button">COPY SHARE LINK</button>
+        <button id="mob-btn-wav" class="mob-qbtn" type="button">EXPORT .WAV AUDIO</button>
+      </div>
     </div>
   </div>
 
@@ -4009,11 +4247,11 @@ a { color: inherit; text-decoration: none; }
     </div>
     <div class="drawer-row">
       <label for="midi-in">MIDI IN</label>
-      <select id="midi-in"><option value="">No FM-1 detected</option></select>
+      <select id="midi-in"><option value="">Connect any MIDI keyboard or FM-1</option></select>
     </div>
     <div class="drawer-row">
       <label for="midi-out">MIDI OUT</label>
-      <select id="midi-out"><option value="">No FM-1 detected</option></select>
+      <select id="midi-out"><option value="">Connect any MIDI synth or FM-1</option></select>
     </div>
     <div class="drawer-row">
       <label for="midi-ch">MIDI CH</label>
@@ -4045,13 +4283,24 @@ a { color: inherit; text-decoration: none; }
       </select>
     </div>
     <div class="drawer-row">
-      <label for="sel-prog">SPINE PRESET</label>
-      <select id="sel-prog">
-        <option value="jazz">Neo-Soul (Imaj7 – vi7 – ii7 – V7)</option>
-        <option value="canon">Canon in Key (I – V – vi – iii – IV – I – IV – V)</option>
-        <option value="modal">Dorian Drift (im7 – IV7 – im7 – ♭VIImaj7)</option>
-        <option value="city">City Pop (IVmaj7 – V7 – iii7 – vi7)</option>
+      <label for="sel-prog">VIBE STARTER</label>
+      <select id="sel-prog"></select>
+    </div>
+    <div class="drawer-row">
+      <label for="sel-groove">BAND GROOVE</label>
+      <select id="sel-groove">
+        <option value="neosoul">Neo-Soul (Bass + Arp + Drums)</option>
+        <option value="lofi">Lo-Fi Chill</option>
+        <option value="house">House Four-on-Floor</option>
+        <option value="boombap">Boom-Bap</option>
+        <option value="bossa">Bossa Nova</option>
+        <option value="trap">Trap Half-Time</option>
+        <option value="off">Chords Only (Off)</option>
       </select>
+    </div>
+    <div class="drawer-row">
+      <label for="inp-swing">SWING %</label>
+      <input id="inp-swing" type="range" min="0" max="60" value="20" aria-label="Groove swing amount">
     </div>
     <div class="drawer-row">
       <label for="btn-audio">AUDIO PREVIEW</label>
@@ -4067,9 +4316,10 @@ a { color: inherit; text-decoration: none; }
       </div>
     </div>
     <p class="drawer-note">
-      <a href="./" style="text-decoration:underline;color:var(--ink);">← Home &amp; Firmware Installer</a> ·
-      <a href="./guide.html" style="text-decoration:underline;color:var(--ink);">Open Canon SLOOP Handbook →</a><br>
-      Connect the M-VAVE FM-1 over USB in Chrome/Edge. Uses SLOOP SysEx (<code>F0 7D 46 4C</code>) for live parameter sync and Track 1 64-step Spine push/pull, plus standard MIDI Note On/Off.
+      <a href="./" style="text-decoration:underline;color:var(--ink);">← Home &amp; Installer</a> ·
+      <a href="./try/" style="text-decoration:underline;color:var(--ink);">Virtual FM-1 Emulator</a> ·
+      <a href="./guide.html" style="text-decoration:underline;color:var(--ink);">Handbook →</a><br>
+      Works standalone in any browser — no hardware required. Plug in any USB/Bluetooth MIDI keyboard to play and record chords, or connect an M-VAVE FM-1 over USB in Chrome/Edge for live bidirectional SLOOP SysEx sync.
     </p>
   </div>
 </div>
@@ -4113,6 +4363,8 @@ a { color: inherit; text-decoration: none; }
   </div>
 </div>
 
+<script src="./canon-model.js"></script>
+<script src="./studio-audio.js"></script>
 <script src="./live.js"></script>
 </body>
 </html>
