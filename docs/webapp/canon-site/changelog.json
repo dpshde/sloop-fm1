@@ -1,6 +1,18 @@
 [
   {
     "date": "2026-12-11",
+    "commit": "a19ae2b",
+    "title": "Editable Track 3 Lead Melody, Scale Pads & Bass Piano Roll",
+    "summary": "Upgraded Track 3 (3 LEAD) and Track 2 (2 BASS) in Canon SLOOP Studio with per-bar pitched note editing, drag-to-resize ties, scale-locked Play Keys, REC capture, and 1:1 FM-1 hardware step sync while keeping instant auto-chord backing.",
+    "highlights": [
+      "Added sparse per-bar pitched note storage (barNotes) on Track 3 (3 LEAD) and Track 2 (2 BASS): untouched bars auto-follow Track 1 chords, while editing or recording any bar switches seamlessly to your custom melody or bassline with one-click RESET TO AUTO.",
+      "Made Track 2 and Track 3 MIDI piano rolls fully interactive: scale-highlighted rows, click-to-draw notes, vertical/horizontal drag across bars, right-edge duration resize for real ties and phrasing, and full Cmd+Z undo/redo.",
+      "Routed Play Keys, QWERTY (A-K plus Z/X octave shift), external MIDI keyboards, and REC capture to the active track, showing 8 scale-locked chord-tone pads or a 13-key chromatic keyboard on Track 2 and Track 3.",
+      "Wired custom Lead and Bass notes with exact durations through real-time Web Audio, offline .WAV export, Treble/Bass MusicXML engraving, multi-track .MID export, #song= share links, and FM-1 PUSH/PULL (ED_TRACK_STEP)."
+    ]
+  },
+  {
+    "date": "2026-12-11",
     "commit": "02c78ba",
     "title": "Standalone Browser Music Studio, 996B Model Parity, Play Pads & Virtual FM-1",
     "summary": "Upgraded Canon SLOOP Studio (/live.html) into a full standalone 4-track browser groovebox and harmony instrument for anyone — no hardware required — while keeping every FM-1 sync, engraving, and export capability intact.",
