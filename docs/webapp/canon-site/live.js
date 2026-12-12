@@ -5217,9 +5217,9 @@
       const slug = pcName(state.keyRoot).replace("♭", "b").replace("♯", "s");
       downloadFile(`fm1-canon-${slug}.ireal.html`, buildIrealHtml(), "text/html");
     });
-    $("btn-open-canon")?.addEventListener("click", async () => {
+    async function openInCanonConvert({ newTab = true } = {}) {
       // Open synchronously inside the click gesture so Safari (desktop & iOS) and Chrome never block it
-      const win = window.open("", "_blank");
+      const win = newTab ? window.open("", "_blank") : null;
       try {
         const xml = buildMusicXml();
         const raw = new TextEncoder().encode(xml);
@@ -5254,7 +5254,17 @@
         if (win) { try { win.close(); } catch {} }
         alert(`Could not open in Canon Convert: ${err?.message || err}`);
       }
+    }
+    $("btn-open-canon")?.addEventListener("click", () => {
+      void openInCanonConvert({ newTab: true });
     });
+    for (const id of ["nav-canon-convert", "mob-nav-canon-convert"]) {
+      $(id)?.addEventListener("click", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        void openInCanonConvert({ newTab: Boolean(e.metaKey || e.ctrlKey || e.shiftKey) });
+      });
+    }
     $("imp-json").addEventListener("click", () => openSongImportDrawer("picker"));
     $("btn-song-imp-browse")?.addEventListener("click", (e) => { e.stopPropagation(); $("imp-json-file").click(); });
     $("song-imp-drop")?.addEventListener("click", () => $("imp-json-file").click());

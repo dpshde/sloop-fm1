@@ -208,8 +208,55 @@ a { color: inherit; text-decoration: none; }
 .hdr-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
+}
+
+.canon-rooms {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--label);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.canon-rooms-brand {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.canon-rooms-brand:hover,
+.canon-room:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.canon-rooms-sep,
+.canon-rooms-dot {
+  opacity: 0.45;
+  user-select: none;
+}
+.canon-room {
+  color: var(--label);
+}
+.canon-room.active {
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (max-width: 1180px) {
+  .canon-rooms-brand,
+  .canon-rooms-sep {
+    display: none;
+  }
+  .view-tab {
+    padding: 6px 10px;
+  }
 }
 
 .view-tabs {
@@ -3742,6 +3789,15 @@ a { color: inherit; text-decoration: none; }
   <!-- HEADER -->
   <header class="hdr">
     <div class="hdr-left">
+      <nav class="canon-rooms" aria-label="Canon workspaces">
+        <a class="canon-rooms-brand" href="https://canonchords.com/" title="Canon">canon</a>
+        <span class="canon-rooms-sep" aria-hidden="true">/</span>
+        <a id="nav-canon-convert" class="canon-room" href="https://canonchords.com/" title="Open this song in Canon Convert (PDF, MusicXML, ChordPro, Audio)">Convert</a>
+        <span class="canon-rooms-dot" aria-hidden="true">·</span>
+        <span class="canon-room active" aria-current="page">Studio</span>
+        <span class="canon-rooms-dot" aria-hidden="true">·</span>
+        <a class="canon-room" href="https://book.canonchords.com/" title="Canon Theory Book">Book</a>
+      </nav>
       <div class="view-tabs" role="tablist" aria-label="Workspace mode">
         <button id="tab-chord" class="view-tab active" type="button" role="tab" aria-selected="true">CHORD</button>
         <button id="tab-synth" class="view-tab" type="button" role="tab" aria-selected="false">SYNTH</button>
@@ -4510,6 +4566,10 @@ a { color: inherit; text-decoration: none; }
       </div>
     </div>
     <p class="drawer-note">
+      <strong style="color:var(--ink);">canon</strong> /
+      <a id="mob-nav-canon-convert" href="https://canonchords.com/" style="text-decoration:underline;color:var(--ink);">Convert</a> ·
+      <strong style="color:var(--ink);">Studio</strong> ·
+      <a href="https://book.canonchords.com/" style="text-decoration:underline;color:var(--ink);">Book</a><br>
       <a href="./" style="text-decoration:underline;color:var(--ink);">← Home &amp; Installer</a> ·
       <a href="./try/" style="text-decoration:underline;color:var(--ink);">Virtual FM-1 Emulator</a> ·
       <a href="./guide.html" style="text-decoration:underline;color:var(--ink);">Handbook →</a><br>
