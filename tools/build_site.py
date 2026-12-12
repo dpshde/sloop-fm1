@@ -35,9 +35,9 @@ ICON = THEME / "icon-192.png"
 SITE = ROOT / "build/site"
 REPO = "https://github.com/dpshde/sloop-fm1"
 FILES = {"index.html", "guide.html", "guide-search.js", "guide-install.js", "live.html", "live.js",
-         "canon-model.js", "studio-audio.js", "changelog", "try",
+         "changelog", "try",
          "felucca.fwsc", "icon-192.png", "version.json", "404.html", "_headers", "canon.css", "canon-wordmark.png",
-         "fonts", "wasm", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
+         "fonts", "canon_gap.bin"}   # canon_gap.bin: the Canon gap (CANON-GAP.md)
 
 
 def die(msg):
@@ -171,13 +171,9 @@ def stage(allow_dirty):
     shutil.copy2(THEME / "guide-install.js", SITE / "guide-install.js")
     shutil.copy2(THEME / "live.html", SITE / "live.html")
     shutil.copy2(THEME / "live.js", SITE / "live.js")
-    shutil.copy2(THEME / "canon-model.js", SITE / "canon-model.js")
-    shutil.copy2(THEME / "studio-audio.js", SITE / "studio-audio.js")
     shutil.copy2(THEME / "canon.css", SITE / "canon.css")
     shutil.copy2(THEME / "canon-wordmark.png", SITE / "canon-wordmark.png")
     shutil.copytree(THEME / "fonts", SITE / "fonts")
-    if (THEME / "wasm").is_dir():
-        shutil.copytree(THEME / "wasm", SITE / "wasm")
     if (THEME / "changelog").is_dir():
         shutil.copytree(THEME / "changelog", SITE / "changelog")
     try_src = ROOT / "build/emu" if (ROOT / "build/emu/sloop-emu.wasm").is_file() else ROOT / "docs/webapp/try"
@@ -243,13 +239,7 @@ def stage(allow_dirty):
   Cache-Control: no-cache
 /live.js
   Cache-Control: no-cache
-/canon-model.js
-  Cache-Control: no-cache
-/studio-audio.js
-  Cache-Control: no-cache
 /fonts/*
-  Cache-Control: public, max-age=604800
-/wasm/*
   Cache-Control: public, max-age=604800
 /felucca.fwsc
   Cache-Control: no-cache

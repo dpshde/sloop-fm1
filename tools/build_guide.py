@@ -30,8 +30,6 @@ GUIDE_SEARCH = SITE_SRC / "guide-search.js"
 GUIDE_INSTALL = SITE_SRC / "guide-install.js"
 LIVE_HTML = SITE_SRC / "live.html"
 LIVE_JS = SITE_SRC / "live.js"
-CANON_MODEL_JS = SITE_SRC / "canon-model.js"
-STUDIO_AUDIO_JS = SITE_SRC / "studio-audio.js"
 CHANGELOG_JSON = SITE_SRC / "changelog.json"
 PROTOCOL_SRCS = ("web/fm1pkg.js", "web/fm1ota.js", "web/canon_gap.js")
 CANVI_ID_FILE = ROOT / ".canvi-guide-id"
@@ -325,7 +323,7 @@ def validate() -> None:
     if docs_n < 20:
         die(f"guide.html has too few searchable entries ({docs_n})")
     if shutil.which("node"):
-        for js in (GUIDE_SEARCH, GUIDE_INSTALL, CANON_MODEL_JS, STUDIO_AUDIO_JS, LIVE_JS):
+        for js in (GUIDE_SEARCH, GUIDE_INSTALL, LIVE_JS):
             r = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
             if r.returncode != 0:
                 die(f"JS syntax error in {js.name}:\n{r.stderr}")
@@ -338,7 +336,7 @@ def check_design() -> None:
         print("guide: Impeccable not installed in .gemini; skipping design check")
         return
     r = subprocess.run(
-        [str(imp), "detect", "--json", str(INDEX_HTML), str(CANON_CSS), str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL), str(LIVE_HTML), str(CANON_MODEL_JS), str(STUDIO_AUDIO_JS), str(LIVE_JS)],
+        [str(imp), "detect", "--json", str(INDEX_HTML), str(CANON_CSS), str(GUIDE_HTML), str(GUIDE_SEARCH), str(GUIDE_INSTALL), str(LIVE_HTML), str(LIVE_JS)],
         capture_output=True, text=True,
     )
     out = r.stdout.strip()
