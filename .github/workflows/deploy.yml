@@ -50,34 +50,6 @@ jobs:
             -o /tmp/sloop-test/canon_m2_1k_test tests/canon_m2_1k_test.c
           /tmp/sloop-test/canon_m2_1k_test
 
-      - name: Test JS canon-model.js 256/256 parity
-        run: |
-          node -e '
-          const fs = require("fs");
-          const M = require("./docs/webapp/canon-site/canon-model.js");
-          const h = fs.readFileSync("tests/canon_m2_1k_vec.h", "utf8");
-          const re = /\{\{([\d,]+)\},\s*\{([\d,]+)\},\s*(\d+),\s*(\d+),\s*\{([\d,]+)\},\s*\{([\d,]+)\},\s*\{([\d,]+)\}\}/g;
-          let m, count = 0;
-          while ((m = re.exec(h))) {
-            const q = m[1].split(",").map(Number);
-            const step = m[2].split(",").map(Number);
-            const len = Number(m[3]), n = Number(m[4]);
-            const iv = m[5].split(",").map(Number);
-            const oq = m[6].split(",").map(Number);
-            const band = m[7].split(",").map(Number);
-            const got = M.deck(q, step, len);
-            if (got.n !== n) throw new Error(`vec ${count}: n ${got.n} != ${n}`);
-            for (let j = 0; j < n; j++) {
-              if (got.iv[j] !== iv[j] || got.q[j] !== oq[j] || got.band[j] !== band[j]) {
-                throw new Error(`vec ${count} slot ${j} mismatch`);
-              }
-            }
-            count++;
-          }
-          if (count !== 256) throw new Error(`expected 256 vectors, got ${count}`);
-          console.log(`PASS: ${count}/256 bit-exact parity decks`);
-          '
-
       - name: Restore cached Canon FM-1 firmware package
         id: fw-cache
         uses: actions/cache@v4
@@ -167,7 +139,7 @@ jobs:
           else:
               raise SystemExit(f"live version.json never matched {want_sha[:12]}")
 
-          for path in ["/", "/live.html", "/canon-model.js", "/studio-audio.js", "/try/", "/try/sloop-emu.wasm"]:
+          for path in ["/", "/live.html", "/live.js", "/try/", "/try/sloop-emu.wasm"]:
               req = urllib.request.Request("https://sloop.dpslabs.dev" + path, headers={"User-Agent": "sloop-ci-check", "Cache-Control": "no-cache"})
               with urllib.request.urlopen(req, timeout=20) as r:
                   assert r.status == 200, f"{path}: HTTP {r.status}"
