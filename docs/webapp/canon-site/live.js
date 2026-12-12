@@ -4306,7 +4306,7 @@
     return `u:${toB64Url(raw)}`;
   }
 
-  async function decodeSongHashPayload(payload) {
+  async function decodeHashBytes(payload) {
     const fromB64Url = (str) => {
       const pad = "=".repeat((4 - (str.length % 4)) % 4);
       const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
@@ -4314,20 +4314,24 @@
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     };
-    let bytes;
     if (payload.startsWith("u:")) {
-      bytes = fromB64Url(payload.slice(2));
-    } else if (typeof DecompressionStream !== "undefined") {
+      return fromB64Url(payload.slice(2));
+    }
+    if (typeof DecompressionStream !== "undefined") {
       const raw = fromB64Url(payload);
       const ds = new DecompressionStream("gzip");
       const outPromise = new Response(ds.readable).arrayBuffer();
       const w = ds.writable.getWriter();
       await w.write(raw);
       await w.close();
-      bytes = new Uint8Array(await outPromise);
-    } else {
-      return null;
+      return new Uint8Array(await outPromise);
     }
+    return null;
+  }
+
+  async function decodeSongHashPayload(payload) {
+    const bytes = await decodeHashBytes(payload);
+    if (!bytes) return null;
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 
@@ -4348,6 +4352,24 @@
 
   async function restoreFromUrlHash() {
     const hash = window.location.hash || "";
+    const clean = hash.startsWith("#") ? hash.slice(1) : hash;
+    if (clean.includes("open=")) {
+      try {
+        const params = new URLSearchParams(clean);
+        const openPayload = params.get("open");
+        if (openPayload) {
+          const bytes = await decodeHashBytes(openPayload);
+          if (bytes && bytes.length > 0) {
+            const name = params.get("name")?.trim() || "imported.cho";
+            try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+            await importSongBytes(bytes, name);
+            return true;
+          }
+        }
+      } catch (err) {
+        console.warn("[SLOOP] Could not import #open= handoff:", err);
+      }
+    }
     const m = hash.match(/song=([^&]+)/);
     if (!m) return false;
     try {
@@ -6571,8 +6593,9 @@
   }
 
   function init() {
-    // Fast synchronous hydration when no #song= share link is in the URL (zero microtask delay)
-    const hasHash = (window.location.hash || "").includes("song=");
+    // Fast synchronous hydration when no #song= or #open= link is in the URL (zero microtask delay)
+    const rawHash = window.location.hash || "";
+    const hasHash = rawHash.includes("song=") || rawHash.includes("open=");
     if (hasHash) {
       restoreFromUrlHash().then((ok) => {
         if (!ok) restorePersistedPatch();
